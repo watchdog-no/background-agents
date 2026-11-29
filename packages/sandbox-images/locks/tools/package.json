@@ -3,14 +3,9 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "opencode-ai": "1.19.5",
-    "@opencode-ai/plugin": "1.19.5",
-    "zod": "4.6.6",
+    "@opencode/cli": "2.2.5",
     "pnpm": "10.34.5",
     "bun": "1.4.5"
   },
-  "overrides": {
-    "toml": "5.0.1",
-    "zod": "4.6.6"
-  }
+  "overrides": {}
 }
