@@ -12,9 +12,7 @@ module "docs_site" {
   team_id      = var.vercel_team_id
   framework    = "nextjs"
 
-  # No git_repository, so a push to main does not deploy. The Deploy Docs
-  # workflow publishes on demand, which is the gate documented in
-  # packages/docs/README.md.
+  # No git_repository, so a push to main does not deploy to this project.
   #
   # The Node.js runtime comes from `engines.node` in packages/docs/package.json
   # (the repository's own floor), which overrides the project setting and

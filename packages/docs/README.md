@@ -31,8 +31,7 @@ npm run start:vinext -w @open-inspect/docs   # preview the built Worker locally
 npm run dev:vinext -w @open-inspect/docs     # vinext dev server on port 3001
 ```
 
-The `deploy:vinext` script runs `vinext-cloudflare deploy` and needs `cf auth login` first. The
-production workflow below still deploys to Vercel.
+The `deploy:vinext` script runs `vinext-cloudflare deploy` and needs `cf auth login` first.
 
 ## Content model
 
@@ -81,46 +80,8 @@ representation of every page.
 
 ## Production deployment
 
-Docs deployment is manual. After `CI (TypeScript)` is green on `main`, run the `Deploy Docs`
-workflow from the Actions tab (or `gh workflow run deploy-docs.yml --ref main`). It only runs for
-`main` and deploys the commit at the tip of `main` to a dedicated Vercel project. Merging docs
-changes does not publish them on its own, and a run that is missing credentials or targets another
-branch fails instead of reporting a deployment it did not make.
-
-### One-time setup
-
-The Vercel project is Terraform-managed, like the web app's. Set in
-`terraform/environments/production`:
-
-```hcl
-docs_site_enabled  = true
-docs_custom_domain = "docs.backgroundagents.dev"
-```
-
-Before `terraform apply`, set real `vercel_api_token` and `vercel_team_id` values for the docs
-project, even when `web_platform = "cloudflare"`. The Cloudflare-only defaults are placeholders and
-cannot create a Vercel project. Apply, then publish the project id so the workflow can find it:
-
-```bash
-gh variable set VERCEL_DOCS_PROJECT_ID --body "$(terraform output -raw docs_site_project_id)"
-```
-
-If the `Terraform` workflow applies this environment, give it the same two settings as repository
-variables. Otherwise its next apply on `main` uses the defaults and destroys the docs project and
-its domain:
-
-```bash
-gh variable set DOCS_SITE_ENABLED --body true
-gh variable set DOCS_CUSTOM_DOMAIN --body docs.backgroundagents.dev
-```
-
-The workflow also needs `VERCEL_API_TOKEN` (a secret) and `VERCEL_TEAM_ID` (a variable or secret,
-shared with `Deploy Web`). The project deliberately has no git integration, so nothing deploys it
-except this workflow — do not connect the repository to it from the Vercel dashboard, which would
-enable deploy-on-push and bypass the gate above. Do not merge the marketing-site links until the
-hostname resolves and serves the production docs deployment.
-
-After deployment, verify:
+Cloudflare builds and deploys the docs site when changes land on `main`; no GitHub Actions workflow
+is involved. After a deployment, verify:
 
 ```bash
 curl --fail --location https://docs.backgroundagents.dev/

@@ -48,8 +48,7 @@ run "docs_site_builds_from_the_docs_package" {
     vercel_team_id    = "test-team"
   }
   # docs-vercel.tf passes no git_repository, so Vercel has no git integration to
-  # deploy from: only the Deploy Docs workflow publishes. That is the gate
-  # documented in packages/docs/README.md.
+  # deploy from.
   assert {
     condition     = module.docs_site[0].root_directory == "packages/docs"
     error_message = "The docs project must build from packages/docs."

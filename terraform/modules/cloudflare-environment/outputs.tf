@@ -156,7 +156,7 @@ output "verification_commands" {
 
 # Documentation Site
 output "docs_site_project_id" {
-  description = "Vercel project ID for the documentation site; set it as the VERCEL_DOCS_PROJECT_ID repository variable so Deploy Docs can publish (null when docs_site_enabled = false)"
+  description = "Vercel project ID for the documentation site (null when docs_site_enabled = false)"
   value       = var.docs_site_enabled ? module.docs_site[0].project_id : null
 }
 

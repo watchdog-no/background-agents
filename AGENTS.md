@@ -183,9 +183,7 @@ Pushing to `main` auto-deploys changed services:
   migrations, `scripts/cloudflare-deploy/`). It runs after Terraform when Terraform will apply.
 - **Vercel** → web app when `web_platform = "vercel"` (triggers: `packages/web/`,
   `packages/shared/`)
-- **Vercel Docs** → public documentation is **not** auto-deployed; run the `Deploy Docs` workflow
-  manually on `main` (requires the dedicated docs project secrets described in
-  `packages/docs/README.md`)
+- **Docs** → public documentation is deployed by Cloudflare, not by a GitHub Actions workflow
 - **Modal** → data plane (triggers: `packages/modal-infra/`, deployed via Terraform apply)
 - **Staging** → deployed from pull requests, or a manual run on `main`, after `staging` Environment
   approval (`deploy-staging.yml`); see [terraform/README.md](terraform/README.md#staging)
