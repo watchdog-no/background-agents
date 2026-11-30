@@ -125,7 +125,7 @@ describe("classifyRepo provider dispatch", () => {
   });
 
   describe.each([
-    { provider: "Anthropic", model: "anthropic/claude-haiku-4-5" },
+    { provider: "Anthropic", model: "anthropic/claude-haiku-5-5" },
     {
       provider: "Bedrock",
       model: "bedrock/us-east-1/us.anthropic.claude-haiku-4-5-20251001-v1:0",
@@ -203,7 +203,7 @@ describe("classifyRepo provider dispatch", () => {
   describe.each([0, 1])("%i-repository shortcut", (repoCount) => {
     it.each([
       "mistral/mistral-large",
-      "anthropic/claude-haiku-4-5",
+      "anthropic/claude-haiku-5-5",
       "bedrock/us-east-1/us.anthropic.claude-haiku-4-5-20251001-v1:0",
       "openai/gpt-5.4-mini",
     ])("bypasses model and key resolution for %s", async (model) => {
@@ -517,7 +517,7 @@ describe("classifyRepo provider dispatch", () => {
     expect(url).toBe("https://api.anthropic.com/v1/messages");
     expect(init!.headers).toMatchObject({ "x-api-key": "anthropic-key" });
     const body = JSON.parse(init!.body as string);
-    expect(body.model).toBe("claude-haiku-4-5");
+    expect(body.model).toBe("claude-haiku-5-5");
   });
 
   it("sends an Anthropic request that Claude Opus 4.7 and later accept", async () => {
@@ -660,7 +660,7 @@ describe("classifyRepo provider dispatch", () => {
     },
     {
       binding: "ANTHROPIC_API_KEY",
-      model: "claude-haiku-4-5",
+      model: "claude-haiku-5-5",
       overrides: { ANTHROPIC_API_KEY: undefined },
     },
     {

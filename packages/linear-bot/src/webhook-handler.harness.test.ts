@@ -260,7 +260,7 @@ describe("handleAgentSessionEvent harness selection", () => {
       envDefaultModel: "openai/gpt-5",
     });
 
-    expect(createBody).toMatchObject({ harness: "claude", model: "anthropic/claude-sonnet-4-6" });
+    expect(createBody).toMatchObject({ harness: "claude", model: "anthropic/claude-sonnet-5-5" });
   });
 
   it.each([

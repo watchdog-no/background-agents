@@ -344,7 +344,7 @@ class OpenCodeServer:
                                 for effort, budget in (("high", 16_000), ("max", 31_999))
                             }
                         }
-                        for model in ("claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-5")
+                        for model in ("claude-haiku-4-5",)
                     }
                 }
             },

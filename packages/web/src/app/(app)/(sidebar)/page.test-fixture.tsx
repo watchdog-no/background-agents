@@ -270,7 +270,7 @@ beforeEach(() => {
   mocks.enabledModelOptionsValue = [
     {
       category: "Anthropic",
-      models: [{ id: DEFAULT_MODEL, name: "Claude Sonnet 4.6", description: "" }],
+      models: [{ id: DEFAULT_MODEL, name: "Claude Sonnet 5.5", description: "" }],
     },
   ];
   mocks.providerAccountsValue = [];

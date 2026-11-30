@@ -92,7 +92,7 @@ const TEST_ENVIRONMENT: Environment = {
 
 const TEST_ENV = {
   ANTHROPIC_API_KEY: "test-api-key",
-  CLASSIFICATION_MODEL: "claude-haiku-4-5",
+  CLASSIFICATION_MODEL: "claude-haiku-5-5",
 } as Env;
 
 /** The classified repo's fullName, or undefined for null/environment targets. */
@@ -135,7 +135,7 @@ describe("RepoClassifier", () => {
         provider: "anthropic",
         baseUrl: "https://api.anthropic.com",
         apiKey: "test-api-key",
-        model: "claude-haiku-4-5",
+        model: "claude-haiku-5-5",
       },
       expect.stringContaining("fix the web app")
     );
@@ -1209,7 +1209,7 @@ describe("RepoClassifier", () => {
       },
       {
         binding: "ANTHROPIC_API_KEY",
-        model: "claude-haiku-4-5",
+        model: "claude-haiku-5-5",
         overrides: { ANTHROPIC_API_KEY: undefined },
       },
       {

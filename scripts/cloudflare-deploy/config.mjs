@@ -30,10 +30,10 @@ export const DEFAULTS = Object.freeze({
   ENABLE_SERVICE_BINDINGS: "true",
   UNSAFE_ALLOW_ALL_USERS: "false",
   APP_NAME: "Open-Inspect",
-  SLACK_BOT_DEFAULT_MODEL: "claude-haiku-4-5",
-  GH_BOT_DEFAULT_MODEL: "anthropic/claude-haiku-4-5",
-  LINEAR_BOT_DEFAULT_MODEL: "claude-sonnet-4-6",
-  CLASSIFICATION_MODEL: "claude-haiku-4-5",
+  SLACK_BOT_DEFAULT_MODEL: "claude-haiku-5-5",
+  GH_BOT_DEFAULT_MODEL: "anthropic/claude-haiku-5-5",
+  LINEAR_BOT_DEFAULT_MODEL: "claude-sonnet-5-5",
+  CLASSIFICATION_MODEL: "claude-haiku-5-5",
   MODAL_ENVIRONMENT: "main",
   SANDBOX_INACTIVITY_TIMEOUT_MS: "600000",
   SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS: "120000",
@@ -387,7 +387,7 @@ function validate(s, errors) {
   ]) {
     fail(
       BOT_MODEL.test(value),
-      `${name} must be a canonical "provider/model" id such as "anthropic/claude-haiku-4-5", or a bare "claude-"/"gpt-" id, naming a model with no whitespace on each side of any slash.`
+      `${name} must be a canonical "provider/model" id such as "anthropic/claude-haiku-5-5", or a bare "claude-"/"gpt-" id, naming a model with no whitespace on each side of any slash.`
     );
   }
 

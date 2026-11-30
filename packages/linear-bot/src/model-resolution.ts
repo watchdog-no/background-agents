@@ -39,14 +39,14 @@ export function resolveStaticTarget(
 }
 
 const MODEL_LABEL_ALIASES = {
-  haiku: "anthropic/claude-haiku-4-5",
-  sonnet: "anthropic/claude-sonnet-4-5",
-  opus: "anthropic/claude-opus-4-5",
+  haiku: "anthropic/claude-haiku-5-5",
+  sonnet: "anthropic/claude-sonnet-5-5",
+  opus: "anthropic/claude-opus-5-5",
   fable: "anthropic/claude-fable-5-1",
 } satisfies Record<string, ValidModel>;
 
 /**
- * Extract model override from issue labels (e.g., "model:opus" → "anthropic/claude-opus-4-5").
+ * Extract model override from issue labels (e.g., "model:opus" → "anthropic/claude-opus-5-5").
  */
 export function extractModelFromLabels(labels: Array<{ name: string }>): ValidModel | null {
   for (const label of labels) {

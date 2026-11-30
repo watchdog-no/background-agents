@@ -189,7 +189,7 @@ export const STORAGE_CONTRACTS: Record<
             repoName: "app",
             repoId: 42,
             baseBranch: "main",
-            model: "anthropic/claude-haiku-4-5",
+            model: "anthropic/claude-haiku-5-5",
             status: "created",
             createdAt: 100,
             updatedAt: 100,

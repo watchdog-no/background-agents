@@ -102,7 +102,7 @@ your saved preference. See
 Start a DM or `@mention` request with `!model` or `!reasoning` to override your App Home defaults:
 
 ```text
-@Open-Inspect !model anthropic/claude-sonnet-4-6 !reasoning max investigate the flaky test
+@Open-Inspect !model anthropic/claude-sonnet-5-5 !reasoning max investigate the flaky test
 ```
 
 Where you use the flags decides how long they last:

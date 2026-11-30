@@ -924,7 +924,7 @@ def test_session_config_helper_ignores_null_wire_values():
     )
 
     assert config.provider == "anthropic"
-    assert config.model == "claude-sonnet-4-6"
+    assert config.model == "claude-sonnet-5-5"
     assert config.branch is None
 
 

@@ -283,10 +283,10 @@ class TestOptions:
         assert base64_bytes + envelope_bytes < MAX_STDOUT_MESSAGE_BYTES
 
     def test_reasoning_controls_are_per_model(self) -> None:
-        assert reasoning_options("claude-sonnet-4-5", "max") == {
+        assert reasoning_options("claude-haiku-4-5", "max") == {
             "thinking": {"type": "enabled", "budget_tokens": 31_999}
         }
-        assert reasoning_options("claude-sonnet-4-5", "low") == {}
+        assert reasoning_options("claude-haiku-4-5", "low") == {}
         assert reasoning_options("claude-opus-4-6", "xhigh") == {"effort": "xhigh"}
         assert reasoning_options("claude-opus-4-6", "none") == {}
         assert reasoning_options("claude-opus-4-6", None) == {}

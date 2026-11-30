@@ -43,6 +43,22 @@
     }
   },
   {
+    "id": "bedrock/us-east-1/us.anthropic.claude-haiku-5-5",
+    "parsed": {
+      "provider": "bedrock",
+      "region": "us-east-1",
+      "model": "us.anthropic.claude-haiku-5-5"
+    }
+  },
+  {
+    "id": "bedrock/us-east-1/global.anthropic.claude-haiku-5-5",
+    "parsed": {
+      "provider": "bedrock",
+      "region": "us-east-1",
+      "model": "global.anthropic.claude-haiku-5-5"
+    }
+  },
+  {
     "id": "bedrock/us-east-1/global.anthropic.claude-opus-5-5",
     "parsed": {
       "provider": "bedrock",

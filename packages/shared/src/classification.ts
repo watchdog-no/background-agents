@@ -12,7 +12,7 @@ import { z } from "zod";
 /**
  * Model the classifiers use when a deployment sets no override.
  */
-export const DEFAULT_CLASSIFICATION_MODEL = "claude-haiku-4-5";
+export const DEFAULT_CLASSIFICATION_MODEL = "claude-haiku-5-5";
 
 /**
  * Bound on a single classification request to any provider, so a stalled

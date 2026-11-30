@@ -66,7 +66,7 @@ describe("resolveClassificationTarget", () => {
       provider: "anthropic",
       baseUrl: "https://api.anthropic.com",
       apiKey: "anthropic-key",
-      model: "claude-haiku-4-5",
+      model: "claude-haiku-5-5",
     });
   });
 
@@ -97,7 +97,7 @@ describe("resolveClassificationTarget", () => {
   });
 
   it.each([
-    { model: "claude-haiku-4-5", binding: "ANTHROPIC_API_KEY" },
+    { model: "claude-haiku-5-5", binding: "ANTHROPIC_API_KEY" },
     { model: "gpt-5.4-mini", binding: "OPENAI_API_KEY" },
     {
       model: "bedrock/us-east-1/us.anthropic.claude-haiku-4-5-20251001-v1:0",
@@ -144,10 +144,10 @@ describe("openAiChatCompletionEnvelopeSchema", () => {
 describe("buildClassificationMessagesRequest", () => {
   it("preserves the caller's tool and constructs a compatible request", () => {
     const tool = { name: "classify", description: "Choose a target", input_schema: SCHEMA.schema };
-    const request = buildClassificationMessagesRequest("claude-haiku-4-5", "prompt", tool);
+    const request = buildClassificationMessagesRequest("claude-haiku-5-5", "prompt", tool);
 
     expect(request).toEqual({
-      model: "claude-haiku-4-5",
+      model: "claude-haiku-5-5",
       max_tokens: MESSAGES_CLASSIFICATION_MAX_TOKENS,
       system: "Answer by calling the classify tool exactly once. Do not reply in plain text.",
       tools: [tool],

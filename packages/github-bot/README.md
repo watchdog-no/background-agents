@@ -81,7 +81,7 @@ set it to `true` and deploy again to add the `CONTROL_PLANE` binding.
 | `AUTOFIX_QUEUE`              | Queue                 | Durable handoff for pull request feedback eligible for Autofix                      |
 | `CONTROL_PLANE`              | Service binding       | Fetcher to the control plane worker                                                 |
 | `DEPLOYMENT_NAME`            | Plain text            | Deployment identifier for logging                                                   |
-| `DEFAULT_MODEL`              | Plain text            | Model ID for new sessions (e.g., `anthropic/claude-haiku-4-5`)                      |
+| `DEFAULT_MODEL`              | Plain text            | Model ID for new sessions (e.g., `anthropic/claude-haiku-5-5`)                      |
 | `GITHUB_BOT_USERNAME`        | Plain text            | Bot's GitHub login (e.g., `my-app[bot]`) for @mention detection and loop prevention |
 | `GITHUB_REVIEWER_USERNAME`   | Plain text (optional) | Reviewer App login (e.g., `my-reviewer[bot]`); unset uses the main App              |
 | `GITHUB_APP_ID`              | Secret                | GitHub App ID for JWT generation                                                    |

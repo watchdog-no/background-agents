@@ -236,9 +236,9 @@ test("bot default models keep their previous defaults", () => {
     LINEAR_CLIENT_SECRET: "l",
     LINEAR_WEBHOOK_SECRET: "l",
   });
-  assert.equal(worker(p, "github-bot").wrangler.vars.DEFAULT_MODEL, "anthropic/claude-haiku-4-5");
-  assert.equal(worker(p, "slack-bot").wrangler.vars.DEFAULT_MODEL, "claude-haiku-4-5");
-  assert.equal(worker(p, "linear-bot").wrangler.vars.DEFAULT_MODEL, "claude-sonnet-4-6");
+  assert.equal(worker(p, "github-bot").wrangler.vars.DEFAULT_MODEL, "anthropic/claude-haiku-5-5");
+  assert.equal(worker(p, "slack-bot").wrangler.vars.DEFAULT_MODEL, "claude-haiku-5-5");
+  assert.equal(worker(p, "linear-bot").wrangler.vars.DEFAULT_MODEL, "claude-sonnet-5-5");
   assert.equal(
     worker(p, "linear-bot").wrangler.vars.WORKER_URL,
     "https://open-inspect-linear-bot-acme.acct.workers.dev"
@@ -249,8 +249,8 @@ for (const bad of [
   "anthropic/",
   "claude-",
   "/x",
-  "anthropic/ claude-haiku-4-5",
-  "claude-haiku-4-5 ",
+  "anthropic/ claude-haiku-5-5",
+  "claude-haiku-5-5 ",
   "a/b/c",
   "haiku",
 ]) {

@@ -31,21 +31,21 @@ See [Using the Claude Agent Harness](CLAUDE_AGENT.md).
 Anthropic models run on both harnesses. A connected Claude subscription (Settings > Provider
 Accounts) applies only on the Claude Agent harness; OpenCode sessions use `ANTHROPIC_API_KEY`.
 
-| Model ID                      | Display name      | Description                                       | Reasoning efforts             | Default effort |
-| ----------------------------- | ----------------- | ------------------------------------------------- | ----------------------------- | -------------- |
-| `anthropic/claude-haiku-4-5`  | Claude Haiku 4.5  | Fast and efficient                                | high, max                     | max            |
-| `anthropic/claude-sonnet-4-5` | Claude Sonnet 4.5 | Balanced performance                              | high, max                     | max            |
-| `anthropic/claude-sonnet-4-6` | Claude Sonnet 4.6 | Balanced, fast coding                             | low, medium, high, max        | high           |
-| `anthropic/claude-sonnet-5`   | Claude Sonnet 5   | Balanced performance, adaptive thinking           | low, medium, high, xhigh, max | high           |
-| `anthropic/claude-sonnet-5-5` | Claude Sonnet 5.5 | Latest Sonnet, fast and intelligent               | low, medium, high, xhigh, max | high           |
-| `anthropic/claude-opus-4-5`   | Claude Opus 4.5   | Most capable                                      | high, max                     | max            |
-| `anthropic/claude-opus-4-6`   | Claude Opus 4.6   | Most capable, adaptive thinking                   | low, medium, high, max        | high           |
-| `anthropic/claude-opus-4-7`   | Claude Opus 4.7   | Most capable, adaptive thinking                   | low, medium, high, xhigh, max | high           |
-| `anthropic/claude-opus-4-8`   | Claude Opus 4.8   | Most capable, adaptive thinking                   | low, medium, high, xhigh, max | high           |
-| `anthropic/claude-opus-5`     | Claude Opus 5     | Most capable, adaptive thinking                   | low, medium, high, xhigh, max | high           |
-| `anthropic/claude-opus-5-5`   | Claude Opus 5.5   | Latest Opus, long-running agentic coding          | low, medium, high, xhigh, max | high           |
-| `anthropic/claude-fable-5`    | Claude Fable 5    | Most powerful, new tier above Opus                | low, medium, high, xhigh, max | high           |
-| `anthropic/claude-fable-5-1`  | Claude Fable 5.1  | Demanding reasoning and long-horizon agentic work | low, medium, high, xhigh, max | high           |
+| Model ID                      | Display name      | Description                                        | Reasoning efforts             | Default effort |
+| ----------------------------- | ----------------- | -------------------------------------------------- | ----------------------------- | -------------- |
+| `anthropic/claude-haiku-4-5`  | Claude Haiku 4.5  | Fast and efficient                                 | high, max                     | max            |
+| `anthropic/claude-haiku-5-5`  | Claude Haiku 5.5  | Latest Haiku, fast and efficient                   | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-sonnet-4-6` | Claude Sonnet 4.6 | Balanced, fast coding                              | low, medium, high, max        | high           |
+| `anthropic/claude-sonnet-5`   | Claude Sonnet 5   | Balanced performance, adaptive thinking            | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-sonnet-5-5` | Claude Sonnet 5.5 | Latest Sonnet, fast and intelligent                | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-opus-4-6`   | Claude Opus 4.6   | Most capable, adaptive thinking                    | low, medium, high, max        | high           |
+| `anthropic/claude-opus-4-7`   | Claude Opus 4.7   | Most capable, adaptive thinking                    | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-opus-4-8`   | Claude Opus 4.8   | Most capable, adaptive thinking                    | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-opus-5`     | Claude Opus 5     | Most capable, adaptive thinking                    | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-opus-5-5`   | Claude Opus 5.5   | Latest Opus, long-running agentic coding           | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-fable-5`    | Claude Fable 5    | Most powerful, new tier above Opus                 | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-fable-5-1`  | Claude Fable 5.1  | Demanding reasoning and long-horizon agentic work  | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-fable-5-2`  | Claude Fable 5.2  | Latest Fable, demanding reasoning and agentic work | low, medium, high, xhigh, max | high           |
 
 ## OpenAI
 
@@ -92,19 +92,30 @@ includes an effort carried over from an earlier message, a saved Slack preferenc
 session, which is sent whenever the new model supports that level. The Gemini models default to
 high, the thinking level OpenCode already sends for them when none is chosen.
 
-| Model ID                    | Display name     | Description   | Reasoning efforts | Default effort |
-| --------------------------- | ---------------- | ------------- | ----------------- | -------------- |
-| `opencode/kimi-k2.5`        | Kimi K2.5        | Moonshot AI   | Not supported     | N/A            |
-| `opencode/kimi-k2.6`        | Kimi K2.6        | Moonshot AI   | Not supported     | N/A            |
-| `opencode/kimi-k3`          | Kimi K3          | Moonshot AI   | low, high, max    | Not set        |
-| `opencode/minimax-m2.5`     | MiniMax M2.5     | MiniMax       | Not supported     | N/A            |
-| `opencode/qwen3.7-max`      | Qwen3.7 Max      | Alibaba Cloud | Not supported     | N/A            |
-| `opencode/glm-5`            | GLM 5            | Z.ai 744B MoE | Not supported     | N/A            |
-| `opencode/glm-5.1`          | GLM 5.1          | Z.ai          | Not supported     | N/A            |
-| `opencode/glm-5.2`          | GLM 5.2          | Z.ai          | high, max         | Not set        |
-| `opencode/gemini-4-carbon`  | Gemini 4 Carbon  | Google        | low, medium, high | high           |
-| `opencode/gemini-4-argon`   | Gemini 4 Argon   | Google        | low, medium, high | high           |
-| `opencode/gemini-3.8-flash` | Gemini 3.8 Flash | Google        | low, medium, high | high           |
+models.dev also lists a `minimal` effort for the Muse models. Open-Inspect has no `minimal` level,
+so the Muse entries offer the levels above it.
+
+| Model ID                       | Display name        | Description   | Reasoning efforts             | Default effort |
+| ------------------------------ | ------------------- | ------------- | ----------------------------- | -------------- |
+| `opencode/kimi-k3`             | Kimi K3             | Moonshot AI   | low, high, max                | Not set        |
+| `opencode/kimi-k3.1-pro`       | Kimi K3.1 Pro       | Moonshot AI   | low, high, max                | Not set        |
+| `opencode/minimax-m2.5`        | MiniMax M2.5        | MiniMax       | Not supported                 | N/A            |
+| `opencode/minimax-m3`          | MiniMax M3          | MiniMax       | Not supported                 | N/A            |
+| `opencode/qwen3.7-max`         | Qwen3.7 Max         | Alibaba Cloud | Not supported                 | N/A            |
+| `opencode/qwen3.8-max`         | Qwen3.8 Max         | Alibaba Cloud | low, medium, xhigh            | Not set        |
+| `opencode/qwen3.8-flash`       | Qwen3.8 Flash       | Alibaba Cloud | low, medium, xhigh            | Not set        |
+| `opencode/glm-5.3`             | GLM 5.3             | Z.ai          | low, high, max                | Not set        |
+| `opencode/glm-5.3-flash`       | GLM 5.3 Flash       | Z.ai          | low, high, max                | Not set        |
+| `opencode/deepseek-v4.1-flash` | DeepSeek V4.1 Flash | DeepSeek      | low, high, max                | Not set        |
+| `opencode/mistral-large-4`     | Mistral Large 4     | Mistral AI    | none, high                    | Not set        |
+| `opencode/muse-ember-1.0`      | Muse Ember 1.0      | Meta          | low, medium, high, xhigh, max | Not set        |
+| `opencode/muse-wonder-1.0`     | Muse Wonder         | Meta          | low, medium, high, xhigh, max | Not set        |
+| `opencode/muse-spark-1.3`      | Muse Spark 1.3      | Meta          | low, medium, high, xhigh      | Not set        |
+| `opencode/gemini-4-neon`       | Gemini 4 Neon       | Google        | low, medium, high, xhigh      | high           |
+| `opencode/gemini-4-hydrogen`   | Gemini 4 Hydrogen   | Google        | low, medium, high, xhigh      | high           |
+| `opencode/gemini-4-carbon`     | Gemini 4 Carbon     | Google        | low, medium, high             | high           |
+| `opencode/gemini-4-argon`      | Gemini 4 Argon      | Google        | low, medium, high             | high           |
+| `opencode/gemini-3.8-flash`    | Gemini 3.8 Flash    | Google        | low, medium, high             | high           |
 
 ## OpenCode Go
 
@@ -128,39 +139,45 @@ fails. That model is reachable as `opencode/minimax-m2.5` on Zen.
 
 | Model ID                                   | Display name                 | Description                   | Reasoning efforts                   | Default effort |
 | ------------------------------------------ | ---------------------------- | ----------------------------- | ----------------------------------- | -------------- |
+| `opencode-go/grok-4.7`                     | Grok 4.7                     | xAI                           | low, medium, high, xhigh            | Not set        |
 | `opencode-go/grok-4.6`                     | Grok 4.6                     | xAI                           | Not supported                       | N/A            |
+| `opencode-go/gpt-6-luna`                   | GPT-6 Luna                   | OpenAI                        | none, low, medium, high, xhigh, max | Not set        |
 | `opencode-go/gpt-5.6-luna`                 | GPT 5.6 Luna                 | OpenAI                        | none, low, medium, high, xhigh, max | Not set        |
+| `opencode-go/claude-haiku-5-5`             | Claude Haiku 5.5             | Anthropic                     | low, medium, high, xhigh, max       | Not set        |
 | `opencode-go/gemini-4-argon`               | Gemini 4 Argon               | Google                        | low, medium, high                   | high           |
 | `opencode-go/glm-5.3-flash`                | GLM 5.3 Flash                | Z.ai                          | low, high, max                      | Not set        |
 | `opencode-go/glm-5.3`                      | GLM 5.3                      | Z.ai                          | low, high, max                      | Not set        |
-| `opencode-go/glm-5.2`                      | GLM 5.2                      | Z.ai                          | high, max                           | Not set        |
 | `opencode-go/glm-5.1`                      | GLM 5.1                      | Z.ai                          | Not supported                       | N/A            |
+| `opencode-go/kimi-k3.1-pro`                | Kimi K3.1 Pro                | Moonshot AI                   | low, high, max                      | Not set        |
 | `opencode-go/kimi-k3`                      | Kimi K3                      | Moonshot AI                   | max                                 | Not set        |
 | `opencode-go/kimi-k2.7-code`               | Kimi K2.7 Code               | Moonshot AI                   | Not supported                       | N/A            |
 | `opencode-go/kimi-k2.6`                    | Kimi K2.6                    | Moonshot AI                   | Not supported                       | N/A            |
-| `opencode-go/longcat-2.0`                  | LongCat 2.0                  | Meituan                       | Not supported                       | N/A            |
+| `opencode-go/longcat-2.5`                  | LongCat 2.5                  | Meituan                       | Not supported                       | N/A            |
 | `opencode-go/deepseek-v4.1-flash`          | DeepSeek V4.1 Flash          | DeepSeek                      | low, high, max                      | Not set        |
 | `opencode-go/deepseek-v4-pro`              | DeepSeek V4 Pro              | DeepSeek                      | high, max                           | Not set        |
 | `opencode-go/deepseek-v4-flash`            | DeepSeek V4 Flash            | DeepSeek                      | Not supported                       | N/A            |
 | `opencode-go/deepseek-v4-flash-vision-exp` | DeepSeek V4 Flash Vision Exp | DeepSeek, experimental vision | Not supported                       | N/A            |
-| `opencode-go/mimo-v2.5`                    | MiMo V2.5                    | Xiaomi                        | Not supported                       | N/A            |
-| `opencode-go/mimo-v2.5-pro`                | MiMo V2.5 Pro                | Xiaomi                        | Not supported                       | N/A            |
+| `opencode-go/mimo-v2.6-pro`                | MiMo V2.6 Pro                | Xiaomi                        | Not supported                       | N/A            |
+| `opencode-go/mimo-v2.6-flash`              | MiMo V2.6 Flash              | Xiaomi                        | Not supported                       | N/A            |
+| `opencode-go/minimax-m3.1-flash`           | MiniMax M3.1 Flash           | MiniMax                       | low, medium, high, xhigh, max       | Not set        |
 | `opencode-go/minimax-m3`                   | MiniMax M3                   | MiniMax                       | Not supported                       | N/A            |
-| `opencode-go/minimax-m2.7`                 | MiniMax M2.7                 | MiniMax                       | Not supported                       | N/A            |
 | `opencode-go/muse-spark-1.3-contributor`   | Muse Spark 1.3 Contributor   | Multimodal contributor tier   | low, medium, high, xhigh            | Not set        |
 | `opencode-go/muse-spark-1.2-contributor`   | Muse Spark 1.2 Contributor   | Multimodal contributor tier   | low, medium, high, xhigh            | Not set        |
+| `opencode-go/qwen4-max`                    | Qwen4 Max                    | Alibaba Cloud                 | low, high, xhigh                    | Not set        |
 | `opencode-go/qwen3.8-max`                  | Qwen3.8 Max                  | Alibaba Cloud                 | low, medium, xhigh                  | Not set        |
 | `opencode-go/qwen3.8-flash`                | Qwen3.8 Flash                | Alibaba Cloud                 | low, medium, xhigh                  | Not set        |
 | `opencode-go/qwen3.7-max`                  | Qwen3.7 Max                  | Alibaba Cloud                 | Not supported                       | N/A            |
 | `opencode-go/qwen3.7-plus`                 | Qwen3.7 Plus                 | Alibaba Cloud                 | high, max                           | Not set        |
 | `opencode-go/qwen3.6-plus`                 | Qwen3.6 Plus                 | Alibaba Cloud                 | Not supported                       | N/A            |
+| `opencode-go/hy4`                          | Hy4                          | Tencent Hunyuan               | none, high                          | Not set        |
 | `opencode-go/hy4-preview`                  | Hy4 Preview                  | Tencent Hunyuan               | none, high                          | Not set        |
 | `opencode-go/hy3`                          | Hy3                          | Tencent Hunyuan               | none, low, high                     | Not set        |
 
 Some of these models are reachable through more than one provider, billed against different
 credentials. `opencode-go/grok-4.6` and `xai/grok-4.6` are the same Grok model behind different
-gateways; `opencode-go/glm-5.2`, `opencode/glm-5.2` and `zai-coding-plan/glm-5.2` are the same GLM
-model behind three. Pick the entry whose billing you want.
+gateways, as are `opencode-go/grok-4.7` and `xai/grok-4.7`, `opencode-go/gpt-6-luna` and
+`openai/gpt-6-luna`, and `opencode-go/claude-haiku-5-5` and `anthropic/claude-haiku-5-5`; behind
+three. Pick the entry whose billing you want.
 
 These models run on the OpenCode harness only — the Claude Agent harness runs Anthropic models
 exclusively.
@@ -191,16 +208,17 @@ list.
 
 Z.AI Coding Plan models require `ZHIPU_API_KEY` as a global or repository secret.
 
-| Model ID                  | Display name | Description      | Reasoning efforts | Default effort |
-| ------------------------- | ------------ | ---------------- | ----------------- | -------------- |
-| `zai-coding-plan/glm-5.2` | GLM 5.2      | Z.AI Coding Plan | Not supported     | N/A            |
-| `zai-coding-plan/glm-5.3` | GLM 5.3      | Z.AI Coding Plan | Not supported     | N/A            |
+| Model ID                        | Display name  | Description      | Reasoning efforts | Default effort |
+| ------------------------------- | ------------- | ---------------- | ----------------- | -------------- |
+| `zai-coding-plan/glm-5.3`       | GLM 5.3       | Z.AI Coding Plan | Not supported     | N/A            |
+| `zai-coding-plan/glm-5.3-flash` | GLM 5.3 Flash | Z.AI Coding Plan | Not supported     | N/A            |
+| `zai-coding-plan/glm-5.4`       | GLM 5.4       | Z.AI Coding Plan | Not supported     | N/A            |
 
 ## DeepSeek
 
 DeepSeek models require `DEEPSEEK_API_KEY` as a global or repository secret.
 
-| Model ID                     | Display name      | Description  | Reasoning efforts | Default effort |
-| ---------------------------- | ----------------- | ------------ | ----------------- | -------------- |
-| `deepseek/deepseek-v4-flash` | DeepSeek V4 Flash | Fast model   | Not supported     | N/A            |
-| `deepseek/deepseek-v4-pro`   | DeepSeek V4 Pro   | Most capable | Not supported     | N/A            |
+| Model ID                   | Display name        | Description  | Reasoning efforts | Default effort |
+| -------------------------- | ------------------- | ------------ | ----------------- | -------------- |
+| `deepseek/deepseek-flash`  | DeepSeek V4.1 Flash | Fast model   | Not supported     | N/A            |
+| `deepseek/deepseek-v4-pro` | DeepSeek V4 Pro     | Most capable | Not supported     | N/A            |

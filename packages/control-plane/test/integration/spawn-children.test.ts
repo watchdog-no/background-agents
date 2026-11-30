@@ -735,14 +735,14 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
         body: JSON.stringify({
           title: "Grandchild",
           prompt: "Use a disabled model",
-          model: "opencode/kimi-k2.5",
+          model: "opencode/kimi-k3",
         }),
       }
     );
 
     expect(grandchildRes.status).toBe(400);
     await expect(grandchildRes.json()).resolves.toEqual({
-      error: 'Model "opencode/kimi-k2.5" is not enabled',
+      error: 'Model "opencode/kimi-k3" is not enabled',
     });
   });
 

@@ -106,7 +106,7 @@ def build_agent_harness(
                 # From the bridge's own SESSION_CONFIG: MCP entries can carry
                 # credentials, and the handoff file never does.
                 mcp_servers=_mcp_servers_from(session_config),
-                default_model=str(session_config.get("model") or "claude-sonnet-4-6"),
+                default_model=str(session_config.get("model") or "claude-sonnet-5-5"),
                 oauth_managed=oauth_managed,
                 system_prompt_append=append_memory(guidance, handoff.config_dir),
                 tools=ToolServerConfig(

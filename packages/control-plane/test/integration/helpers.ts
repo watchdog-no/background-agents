@@ -224,7 +224,7 @@ export async function initSession(overrides?: {
     title: defaults.title ?? null,
     repoOwner: defaults.repoOwner,
     repoName: defaults.repoName,
-    model: defaults.model ?? "anthropic/claude-haiku-4-5",
+    model: defaults.model ?? "anthropic/claude-haiku-5-5",
     reasoningEffort: defaults.reasoningEffort ?? null,
     baseBranch: defaults.defaultBranch ?? "main",
     repositories: defaults.repositories ?? [
@@ -397,7 +397,7 @@ export async function initNamedSession(
     title: defaults.title ?? null,
     repoOwner: defaults.repoOwner ?? null,
     repoName: defaults.repoName ?? null,
-    model: defaults.model ?? "anthropic/claude-haiku-4-5",
+    model: defaults.model ?? "anthropic/claude-haiku-5-5",
     reasoningEffort: defaults.reasoningEffort ?? null,
     baseBranch: defaults.defaultBranch ?? "main",
     repositories:

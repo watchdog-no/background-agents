@@ -66,9 +66,7 @@ if TYPE_CHECKING:
 
 # Models whose catalog efforts are the two-value ladder; they take an explicit
 # thinking budget (the same budgets OpenCode configures) rather than `effort=`.
-THINKING_BUDGET_MODELS: Final = frozenset(
-    {"claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-5"}
-)
+THINKING_BUDGET_MODELS: Final = frozenset({"claude-haiku-4-5"})
 THINKING_BUDGETS: Final = {"high": 16_000, "max": 31_999}
 EFFORT_LEVELS: Final = frozenset({"low", "medium", "high", "xhigh", "max"})
 

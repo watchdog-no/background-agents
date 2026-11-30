@@ -125,10 +125,10 @@ describe("Model preferences API", () => {
   });
 
   it("starts an atomic update from defaults when no row exists", async () => {
-    const response = await patchPreferences([{ modelId: "opencode/kimi-k2.5", enabled: true }]);
+    const response = await patchPreferences([{ modelId: "opencode/kimi-k3", enabled: true }]);
 
     expect(response.status).toBe(200);
-    expect(await getStoredModels()).toEqual([...DEFAULT_ENABLED_MODELS, "opencode/kimi-k2.5"]);
+    expect(await getStoredModels()).toEqual([...DEFAULT_ENABLED_MODELS, "opencode/kimi-k3"]);
     expect(await getStoredRevision()).toBe(1);
   });
 
@@ -159,10 +159,10 @@ describe("Model preferences API", () => {
   it("repairs malformed storage from defaults while applying an update", async () => {
     await seedPreferences({ model: "openai/gpt-5.4" });
 
-    const response = await patchPreferences([{ modelId: "opencode/kimi-k2.5", enabled: true }]);
+    const response = await patchPreferences([{ modelId: "opencode/kimi-k3", enabled: true }]);
 
     expect(response.status).toBe(200);
-    expect(await getStoredModels()).toEqual([...DEFAULT_ENABLED_MODELS, "opencode/kimi-k2.5"]);
+    expect(await getStoredModels()).toEqual([...DEFAULT_ENABLED_MODELS, "opencode/kimi-k3"]);
   });
 
   it("rejects invalid, legacy, duplicate, and empty change lists atomically", async () => {

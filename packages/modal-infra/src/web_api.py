@@ -425,7 +425,7 @@ async def api_create_sandbox(
         "clone_host": "github.com",
         "clone_username": "x-access-token",
         "provider": "anthropic",
-        "model": "claude-sonnet-4-6"
+        "model": "claude-sonnet-5-5"
     }
     """
     async with _execute_endpoint(
@@ -824,7 +824,7 @@ async def api_restore_sandbox(
             "repo_owner": "...",
             "repo_name": "...",
             "provider": "anthropic",
-            "model": "claude-sonnet-4-6"
+            "model": "claude-sonnet-5-5"
         },
         "sandbox_id": "...",
         "control_plane_url": "...",
