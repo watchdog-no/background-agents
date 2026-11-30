@@ -9,6 +9,7 @@
   "scripts": {
     "sandbox:images": "python3 packages/sandbox-images/cli.py",
     "sandbox:cleanup-base-snapshots": "npm run --silent build:base-snapshot-cleanup && node dist/cleanup-base-snapshots.mjs",
+    "models:diff": "node scripts/models-dev-diff.mjs",
     "lint": "oxlint .",
     "lint:complexity": "node scripts/lint-complexity.mjs",
     "lint:sql-portability": "node scripts/lint-sql-portability.mjs",
