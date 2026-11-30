@@ -95,6 +95,19 @@ def launch(tmp_path, monkeypatch):
     return workdir, run
 
 
+async def test_health_warns_when_the_session_tools_fail_to_start(tmp_path, monkeypatch):
+    async def get(self, url, **_kwargs):
+        return httpx.Response(200, json={"data": [{"name": "oi", "status": {"status": "failed"}}]})
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    monkeypatch.setattr(opencode_server, "HEALTH_POLL_INTERVAL_SECONDS", 0)
+    server = make_server(tmp_path)
+    await server._wait_for_health()
+    server.record_boot_warning.assert_called_once()
+    assert server.record_boot_warning.call_args.kwargs["scope"] == "oi_mcp"
+    assert "failed" in server.record_boot_warning.call_args.kwargs["message"]
+
+
 async def test_health_waits_until_the_session_tools_connect(tmp_path, monkeypatch):
     listings = iter(
         [
@@ -158,8 +171,8 @@ async def test_managed_subscriptions_get_placeholder_credentials_once(tmp_path, 
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "GET":
-            # A restored snapshot already holds the xAI credential.
-            return httpx.Response(200, json={"data": [{"integrationID": "xai"}]})
+            # A restored snapshot already holds the xAI placeholder.
+            return httpx.Response(200, json={"data": [_placeholder("xai", "cred_xai")]})
         created.append(json.loads(request.content))
         return httpx.Response(200, json={"data": {}})
 
@@ -314,3 +327,48 @@ async def test_an_unreadable_credential_list_is_a_boot_warning(tmp_path, monkeyp
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         await server._seed_managed_credentials(client)
     server.record_boot_warning.assert_called_once()
+
+
+async def test_a_restored_api_key_for_a_managed_subscription_is_replaced(tmp_path, monkeypatch):
+    """The managed subscription must not keep running on a credential the snapshot carried."""
+    for marker, _provider, _method in opencode_server.MANAGED_OAUTH_PROVIDERS:
+        monkeypatch.delenv(marker, raising=False)
+    monkeypatch.setenv("OPENAI_OAUTH_MANAGED", "1")
+    deleted = []
+    created = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": "cred_key",
+                            "integrationID": "openai",
+                            "label": "",
+                            "active": True,
+                            "value": {"type": "key", "key": "old-key"},
+                        }
+                    ]
+                },
+            )
+        if request.method == "DELETE":
+            deleted.append(request.url.path)
+            return httpx.Response(200, json={"data": {}})
+        created.append(json.loads(request.content)["integrationID"])
+        return httpx.Response(200, json={"data": {}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await make_server(tmp_path)._seed_managed_credentials(client)
+    assert deleted == ["/api/credential/cred_key"]
+    assert created == ["openai"]
+
+
+def test_a_session_server_named_oi_is_skipped_for_the_builtin_tools(tmp_path):
+    server = make_server(tmp_path)
+    config = server._build_mcp_config(
+        [{"name": "oi", "type": "remote", "url": "https://example.com/mcp"}]
+    )
+    assert config == {}
+    assert server.record_boot_warning.call_args.kwargs["scope"] == "mcp"

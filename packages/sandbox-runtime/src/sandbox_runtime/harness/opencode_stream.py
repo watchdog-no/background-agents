@@ -268,6 +268,8 @@ class OpenCodePromptStream:
             )
         except SSEStreamDisconnectedError as error:
             # OpenCode drops a subscriber that falls behind its event buffer.
+            # Nothing relays the execution any more, so stop it, as on inactivity.
+            await self._client.request_stop(opencode_session_id, reason="stream_disconnected")
             for bridge_event in await self._recover_within_cleanup_budget(state):
                 yield bridge_event
             raise SSEConnectionError(

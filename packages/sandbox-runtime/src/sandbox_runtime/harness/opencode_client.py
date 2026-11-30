@@ -222,12 +222,19 @@ class OpenCodeClient:
         if not opencode_session_id:
             return False
         try:
-            await self._client().post(self._session_url(opencode_session_id, "/interrupt"))
-            self._log.info("bridge.stop_requested", reason=reason)
-            return True
+            response = await self._client().post(
+                self._session_url(opencode_session_id, "/interrupt")
+            )
         except Exception as e:
             self._log.warn("bridge.stop_request_error", exc=e, reason=reason)
             return False
+        if not 200 <= response.status_code < 300:
+            self._log.warn(
+                "bridge.stop_request_rejected", status_code=response.status_code, reason=reason
+            )
+            return False
+        self._log.info("bridge.stop_requested", reason=reason)
+        return True
 
     async def session_active(self, opencode_session_id: str) -> bool:
         """Whether the session has an execution running (listed in ``/session/active``)."""
@@ -248,7 +255,10 @@ class OpenCodeClient:
                     f"{self._api}/session/active",
                     timeout=min(self._request_timeout_seconds, remaining),
                 )
-                if response.status_code == 200 and not response.json().get("data"):
+                # Only an explicit empty listing confirms idle; a missing or
+                # malformed one is inconclusive, so keep polling.
+                data = response.json().get("data") if response.status_code == 200 else None
+                if isinstance(data, (dict, list)) and not data:
                     return True
             except Exception as error:
                 self._log.warn("bridge.stop_status_error", exc=error)

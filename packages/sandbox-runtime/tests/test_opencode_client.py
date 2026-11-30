@@ -74,6 +74,23 @@ async def test_prompt_select_model_and_interrupt_use_v2_routes():
     }
 
 
+@pytest.mark.parametrize("status_code", [401, 500])
+async def test_a_rejected_interrupt_is_reported_as_failed(status_code):
+    client, _ = make_client(lambda _r: httpx.Response(status_code, text="no"))
+    assert not await client.request_stop("ses_1", reason="command")
+
+
+@pytest.mark.parametrize("body", [{}, {"data": None}, {"data": "idle"}])
+async def test_an_unclear_active_listing_does_not_confirm_idle(body):
+    client, _ = make_client(lambda _r: httpx.Response(200, json=body))
+    assert not await client.wait_until_idle(timeout_seconds=0.05)
+
+
+async def test_an_empty_active_listing_confirms_idle():
+    client, _ = make_client(lambda _r: httpx.Response(200, json={"data": {}}))
+    assert await client.wait_until_idle(timeout_seconds=1.0)
+
+
 async def test_rejected_prompt_raises_with_the_server_reason():
     client, _ = make_client(lambda _r: httpx.Response(409, text="busy"))
     with pytest.raises(RuntimeError, match="409 - busy"):

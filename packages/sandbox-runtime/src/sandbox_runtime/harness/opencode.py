@@ -14,6 +14,7 @@ from .base import (
 )
 from .opencode_client import McpInitializationUnavailable
 from .opencode_stream import ExecutionInterruptedError, OpenCodePromptStream
+from .tools import OI_TOOL_SERVER_NAME
 
 if TYPE_CHECKING:
     from ..attachment_processor import AttachmentProcessor
@@ -41,7 +42,11 @@ class OpencodeHarness:
         limits: PromptLimits,
         managed_mcp_names: tuple[str, ...] = (),
     ) -> None:
-        self.managed_mcp_names = managed_mcp_names
+        # The built-in tool server is never a personal connector: disconnecting
+        # one under its name would take the session tools away for the turn.
+        self.managed_mcp_names = tuple(
+            name for name in managed_mcp_names if name != OI_TOOL_SERVER_NAME
+        )
         self.client = client
         self.attachment_processor = attachment_processor
         self.log = log
@@ -132,7 +137,8 @@ class OpencodeHarness:
         message_cost_usd: float | None = None
         try:
             async for event in self.stream_events(prompt):
-                if event.get("type") == "error":
+                # A failed subagent is the parent's tool result, not the turn's outcome.
+                if event.get("type") == "error" and not event.get("isSubtask"):
                     error_message = str(event.get("error") or "Unknown error")
                 if event.get("type") == "step_finish" and "messageCostUsd" in event:
                     message_cost_usd = event["messageCostUsd"]

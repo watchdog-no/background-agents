@@ -137,15 +137,17 @@ async def main(binary: str, origin: str) -> None:
                         )
                         disconnected.raise_for_status()
                         status = await opencode.get(f"{OPENCODE_API}/mcp")
-                        assert mcp_status(status, "example") != "connected", status.text
+                        assert mcp_status(status, "example") == "disabled", status.text
                 finally:
-                    await opencode.aclose()
-                    process.terminate()
                     try:
-                        process.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait()
+                        await opencode.aclose()
+                    finally:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
             # A fresh owned Claude process per personal turn, on the same async task.
             for owner in ("reader", "operator"):
                 await http.post(f"{origin}/test/context", json={"owner": owner})

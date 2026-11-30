@@ -347,6 +347,9 @@ describe("model utilities", () => {
       "anthropic/claude-opus-5-5"
     );
     expect(getValidModelOrReplacement("opencode-go/mimo-v2.5")).toBeUndefined();
+    // Inherited object keys are not retired models.
+    expect(getValidModelOrReplacement("constructor")).toBeUndefined();
+    expect(getValidModelOrDefault("constructor")).toBe(DEFAULT_MODEL);
     expect(getValidModelOrDefault("opencode-go/mimo-v2.5")).toBe(DEFAULT_MODEL);
     expect(
       resolveEnabledModel({

@@ -68,6 +68,11 @@ def resolve_opencode_global_config_dir() -> Path:
     return base / "opencode"
 
 
+def _is_managed_placeholder(entry: Mapping[str, Any]) -> bool:
+    value = entry.get("value")
+    return isinstance(value, dict) and value.get("refresh") == MANAGED_REFRESH_PLACEHOLDER
+
+
 class OpenCodeServer:
     """Stage the workspace and run ``opencode serve`` for the bridge to drive.
 
@@ -209,11 +214,13 @@ class OpenCodeServer:
         OpenCode treats it like a signed-in subscription and refreshes it
         before use; ``provider-auth.js`` replaces that refresh with the control
         plane's token broker. A restored snapshot already has the credential in
-        OpenCode's database, so existing ones are kept.
+        OpenCode's database, so existing placeholders are kept.
 
         Placeholders for subscriptions the control plane no longer manages are
         removed: one carried by a restored snapshot would otherwise shadow the
-        API key that replaced the subscription.
+        API key that replaced the subscription. Any other credential a restored
+        snapshot holds for a managed subscription is replaced by a placeholder,
+        so requests go through the control plane's tokens.
         """
         providers = self._managed_oauth_providers()
         managed = {provider for provider, _method in providers}
@@ -234,15 +241,19 @@ class OpenCodeServer:
             else:
                 self.log.warn("managed_oauth.list_error", exc=error)
             return
+        existing: set[str] = set()
         for entry in entries:
-            value = entry.get("value")
-            if (
-                entry.get("integrationID") not in managed
-                and isinstance(value, dict)
-                and value.get("refresh") == MANAGED_REFRESH_PLACEHOLDER
-            ):
-                await self._remove_stale_credential(client, api, entry)
-        existing = {entry.get("integrationID") for entry in entries}
+            integration = entry.get("integrationID")
+            placeholder = _is_managed_placeholder(entry)
+            if integration in managed and placeholder:
+                existing.add(integration)
+                continue
+            if integration not in managed and not placeholder:
+                continue
+            # A placeholder whose subscription is no longer managed would shadow the
+            # API key that replaced it, and any other credential for a managed
+            # subscription would be used instead of the control plane's tokens.
+            await self._remove_stale_credential(client, api, entry)
         seeded = []
         for provider, method in providers:
             if provider not in existing:
@@ -284,7 +295,7 @@ class OpenCodeServer:
         except httpx.HTTPError as error:
             self.record_boot_warning(
                 scope="managed_oauth",
-                message=f"Could not remove the stale {provider} subscription credential: {error}",
+                message=f"Could not remove the stale {provider} credential: {error}",
             )
             return
         self.log.info("managed_oauth.stale_removed", provider=provider)
@@ -302,6 +313,15 @@ class OpenCodeServer:
         for server in servers:
             name = server.get("name", "")
             if not name:
+                continue
+            if name == OI_MCP_SERVER_NAME:
+                self.record_boot_warning(
+                    scope="mcp",
+                    message=(
+                        f"MCP server {name!r} is skipped: the name is reserved for the "
+                        "Open-Inspect session tools; rename it in Settings > MCP Servers"
+                    ),
+                )
                 continue
             if server.get("type") == "remote":
                 entry: dict[str, Any] = {"type": "remote", "url": server.get("url", "")}
@@ -477,7 +497,14 @@ class OpenCodeServer:
                     )
                     if response.status_code == 200 and oi_status not in {None, "pending"}:
                         if oi_status != "connected":
-                            self.log.warn("opencode.oi_mcp_unavailable", status=oi_status)
+                            self.record_boot_warning(
+                                scope="oi_mcp",
+                                message=(
+                                    f"The Open-Inspect session tools are unavailable ({oi_status}): "
+                                    "pull requests, child sessions, memories and media upload "
+                                    "will not work in this session"
+                                ),
+                            )
                         return
                 except httpx.ConnectError:
                     pass

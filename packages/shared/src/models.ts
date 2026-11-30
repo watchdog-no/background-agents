@@ -767,7 +767,9 @@ const RETIRED_MODEL_REPLACEMENTS: Readonly<Record<string, ValidModel>> = {
 
 function retiredModelReplacement(model: string): ValidModel | undefined {
   const normalized = normalizeModelId(model);
-  return RETIRED_MODEL_REPLACEMENTS[normalized];
+  return Object.hasOwn(RETIRED_MODEL_REPLACEMENTS, normalized)
+    ? RETIRED_MODEL_REPLACEMENTS[normalized]
+    : undefined;
 }
 
 /** Normalize a supported or retired model selection without choosing a default. */

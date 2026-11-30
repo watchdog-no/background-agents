@@ -452,6 +452,7 @@ async def test_lost_stream_recovers_this_prompts_reply():
         ):
             events.append(event)
     assert [e["content"] for e in of_type(events, "token")] == ["checking", "final answer"]
+    assert client.stops == ["stream_disconnected"]
 
 
 async def test_an_undelivered_prompt_recovers_no_older_replies():
