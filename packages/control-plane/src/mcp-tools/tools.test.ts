@@ -1,3 +1,7 @@
+import {
+  isPersonalAccessTokenGrantable,
+  isPersonalAccessTokenReadOnlyPermission,
+} from "@open-inspect/shared/types/personal-access-tokens";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_AUTOMATION_NAME_LENGTH } from "@open-inspect/shared/types/automations";
 import {
@@ -8,6 +12,8 @@ import {
 import { z } from "zod";
 import { MAX_SESSION_TITLE_LENGTH } from "../session/title";
 import { ControlPlaneError, type ControlPlaneClient } from "./client";
+import { PERMISSION_IDS } from "@open-inspect/shared/rbac";
+import { TOOL_READ_SCOPES } from "./permissions";
 import { TOOLS, type ToolDefinition } from "./tools";
 import { fakeToolClient as fakeClient } from "./tool-surface.test-support";
 
@@ -873,5 +879,102 @@ describe("update_skill_from_git", () => {
     await tool("update_skill_from_git").run(client, { skill_id: "skill/../1" });
 
     expect(get).toHaveBeenCalledWith("/skills/skill%2F..%2F1");
+  });
+});
+
+describe("tool scopes", () => {
+  const { client } = fakeClient({});
+
+  it("asks only for grantable permissions the tool's description names", () => {
+    for (const tool of TOOLS) {
+      expect(tool.scopes.length, tool.name).toBeGreaterThan(0);
+      for (const scope of tool.scopes) {
+        expect(isPersonalAccessTokenGrantable(scope), `${tool.name} ${scope}`).toBe(true);
+        expect(tool.requires, `${tool.name} ${scope}`).toContain(scope);
+      }
+    }
+  });
+
+  it("asks a read tool for reads only", () => {
+    for (const tool of TOOLS.filter((candidate) => candidate.readOnly)) {
+      expect(tool.scopes.every(isPersonalAccessTokenReadOnlyPermission), tool.name).toBe(true);
+    }
+  });
+
+  it("lists exactly the read tools' scopes as the reads sign-in asks for", () => {
+    const reads = new Set<string>(
+      TOOLS.filter((tool) => tool.readOnly).flatMap((tool) => [...tool.scopes])
+    );
+    expect(TOOL_READ_SCOPES).toEqual(PERMISSION_IDS.filter((permission) => reads.has(permission)));
+  });
+
+  it("adds the use permission for the target a call names", async () => {
+    const create = TOOLS.find((tool) => tool.name === "create_session")!;
+    const base = ["sessions.create", "sessions.read", "sessions.collaborate"];
+    await expect(
+      create.needs(client, { prompt: "x", repo_owner: "acme", repo_name: "web" }, [])
+    ).resolves.toEqual({ needed: [...base, "repositories.use"], lookUp: [] });
+    await expect(
+      create.needs(client, { prompt: "x", environment_id: "env_1" }, [])
+    ).resolves.toEqual({ needed: [...base, "environments.use"], lookUp: [] });
+
+    const automation = TOOLS.find((tool) => tool.name === "create_automation")!;
+    await expect(
+      automation.needs(
+        client,
+        { name: "n", instructions: "i", schedule_cron: "0 * * * *", environment_ids: ["env_1"] },
+        []
+      )
+    ).resolves.toEqual({
+      needed: ["automations.create", "sessions.create", "environments.use"],
+      lookUp: [],
+    });
+  });
+
+  it("needs nothing of arguments the tool refuses", async () => {
+    const create = TOOLS.find((tool) => tool.name === "create_session")!;
+    await expect(create.needs(client, { prompt: 1 }, [])).resolves.toBeNull();
+  });
+});
+
+describe("trigger_automation scope lookup", () => {
+  const trigger = TOOLS.find((tool) => tool.name === "trigger_automation")!;
+  const own = ["automations.trigger.own", "sessions.create"];
+  const automation = {
+    automation: { repositories: [{ repoOwner: "acme", repoName: "web" }], environmentIds: [] },
+  };
+
+  it("does not look when the token already holds both use permissions", async () => {
+    const { client, get } = fakeClient({ get: () => automation });
+    await expect(
+      trigger.needs(client, { automation_id: "a" }, [
+        "automations.read",
+        "repositories.use",
+        "environments.use",
+      ])
+    ).resolves.toEqual({ needed: own, lookUp: [] });
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("asks for automations.read, without looking, when the token cannot read it", async () => {
+    const { client, get } = fakeClient({ get: () => automation });
+    await expect(
+      trigger.needs(client, { automation_id: "a" }, ["automations.trigger.own"])
+    ).resolves.toEqual({ needed: own, lookUp: ["automations.read"] });
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("names the use permission the automation's targets need", async () => {
+    const { client, get } = fakeClient({ get: () => automation });
+    await expect(
+      trigger.needs(client, { automation_id: "a" }, ["automations.read"])
+    ).resolves.toEqual({ needed: [...own, "repositories.use"], lookUp: [] });
+    expect(get).toHaveBeenCalledWith("/automations/a");
+  });
+
+  it("finds out nothing for arguments the tool refuses", async () => {
+    const { client, get } = fakeClient({ get: () => automation });
+    await expect(trigger.needs(client, {}, ["automations.read"])).resolves.toBeNull();
+    expect(get).not.toHaveBeenCalled();
   });
 });

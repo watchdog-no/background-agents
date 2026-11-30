@@ -525,8 +525,9 @@ workspace-owned; use a team-owned GitHub Event automation instead. See
 
 ## Personal Access Tokens
 
-A member can issue personal access tokens under **Settings > Access tokens** so a tool, such as an
-MCP client connected to the control plane's `/mcp` (see the
+A member can issue personal access tokens under **Settings > Access tokens**, or have an MCP client
+sign in with [OAuth](#oauth-sign-in-for-mcp-clients), so a tool, such as an MCP client connected to
+the control plane's `/mcp` (see the
 [control plane README](../packages/control-plane/README.md#hosted-mcp-server)), can call the control
 plane as them. A token (`oi_pat_…`, sent as `Authorization: Bearer`) acts as its owner within the
 RBAC permissions granted when it was issued. On every request its permissions are the overlap of the
@@ -553,9 +554,10 @@ permission as soon as its owner does, and a suspended owner's tokens are refused
   withheld from tokens, and the token routes accept only a browser session, so a token can never
   issue or revoke tokens. A token's `skills.manage` also needs `skills.read`.
 - Holders of `workspace.personal_access_tokens.manage` (Owners and Administrators by default; it can
-  be added to a custom role) set the workspace token policy under **Settings > Access token
-  policy**: turn tokens off, cap their lifetime, or limit the permissions they may hold. The policy
-  applies to existing tokens at once. They can also list and revoke any member's tokens.
+  be added to a custom role) set the workspace token policy under **Settings > API policy**: turn
+  tokens off, turn MCP clients or OAuth sign-in off, choose which apps can sign in with OAuth, cap
+  token lifetime, or limit the permissions tokens may hold. The policy applies to existing tokens at
+  once. They can also list and revoke any member's tokens.
 - Issuing and revoking write `personal_access_token.created` and `personal_access_token.revoked`
   audit events, and a policy change writes `workspace.personal_access_token_policy_updated`. Audited
   requests made with a token are recorded with principal kind `personal-access-token` and the owner
@@ -563,6 +565,79 @@ permission as soon as its owner does, and a suspended owner's tokens are refused
 
 See [Personal Access Tokens](../packages/control-plane/README.md#personal-access-tokens) for the
 API.
+
+### OAuth sign-in for MCP clients
+
+An MCP client can also obtain a token by signing the member in with OAuth, as the MCP authorization
+specification describes. The token it receives is an ordinary personal access token, recorded as
+issued to that client, so every rule above applies to it and it works on every route that accepts
+tokens, not only `/mcp`.
+
+- **Roles.** The web app's origin is the authorization server (the issuer). It serves the RFC 8414
+  metadata, the consent page at `/oauth/authorize`, and the token endpoint at `/oauth/token`, which
+  forwards to the control plane over the `web` service signature. The hosted MCP server is the
+  protected resource: it serves RFC 9728 metadata at `/.well-known/oauth-protected-resource/mcp`,
+  with `resource` built from `WORKER_URL`, and its `401` carries
+  `WWW-Authenticate: Bearer resource_metadata=…, scope=…` naming the reads the MCP tools use, within
+  the policy. Sign-in is unavailable without both `WEB_APP_URL` and `WORKER_URL`, or while the
+  policy has tokens turned off, or OAuth sign-in and MCP clients both off. It does not need MCP: an
+  app may sign in to use the API directly, and the protected resource metadata is served only while
+  MCP clients are on.
+- **Clients.** Clients identify themselves only by client ID metadata documents; there is no dynamic
+  registration. The policy lists the client IDs (document URLs) that may sign in, defaulting to
+  Claude's hosted apps and Claude Code. Only listed documents are ever fetched, and only after the
+  user has signed in, without following redirects, with a size cap and timeout. A document must name
+  itself as the client, be a public client, and list the redirect URI exactly; a loopback redirect
+  matches whatever its port, and any other must be on the client's own origin. A listed URL must be
+  on a public hostname (no IP address, `localhost`, or private-network name). Consent names the
+  client by the host serving its document, with the document's own name beside it. Taking a client
+  off the list stops the tokens it was issued.
+- **Flow.** Authorization code with PKCE (S256 only), public clients only, RFC 8707 resource
+  indicators (`resource` must be the MCP server's URL), and the RFC 9207 `iss` response parameter.
+  Scopes are grantable permission ids. Consent defaults to what the client asked for, which is the
+  reads the MCP tools use unless it is stepping up, and the member chooses the token's lifetime,
+  capped by the policy. There are no refresh tokens, and no revocation endpoint (RFC 7009):
+  disconnecting in the client does not revoke the token; the member revokes it under Access tokens.
+  `resource` is checked at authorization and exchange but not bound to the token, so the token works
+  on every route that accepts tokens, not only `/mcp`. That departs from the MCP specification's
+  audience check, deliberately: the token is the member's personal access token. Every issuance rule
+  (tokens enabled, lifetime, grantable, allowed, held now, prerequisites, the per-user cap) is
+  checked when the member approves, so a refusal shows on the consent page.
+- **Codes.** An approval is stored as an authorization code (only its SHA-256 hash), bound to the
+  member, client, redirect URI, PKCE challenge, resource, grant, lifetime, and policy revision, and
+  valid for five minutes. The first presentation claims it atomically; a second marks it replayed,
+  which revokes the token the first issued or stops one being issued. The exchange re-checks the
+  policy revision and that the member is not suspended.
+- **Step-up.** When a token issued to a client lacks a permission a tool call needs, `/mcp` answers
+  `403` with `WWW-Authenticate: Bearer error="insufficient_scope"` and the full scope set the token
+  should hold, but only if the member holds the missing permissions now and the policy allows them;
+  otherwise the tool runs and reports what is missing. A token the member pasted into a client is
+  never challenged. The challenge marks the challenged token; a sign-in from the same client within
+  15 minutes whose approved grant includes a write replaces that token, as the consent page shows,
+  and approval is refused if the token shown is no longer the one to replace. A grant of reads
+  alone, or a sign-in without a recent challenge, replaces nothing, since one client ID is shared by
+  every device. OAuth carries nothing from a challenge to the sign-in it starts, so when more than
+  one of the member's tokens from the client was challenged in the window, which device is signing
+  in is unknown and none is replaced. For `trigger_automation` the challenge also covers the
+  automation's target use permission, looked up with the caller's token; a token that cannot read
+  the automation is asked for `automations.read` (when the member can grant it), so the next call
+  can look and ask for the use permission. Arguments the tool would refuse are never challenged, and
+  only a JSON-RPC 2.0 `tools/call` request with a string or integer id is examined. The client's
+  expired tokens are deleted when it is issued a new one, so they never fill the per-user cap; that
+  pruning happens only if the new token is issued.
+- **Off switches.** OAuth sign-in has its own switch, on by default, independent of MCP clients.
+  Turning it off refuses sign-in and every token issued through sign-in, on every route. MCP clients
+  sign in with OAuth, so sign-in stays on while MCP clients are on. Turning MCP clients off refuses
+  `/mcp` and its metadata only; sign-in and its tokens keep working with the API. Tokens members
+  made in Settings are affected by neither.
+- **Abuse limits.** The consent page cannot be framed (`frame-ancestors 'none'`), approving requires
+  same-origin Fetch Metadata, sign-in returns only to same-origin paths (checked after the path is
+  normalised), and the token endpoint is rate-limited per client address as the hosting platform
+  reports it (Vercel's or Cloudflare's own header, or `X-Forwarded-For` where the deployment sets
+  `TRUST_X_FORWARDED_FOR=true` because its own proxy overwrites it, as the AWS container's does),
+  per web instance; a self-hosted web app without that setting vouches for no address and is not
+  limited. A replayed code is logged (`oauth.code_replayed`) and its token's revocation audited with
+  reason `oauth_code_replayed`.
 
 ## Suspension
 
