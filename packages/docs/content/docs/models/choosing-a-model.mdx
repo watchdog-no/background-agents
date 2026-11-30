@@ -138,7 +138,6 @@ models.dev also lists a `minimal` effort for the Muse models. Open-Inspect has n
 | `opencode/kimi-k3.1-pro`       | Kimi K3.1 Pro       | low, high, max                | Not set        |
 | `opencode/minimax-m2.5`        | MiniMax M2.5        | Not supported                 | N/A            |
 | `opencode/minimax-m3`          | MiniMax M3          | Not supported                 | N/A            |
-| `opencode/qwen3.7-max`         | Qwen3.7 Max         | Not supported                 | N/A            |
 | `opencode/qwen3.8-max`         | Qwen3.8 Max         | low, medium, xhigh            | Not set        |
 | `opencode/qwen3.8-flash`       | Qwen3.8 Flash       | low, medium, xhigh            | Not set        |
 | `opencode/glm-5.3`             | GLM 5.3             | low, high, max                | Not set        |
@@ -165,41 +164,34 @@ Runs on OpenCode only. Opt-in group. Credential: the same `OPENCODE_API_KEY` sec
   automation launches unless you accept that.
 </Callout>
 
-| Model ID                                   | Display name                 | Reasoning efforts                   | Default effort |
-| ------------------------------------------ | ---------------------------- | ----------------------------------- | -------------- |
-| `opencode-go/grok-4.7`                     | Grok 4.7                     | low, medium, high, xhigh            | Not set        |
-| `opencode-go/grok-4.6`                     | Grok 4.6                     | Not supported                       | N/A            |
-| `opencode-go/gpt-6-luna`                   | GPT-6 Luna                   | none, low, medium, high, xhigh, max | Not set        |
-| `opencode-go/gpt-5.6-luna`                 | GPT 5.6 Luna                 | none, low, medium, high, xhigh, max | Not set        |
-| `opencode-go/claude-haiku-5-5`             | Claude Haiku 5.5             | low, medium, high, xhigh, max       | Not set        |
-| `opencode-go/gemini-4-argon`               | Gemini 4 Argon               | low, medium, high                   | high           |
-| `opencode-go/glm-5.3-flash`                | GLM 5.3 Flash                | low, high, max                      | Not set        |
-| `opencode-go/glm-5.3`                      | GLM 5.3                      | low, high, max                      | Not set        |
-| `opencode-go/glm-5.1`                      | GLM 5.1                      | Not supported                       | N/A            |
-| `opencode-go/kimi-k3.1-pro`                | Kimi K3.1 Pro                | low, high, max                      | Not set        |
-| `opencode-go/kimi-k3`                      | Kimi K3                      | max                                 | Not set        |
-| `opencode-go/kimi-k2.7-code`               | Kimi K2.7 Code               | Not supported                       | N/A            |
-| `opencode-go/kimi-k2.6`                    | Kimi K2.6                    | Not supported                       | N/A            |
-| `opencode-go/longcat-2.5`                  | LongCat 2.5                  | Not supported                       | N/A            |
-| `opencode-go/deepseek-v4.1-flash`          | DeepSeek V4.1 Flash          | low, high, max                      | Not set        |
-| `opencode-go/deepseek-v4-pro`              | DeepSeek V4 Pro              | high, max                           | Not set        |
-| `opencode-go/deepseek-v4-flash`            | DeepSeek V4 Flash            | Not supported                       | N/A            |
-| `opencode-go/deepseek-v4-flash-vision-exp` | DeepSeek V4 Flash Vision Exp | Not supported                       | N/A            |
-| `opencode-go/mimo-v2.6-pro`                | MiMo V2.6 Pro                | Not supported                       | N/A            |
-| `opencode-go/mimo-v2.6-flash`              | MiMo V2.6 Flash              | Not supported                       | N/A            |
-| `opencode-go/minimax-m3.1-flash`           | MiniMax M3.1 Flash           | low, medium, high, xhigh, max       | Not set        |
-| `opencode-go/minimax-m3`                   | MiniMax M3                   | Not supported                       | N/A            |
-| `opencode-go/muse-spark-1.3-contributor`   | Muse Spark 1.3 Contributor   | low, medium, high, xhigh            | Not set        |
-| `opencode-go/muse-spark-1.2-contributor`   | Muse Spark 1.2 Contributor   | low, medium, high, xhigh            | Not set        |
-| `opencode-go/qwen4-max`                    | Qwen4 Max                    | low, high, xhigh                    | Not set        |
-| `opencode-go/qwen3.8-max`                  | Qwen3.8 Max                  | low, medium, xhigh                  | Not set        |
-| `opencode-go/qwen3.8-flash`                | Qwen3.8 Flash                | low, medium, xhigh                  | Not set        |
-| `opencode-go/qwen3.7-max`                  | Qwen3.7 Max                  | Not supported                       | N/A            |
-| `opencode-go/qwen3.7-plus`                 | Qwen3.7 Plus                 | high, max                           | Not set        |
-| `opencode-go/qwen3.6-plus`                 | Qwen3.6 Plus                 | Not supported                       | N/A            |
-| `opencode-go/hy4`                          | Hy4                          | none, high                          | Not set        |
-| `opencode-go/hy4-preview`                  | Hy4 Preview                  | none, high                          | Not set        |
-| `opencode-go/hy3`                          | Hy3                          | none, low, high                     | Not set        |
+| Model ID                                 | Display name               | Reasoning efforts                   | Default effort |
+| ---------------------------------------- | -------------------------- | ----------------------------------- | -------------- |
+| `opencode-go/grok-4.7`                   | Grok 4.7                   | low, medium, high, xhigh            | Not set        |
+| `opencode-go/gpt-6-luna`                 | GPT-6 Luna                 | none, low, medium, high, xhigh, max | Not set        |
+| `opencode-go/gpt-5.6-luna`               | GPT 5.6 Luna               | none, low, medium, high, xhigh, max | Not set        |
+| `opencode-go/claude-haiku-5-5`           | Claude Haiku 5.5           | low, medium, high, xhigh, max       | Not set        |
+| `opencode-go/gemini-4-argon`             | Gemini 4 Argon             | low, medium, high                   | high           |
+| `opencode-go/glm-5.3-flash`              | GLM 5.3 Flash              | low, high, max                      | Not set        |
+| `opencode-go/glm-5.3`                    | GLM 5.3                    | low, high, max                      | Not set        |
+| `opencode-go/kimi-k3.1-pro`              | Kimi K3.1 Pro              | low, high, max                      | Not set        |
+| `opencode-go/kimi-k3`                    | Kimi K3                    | max                                 | Not set        |
+| `opencode-go/kimi-k2.7-code`             | Kimi K2.7 Code             | Not supported                       | N/A            |
+| `opencode-go/longcat-2.5`                | LongCat 2.5                | Not supported                       | N/A            |
+| `opencode-go/deepseek-v4.1-flash`        | DeepSeek V4.1 Flash        | low, high, max                      | Not set        |
+| `opencode-go/deepseek-v4-pro`            | DeepSeek V4 Pro            | high, max                           | Not set        |
+| `opencode-go/mimo-v2.6-pro`              | MiMo V2.6 Pro              | Not supported                       | N/A            |
+| `opencode-go/mimo-v2.6-flash`            | MiMo V2.6 Flash            | Not supported                       | N/A            |
+| `opencode-go/minimax-m3.1-flash`         | MiniMax M3.1 Flash         | low, medium, high, xhigh, max       | Not set        |
+| `opencode-go/minimax-m3`                 | MiniMax M3                 | Not supported                       | N/A            |
+| `opencode-go/muse-spark-1.3-contributor` | Muse Spark 1.3 Contributor | low, medium, high, xhigh            | Not set        |
+| `opencode-go/muse-spark-1.2-contributor` | Muse Spark 1.2 Contributor | low, medium, high, xhigh            | Not set        |
+| `opencode-go/qwen4-max`                  | Qwen4 Max                  | low, high, xhigh                    | Not set        |
+| `opencode-go/qwen3.8-max`                | Qwen3.8 Max                | low, medium, xhigh                  | Not set        |
+| `opencode-go/qwen3.8-flash`              | Qwen3.8 Flash              | low, medium, xhigh                  | Not set        |
+| `opencode-go/qwen3.7-plus`               | Qwen3.7 Plus               | high, max                           | Not set        |
+| `opencode-go/hy4`                        | Hy4                        | none, high                          | Not set        |
+| `opencode-go/hy4-preview`                | Hy4 Preview                | none, high                          | Not set        |
+| `opencode-go/hy3`                        | Hy3                        | none, low, high                     | Not set        |
 
 Go also publishes `minimax-m2.5`, but the pinned OpenCode release does not resolve it on the Go gateway, so it is left out of the catalog. Use `opencode/minimax-m2.5` on Zen instead.
 

@@ -101,7 +101,6 @@ so the Muse entries offer the levels above it.
 | `opencode/kimi-k3.1-pro`       | Kimi K3.1 Pro       | Moonshot AI   | low, high, max                | Not set        |
 | `opencode/minimax-m2.5`        | MiniMax M2.5        | MiniMax       | Not supported                 | N/A            |
 | `opencode/minimax-m3`          | MiniMax M3          | MiniMax       | Not supported                 | N/A            |
-| `opencode/qwen3.7-max`         | Qwen3.7 Max         | Alibaba Cloud | Not supported                 | N/A            |
 | `opencode/qwen3.8-max`         | Qwen3.8 Max         | Alibaba Cloud | low, medium, xhigh            | Not set        |
 | `opencode/qwen3.8-flash`       | Qwen3.8 Flash       | Alibaba Cloud | low, medium, xhigh            | Not set        |
 | `opencode/glm-5.3`             | GLM 5.3             | Z.ai          | low, high, max                | Not set        |
@@ -137,41 +136,34 @@ documents `minimax-m2.5`, but the OpenCode release pinned in
 (`opencode models` does not list it), so it is left out rather than offered as a selection that
 fails. That model is reachable as `opencode/minimax-m2.5` on Zen.
 
-| Model ID                                   | Display name                 | Description                   | Reasoning efforts                   | Default effort |
-| ------------------------------------------ | ---------------------------- | ----------------------------- | ----------------------------------- | -------------- |
-| `opencode-go/grok-4.7`                     | Grok 4.7                     | xAI                           | low, medium, high, xhigh            | Not set        |
-| `opencode-go/grok-4.6`                     | Grok 4.6                     | xAI                           | Not supported                       | N/A            |
-| `opencode-go/gpt-6-luna`                   | GPT-6 Luna                   | OpenAI                        | none, low, medium, high, xhigh, max | Not set        |
-| `opencode-go/gpt-5.6-luna`                 | GPT 5.6 Luna                 | OpenAI                        | none, low, medium, high, xhigh, max | Not set        |
-| `opencode-go/claude-haiku-5-5`             | Claude Haiku 5.5             | Anthropic                     | low, medium, high, xhigh, max       | Not set        |
-| `opencode-go/gemini-4-argon`               | Gemini 4 Argon               | Google                        | low, medium, high                   | high           |
-| `opencode-go/glm-5.3-flash`                | GLM 5.3 Flash                | Z.ai                          | low, high, max                      | Not set        |
-| `opencode-go/glm-5.3`                      | GLM 5.3                      | Z.ai                          | low, high, max                      | Not set        |
-| `opencode-go/glm-5.1`                      | GLM 5.1                      | Z.ai                          | Not supported                       | N/A            |
-| `opencode-go/kimi-k3.1-pro`                | Kimi K3.1 Pro                | Moonshot AI                   | low, high, max                      | Not set        |
-| `opencode-go/kimi-k3`                      | Kimi K3                      | Moonshot AI                   | max                                 | Not set        |
-| `opencode-go/kimi-k2.7-code`               | Kimi K2.7 Code               | Moonshot AI                   | Not supported                       | N/A            |
-| `opencode-go/kimi-k2.6`                    | Kimi K2.6                    | Moonshot AI                   | Not supported                       | N/A            |
-| `opencode-go/longcat-2.5`                  | LongCat 2.5                  | Meituan                       | Not supported                       | N/A            |
-| `opencode-go/deepseek-v4.1-flash`          | DeepSeek V4.1 Flash          | DeepSeek                      | low, high, max                      | Not set        |
-| `opencode-go/deepseek-v4-pro`              | DeepSeek V4 Pro              | DeepSeek                      | high, max                           | Not set        |
-| `opencode-go/deepseek-v4-flash`            | DeepSeek V4 Flash            | DeepSeek                      | Not supported                       | N/A            |
-| `opencode-go/deepseek-v4-flash-vision-exp` | DeepSeek V4 Flash Vision Exp | DeepSeek, experimental vision | Not supported                       | N/A            |
-| `opencode-go/mimo-v2.6-pro`                | MiMo V2.6 Pro                | Xiaomi                        | Not supported                       | N/A            |
-| `opencode-go/mimo-v2.6-flash`              | MiMo V2.6 Flash              | Xiaomi                        | Not supported                       | N/A            |
-| `opencode-go/minimax-m3.1-flash`           | MiniMax M3.1 Flash           | MiniMax                       | low, medium, high, xhigh, max       | Not set        |
-| `opencode-go/minimax-m3`                   | MiniMax M3                   | MiniMax                       | Not supported                       | N/A            |
-| `opencode-go/muse-spark-1.3-contributor`   | Muse Spark 1.3 Contributor   | Multimodal contributor tier   | low, medium, high, xhigh            | Not set        |
-| `opencode-go/muse-spark-1.2-contributor`   | Muse Spark 1.2 Contributor   | Multimodal contributor tier   | low, medium, high, xhigh            | Not set        |
-| `opencode-go/qwen4-max`                    | Qwen4 Max                    | Alibaba Cloud                 | low, high, xhigh                    | Not set        |
-| `opencode-go/qwen3.8-max`                  | Qwen3.8 Max                  | Alibaba Cloud                 | low, medium, xhigh                  | Not set        |
-| `opencode-go/qwen3.8-flash`                | Qwen3.8 Flash                | Alibaba Cloud                 | low, medium, xhigh                  | Not set        |
-| `opencode-go/qwen3.7-max`                  | Qwen3.7 Max                  | Alibaba Cloud                 | Not supported                       | N/A            |
-| `opencode-go/qwen3.7-plus`                 | Qwen3.7 Plus                 | Alibaba Cloud                 | high, max                           | Not set        |
-| `opencode-go/qwen3.6-plus`                 | Qwen3.6 Plus                 | Alibaba Cloud                 | Not supported                       | N/A            |
-| `opencode-go/hy4`                          | Hy4                          | Tencent Hunyuan               | none, high                          | Not set        |
-| `opencode-go/hy4-preview`                  | Hy4 Preview                  | Tencent Hunyuan               | none, high                          | Not set        |
-| `opencode-go/hy3`                          | Hy3                          | Tencent Hunyuan               | none, low, high                     | Not set        |
+| Model ID                                 | Display name               | Description                 | Reasoning efforts                   | Default effort |
+| ---------------------------------------- | -------------------------- | --------------------------- | ----------------------------------- | -------------- |
+| `opencode-go/grok-4.7`                   | Grok 4.7                   | xAI                         | low, medium, high, xhigh            | Not set        |
+| `opencode-go/gpt-6-luna`                 | GPT-6 Luna                 | OpenAI                      | none, low, medium, high, xhigh, max | Not set        |
+| `opencode-go/gpt-5.6-luna`               | GPT 5.6 Luna               | OpenAI                      | none, low, medium, high, xhigh, max | Not set        |
+| `opencode-go/claude-haiku-5-5`           | Claude Haiku 5.5           | Anthropic                   | low, medium, high, xhigh, max       | Not set        |
+| `opencode-go/gemini-4-argon`             | Gemini 4 Argon             | Google                      | low, medium, high                   | high           |
+| `opencode-go/glm-5.3-flash`              | GLM 5.3 Flash              | Z.ai                        | low, high, max                      | Not set        |
+| `opencode-go/glm-5.3`                    | GLM 5.3                    | Z.ai                        | low, high, max                      | Not set        |
+| `opencode-go/kimi-k3.1-pro`              | Kimi K3.1 Pro              | Moonshot AI                 | low, high, max                      | Not set        |
+| `opencode-go/kimi-k3`                    | Kimi K3                    | Moonshot AI                 | max                                 | Not set        |
+| `opencode-go/kimi-k2.7-code`             | Kimi K2.7 Code             | Moonshot AI                 | Not supported                       | N/A            |
+| `opencode-go/longcat-2.5`                | LongCat 2.5                | Meituan                     | Not supported                       | N/A            |
+| `opencode-go/deepseek-v4.1-flash`        | DeepSeek V4.1 Flash        | DeepSeek                    | low, high, max                      | Not set        |
+| `opencode-go/deepseek-v4-pro`            | DeepSeek V4 Pro            | DeepSeek                    | high, max                           | Not set        |
+| `opencode-go/mimo-v2.6-pro`              | MiMo V2.6 Pro              | Xiaomi                      | Not supported                       | N/A            |
+| `opencode-go/mimo-v2.6-flash`            | MiMo V2.6 Flash            | Xiaomi                      | Not supported                       | N/A            |
+| `opencode-go/minimax-m3.1-flash`         | MiniMax M3.1 Flash         | MiniMax                     | low, medium, high, xhigh, max       | Not set        |
+| `opencode-go/minimax-m3`                 | MiniMax M3                 | MiniMax                     | Not supported                       | N/A            |
+| `opencode-go/muse-spark-1.3-contributor` | Muse Spark 1.3 Contributor | Multimodal contributor tier | low, medium, high, xhigh            | Not set        |
+| `opencode-go/muse-spark-1.2-contributor` | Muse Spark 1.2 Contributor | Multimodal contributor tier | low, medium, high, xhigh            | Not set        |
+| `opencode-go/qwen4-max`                  | Qwen4 Max                  | Alibaba Cloud               | low, high, xhigh                    | Not set        |
+| `opencode-go/qwen3.8-max`                | Qwen3.8 Max                | Alibaba Cloud               | low, medium, xhigh                  | Not set        |
+| `opencode-go/qwen3.8-flash`              | Qwen3.8 Flash              | Alibaba Cloud               | low, medium, xhigh                  | Not set        |
+| `opencode-go/qwen3.7-plus`               | Qwen3.7 Plus               | Alibaba Cloud               | high, max                           | Not set        |
+| `opencode-go/hy4`                        | Hy4                        | Tencent Hunyuan             | none, high                          | Not set        |
+| `opencode-go/hy4-preview`                | Hy4 Preview                | Tencent Hunyuan             | none, high                          | Not set        |
+| `opencode-go/hy3`                        | Hy3                        | Tencent Hunyuan             | none, low, high                     | Not set        |
 
 Some of these models are reachable through more than one provider, billed against different
 credentials. `opencode-go/grok-4.6` and `xai/grok-4.6` are the same Grok model behind different

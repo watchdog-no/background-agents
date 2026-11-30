@@ -8,6 +8,14 @@ New features, integrations, and notable improvements to Open-Inspect — newest 
 web app as an opt-in container beside the control plane, so the deployment needs neither Vercel nor
 Cloudflare. See [The web app on the instance](docs/AWS_BRING_UP.md#the-web-app-on-the-instance).
 
+**Retired OpenCode models removed.** Removes models the OpenCode gateways no longer serve:
+`opencode/qwen3.7-max`, `opencode-go/grok-4.6`, `opencode-go/glm-5.1`, `opencode-go/kimi-k2.6`,
+`opencode-go/deepseek-v4-flash`, `opencode-go/deepseek-v4-flash-vision-exp`,
+`opencode-go/qwen3.7-max`, and `opencode-go/qwen3.6-plus`. Saved selections move to
+`opencode/qwen3.8-max`, `opencode-go/grok-4.7`, `opencode-go/glm-5.3`, `opencode-go/kimi-k3`,
+`opencode-go/deepseek-v4.1-flash` (for both DeepSeek V4 Flash models), `opencode-go/qwen3.8-max`,
+and `opencode-go/qwen3.7-plus` respectively.
+
 ## November 29, 2026
 
 **The OpenCode harness runs OpenCode 2.** Models, integrations, and subscriptions work as before,

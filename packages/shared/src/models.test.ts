@@ -61,7 +61,6 @@ const ZEN_MODELS = [
   "opencode/kimi-k3.1-pro",
   "opencode/minimax-m2.5",
   "opencode/minimax-m3",
-  "opencode/qwen3.7-max",
   "opencode/qwen3.8-max",
   "opencode/qwen3.8-flash",
   "opencode/glm-5.3",
@@ -80,23 +79,18 @@ const ZEN_MODELS = [
 
 const GO_MODELS = [
   "opencode-go/grok-4.7",
-  "opencode-go/grok-4.6",
   "opencode-go/gpt-6-luna",
   "opencode-go/gpt-5.6-luna",
   "opencode-go/claude-haiku-5-5",
   "opencode-go/gemini-4-argon",
   "opencode-go/glm-5.3-flash",
   "opencode-go/glm-5.3",
-  "opencode-go/glm-5.1",
   "opencode-go/kimi-k3.1-pro",
   "opencode-go/kimi-k3",
   "opencode-go/kimi-k2.7-code",
-  "opencode-go/kimi-k2.6",
   "opencode-go/longcat-2.5",
   "opencode-go/deepseek-v4.1-flash",
   "opencode-go/deepseek-v4-pro",
-  "opencode-go/deepseek-v4-flash",
-  "opencode-go/deepseek-v4-flash-vision-exp",
   "opencode-go/mimo-v2.6-pro",
   "opencode-go/mimo-v2.6-flash",
   "opencode-go/minimax-m3.1-flash",
@@ -106,9 +100,7 @@ const GO_MODELS = [
   "opencode-go/qwen4-max",
   "opencode-go/qwen3.8-max",
   "opencode-go/qwen3.8-flash",
-  "opencode-go/qwen3.7-max",
   "opencode-go/qwen3.7-plus",
-  "opencode-go/qwen3.6-plus",
   "opencode-go/hy4",
   "opencode-go/hy4-preview",
   "opencode-go/hy3",
@@ -346,6 +338,19 @@ describe("model utilities", () => {
     expect(getValidModelOrReplacement("anthropic/claude-opus-4-5")).toBe(
       "anthropic/claude-opus-5-5"
     );
+    for (const [retired, replacement] of [
+      ["opencode/qwen3.7-max", "opencode/qwen3.8-max"],
+      ["opencode-go/grok-4.6", "opencode-go/grok-4.7"],
+      ["opencode-go/glm-5.1", "opencode-go/glm-5.3"],
+      ["opencode-go/kimi-k2.6", "opencode-go/kimi-k3"],
+      ["opencode-go/deepseek-v4-flash", "opencode-go/deepseek-v4.1-flash"],
+      ["opencode-go/deepseek-v4-flash-vision-exp", "opencode-go/deepseek-v4.1-flash"],
+      ["opencode-go/qwen3.7-max", "opencode-go/qwen3.8-max"],
+      ["opencode-go/qwen3.6-plus", "opencode-go/qwen3.7-plus"],
+    ] as const) {
+      expect(isValidModel(retired)).toBe(false);
+      expect(getValidModelOrReplacement(retired)).toBe(replacement);
+    }
     expect(getValidModelOrReplacement("opencode-go/mimo-v2.5")).toBeUndefined();
     // Inherited object keys are not retired models.
     expect(getValidModelOrReplacement("constructor")).toBeUndefined();

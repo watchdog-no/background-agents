@@ -67,7 +67,7 @@ before editing anything.
 2. **Skip DUPLICATE ROUTE entries on Zen** (`opencode/*` that are also shipped as `anthropic/*`,
    `openai/*`, or `xai/*`). Zen is curated for third-party families (Kimi, GLM, Qwen, MiniMax,
    Gemini, DeepSeek). `opencode-go` mirrors the models Go serves, so a duplicate there is acceptable
-   when it is on the live Go list above (`opencode-go/gpt-5.6-luna` and `opencode-go/grok-4.6` are
+   when it is on the live Go list above (`opencode-go/gpt-5.6-luna` and `opencode-go/grok-4.7` are
    precedent).
 3. **First-party providers (`anthropic`, `openai`, `xai`) are always added** when the model is
    generally available. Pick the name and description in the voice of the neighbouring entries.
