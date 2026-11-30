@@ -2,7 +2,18 @@
 
 New features, integrations, and notable improvements to Open-Inspect — newest first.
 
+## November 30, 2026
+
+**Run the web app on your AWS instance.** Setting `web` in the AWS Terraform environment runs the
+web app as an opt-in container beside the control plane, so the deployment needs neither Vercel nor
+Cloudflare. See [The web app on the instance](docs/AWS_BRING_UP.md#the-web-app-on-the-instance).
+
 ## November 29, 2026
+
+**The OpenCode harness runs OpenCode 2.** Models, integrations, and subscriptions work as before,
+but tools in a repository's `.opencode/tool` are no longer loaded, repository plugins must use the
+OpenCode 2 format, and Code Mode, the `question` tool, and worktree tools are off. See
+[OpenCode 2](packages/docs/content/docs/models/agent-harnesses.mdx#opencode-2).
 
 **Claude Haiku 5.5 and Claude Fable 5.2.** Adds `anthropic/claude-haiku-5-5` and
 `anthropic/claude-fable-5-2` to the model picker, both with the full low to max effort range. Both
@@ -31,6 +42,25 @@ default, are now `anthropic/claude-sonnet-5-5` (was Sonnet 4.6). The Slack and G
 classifier default to `claude-haiku-5-5` (was Haiku 4.5), and Linear's `model:sonnet`, `model:opus`,
 and `model:haiku` labels point at the 5.5 models. This changes the model for every session,
 automation, and integration that has no explicit model.
+
+## November 26, 2026
+
+**The MCP server is hosted by the control plane.** Point your MCP client at `/mcp` with a personal
+access token instead of running the local server. See the
+[control plane README](packages/control-plane/README.md#hosted-mcp-server).
+
+**Sentry alert automations accept issue alert rule notifications.** See
+[Automations](docs/AUTOMATIONS.md).
+
+## November 25, 2026
+
+**Concurrent runs and time budget for automations.** A recurring schedule can allow up to 10 runs at
+once, and any automation can set its own time budget. See
+[Concurrent Runs](docs/AUTOMATIONS.md#concurrent-runs) and
+[Execution timeout](packages/docs/content/docs/automations/index.mdx#execution-timeout).
+
+**GitHub reviews cancel the previous review.** Starting a new review on a PR cancels that PR's
+in-flight review session. See [GitHub integration](docs/integrations/GITHUB.md).
 
 ## November 24, 2026
 
