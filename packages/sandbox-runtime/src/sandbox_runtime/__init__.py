@@ -5,8 +5,8 @@ This package contains the code that runs inside sandboxes regardless of provider
 - Bridge: WebSocket/SSE communication with the control plane
 - Entrypoint: Supervisor process managing sandbox lifecycle
 - Auth: GitHub App and internal HMAC authentication
-- Plugins: OpenCode plugins (codex auth proxy)
-- Tools: OpenCode custom tools (PR creation, task management)
+- Plugins: OpenCode plugins (runtime policy, provider auth)
+- Tools: the ``oi`` tools (PR creation, child sessions), served to OpenCode as an MCP server
 """
 
 from .types import (

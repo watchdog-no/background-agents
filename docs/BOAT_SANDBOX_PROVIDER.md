@@ -94,7 +94,7 @@ Personal accounts need nothing: their sandboxes are visible to the owner only.
 Boat sandboxes deploy from a **saved snapshot** that contains:
 
 - the Open-Inspect sandbox runtime (`packages/sandbox-runtime`, reachable as `/app`)
-- OpenCode and the OpenCode plugin dependencies
+- OpenCode 2
 - Python 3.12 and Node 24 runtimes under `/opt/openinspect`
 - `code-server`, `ttyd`, `agent-browser`, and the browser/desktop tooling used by the agent runtime
 - GitHub CLI and a Git credential helper

@@ -108,7 +108,7 @@ class OpenCodeServer:
         """Merge member repos' .opencode/ into the workspace root (multi-repo only).
 
         OpenCode discovers config relative to its cwd — /workspace for
-        multi-repo sessions — so per-repo custom tools/skills/commands would
+        multi-repo sessions — so per-repo skills/commands/plugins would
         never load. Files are copied in position order, last write wins with a
         warning naming both members; the runtime's skills and plugins installed
         afterwards still override on filename collision.

@@ -126,7 +126,7 @@ While a person has a live connection, their account cannot be merged into anothe
 
 ## How servers reach the agent
 
-- OpenCode: enabled servers in scope are written into the session's OpenCode configuration when the agent starts. Personal servers are connected only for the turns that may use them and disconnected afterwards.
+- OpenCode: enabled servers in scope are written into the session's OpenCode configuration when the agent starts. OpenInspect's own tools reach OpenCode through a built-in server named `oi`; a server you register under that name is skipped with a boot warning, so rename it. Personal servers are connected only for the turns that may use them and disconnected afterwards.
 - Claude Agent: the same servers are passed to the harness. OpenInspect's own tools reach Claude Agent through a built-in server named `oi`, separate from the servers you register. A turn that may use personal servers restarts the agent process with them.
 - Codex: the same servers are translated to Codex's own server configuration. A server named `oi`, or a remote server whose URL carries credentials, a query string, or a fragment, is refused, so put credentials in headers. OpenInspect's own tools reach Codex as built-in tools in an `oi` namespace. Personal servers are not loaded.
 

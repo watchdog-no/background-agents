@@ -706,7 +706,7 @@ class OpenInspectTools:
 
 
 def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
-    """Shared definitions, gated the way the OpenCode plugins are."""
+    """Shared definitions, gated on the session's repository and notification settings."""
     handlers = OpenInspectTools(client)
     config = client.config
     tools: list[ToolDefinition] = []

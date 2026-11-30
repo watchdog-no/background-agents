@@ -67,7 +67,7 @@ Version pins live in `packages/sandbox-images/toolchain.json`. Updating the shar
 | `~/.openinspect/claude`                        | The Claude Agent harness's `CLAUDE_CONFIG_DIR`. Managed and bundled skills are staged under `~/.openinspect/claude/skills`. It is outside repositories, but not excluded from Modal filesystem snapshots.                                                                                                      |
 | `~/.openinspect/codex`                         | The Codex harness's `CODEX_HOME`. Managed and bundled skills are staged under `~/.openinspect/codex/skills`, and Codex keeps its conversation state here so a restored sandbox can resume the thread. It never holds the OpenAI credential.                                                                    |
 
-Repository `.opencode/` and `.claude/` directories are read by their respective harness, the same trust boundary as `.openinspect/setup.sh`. Codex reads the repository's `AGENTS.md` but refuses to run when the repository has a `.codex/config.toml`.
+Repository `.opencode/` and `.claude/` directories are read by their respective harness, the same trust boundary as `.openinspect/setup.sh`. OpenCode 2 ignores a repository's `.opencode/tool`, and the runtime places its own plugins under `.opencode/plugins`; repository plugins must use the OpenCode 2 `export default { id, setup }` format. Codex reads the repository's `AGENTS.md` but refuses to run when the repository has a `.codex/config.toml`.
 
 ## Environment variables
 

@@ -1,9 +1,9 @@
 """Vendor-neutral memory handlers for the generated cross-harness specs.
 
-``tools/_memory.js`` builds the OpenCode twins from the same specs with the
-same requests and error text (each harness reports errors its own way). Arguments are forwarded verbatim after
-dropping keys the input schema does not declare; the control plane derives
-ownership, approval state, and write eligibility from the session.
+Every harness serves these tools, OpenCode through ``oi_mcp_server``. Arguments
+are forwarded verbatim after dropping keys the input schema does not declare;
+the control plane derives ownership, approval state, and write eligibility from
+the session.
 """
 
 from __future__ import annotations

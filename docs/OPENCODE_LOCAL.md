@@ -43,7 +43,8 @@ opencode run "summarise the D1 schema"    # headless, prints to stdout
 opencode run --agent plan "how do sessions resume after a snapshot restore?"
 ```
 
-Credentials live outside the repo in `~/.local/share/opencode/auth.json`:
+Credentials live outside the repo, in OpenCode's own data directory (`opencode debug paths` prints
+it), and are managed through the CLI:
 
 ```bash
 opencode auth list
@@ -79,7 +80,8 @@ Sandbox sessions use the same key, supplied as a secret rather than an env var �
 - **`AGENTS.md`** at the repo root is loaded automatically. `CLAUDE.md` is a symlink to it, so both
   harnesses read one file — edit `AGENTS.md`.
 - **No committed `.opencode/` or `opencode.json`.** There is nothing repo-specific to load, and
-  nothing to keep in sync.
+  nothing to keep in sync. OpenCode 2 does not load `.opencode/tool`; custom tools come from MCP
+  servers, and plugins use the `export default { id, setup }` format.
 - If you add local config (`opencode.json`, `.opencode/`), note that neither path is in `.gitignore`
   — the sandbox keeps its generated `.opencode/` out of `git status` with a runtime git exclude, not
   with `.gitignore`. For a local-only config, do the same:
@@ -103,8 +105,9 @@ npm test -w @open-inspect/control-plane
 ## Working on the OpenCode harness itself
 
 The harness code lives in `packages/sandbox-runtime/src/sandbox_runtime/` (`opencode_server.py`
-launches the server; `harness/opencode*.py` drive it over HTTP/SSE). Its tests run with `uv` from
-the package directory:
+launches the server; `harness/opencode*.py` drive it over its `/api` and session event stream; the
+`oi` tools are served by `harness/oi_mcp_server.py`). Its tests run with `uv` from the package
+directory:
 
 ```bash
 cd packages/sandbox-runtime
@@ -135,6 +138,6 @@ relies on the agent asking a clarifying question. That path is deliberately clos
 
 ```bash
 opencode serve --port 4096      # headless server (what the sandbox supervisor runs)
-opencode attach <url>           # attach a TUI to a running server
-opencode pr <number>            # check out a GitHub PR branch, then start
+opencode --server <url>         # point the CLI at a running server instead of the background service
+opencode --standalone           # run with a private server instead of the background service
 ```

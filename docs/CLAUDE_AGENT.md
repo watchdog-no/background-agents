@@ -307,7 +307,7 @@ fix instead.
   servers.
 - **Sub-agents.** The child runs with `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so an `Agent` tool
   call returns only when its sub-agent has finished, and several sub-agents launched in one message
-  still run concurrently. This is the same contract as OpenCode's `task` tool, and the timeline
+  still run concurrently. This is the same contract as OpenCode's `subagent` tool, and the timeline
   groups the sub-agent's activity under it the same way. Background sub-agents would let the turn
   end before their work is done and deliver their findings on a later turn nobody reads; as a second
   guard, the harness ignores the result of any turn it did not submit.
