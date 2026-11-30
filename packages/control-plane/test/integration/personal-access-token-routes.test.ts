@@ -1,81 +1,35 @@
 /**
  * The routes that accept personal access tokens, through the deployed Worker against real D1 and
  * the session Durable Object: each reads or writes as the token's owner, within the token's grant,
- * and the neighbouring routes that do not accept tokens refuse them.
+ * and the neighbouring routes that do not accept tokens refuse them. Managing a session's
+ * lifecycle and reading its children have their own files.
  */
 
-import { createExecutionContext, env, SELF } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PermissionId } from "@open-inspect/shared/rbac";
 import { AutomationStore } from "../../src/db/automation-store";
-import { PersonalAccessTokenStore } from "../../src/db/personal-access-tokens";
 import { SessionIndexStore } from "../../src/db/session-index";
 import { TeamMembershipStore } from "../../src/db/team-memberships";
 import { TeamStore } from "../../src/db/teams";
 import { MemoryRecordStore } from "../../src/db/memory-records";
 import { SessionMemorySelectionStore } from "../../src/db/session-memory-selections";
 import { cleanD1Tables } from "./cleanup";
+import { initSession, queryDO, seedEvents, serviceFetch } from "./helpers";
 import {
-  initSession,
-  queryDO,
-  routeRequest,
-  seedActiveUser,
-  seedEvents,
-  serviceFetch,
-} from "./helpers";
+  ADMIN,
+  BASE,
+  expectRefusal,
+  issueToken,
+  OTHER,
+  OWNER,
+  seedTokenOwners,
+  withToken,
+  withTokenIn,
+} from "./personal-access-token-helpers";
 import { runInSessionDO } from "./session-do-access";
 import { fetchRuns } from "./run-helpers";
 import { seedEnvironment } from "./ownership-test-helpers";
-
-const BASE = "https://cp.test";
-const OWNER = "77777777777777777777777777777777";
-const OTHER = "88888888888888888888888888888888";
-const ADMIN = "99999999999999999999999999999999";
-
-async function issueToken(userId: string, permissions: PermissionId[]): Promise<string> {
-  const result = await new PersonalAccessTokenStore(env.DB).issue({
-    userId,
-    name: "integration",
-    permissions,
-    expiresAt: Date.now() + 60 * 60 * 1000,
-    now: Date.now(),
-    requestId: "integration",
-  });
-  if (result.kind !== "issued") throw new Error("token was not issued");
-  return result.token.token;
-}
-
-function withToken(token: string, path: string, init: { method?: string; body?: unknown } = {}) {
-  return SELF.fetch(`${BASE}${path}`, {
-    method: init.method ?? "GET",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
-    },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-  });
-}
-
-/** `withToken`, against a Worker running with the given teams enforcement mode. */
-async function withTokenIn(
-  mode: "off" | "shadow" | "on",
-  token: string,
-  path: string,
-  init: { method?: string; body?: unknown } = {}
-) {
-  return routeRequest(
-    new Request(`${BASE}${path}`, {
-      method: init.method ?? "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    }),
-    { ...env, TEAMS_ENFORCEMENT: mode },
-    createExecutionContext()
-  );
-}
 
 const SUBSCRIPTION_ACCOUNT_ID = "a".repeat(32);
 
@@ -114,21 +68,7 @@ async function invocationActorKinds(automationId: string): Promise<string[]> {
   return results.map((row) => row.actor_kind);
 }
 
-async function expectRefusal(response: Response, status: number, code: string) {
-  expect(response.status).toBe(status);
-  await expect(response.json()).resolves.toMatchObject({ code });
-}
-
-beforeEach(async () => {
-  await cleanD1Tables();
-  // Members by the default role assignment; ADMIN is promoted.
-  for (const userId of [OWNER, OTHER, ADMIN]) await seedActiveUser(userId);
-  await env.DB.prepare(
-    "UPDATE user_role_assignments SET role_id = 'role_builtin_administrator' WHERE user_id = ?"
-  )
-    .bind(ADMIN)
-    .run();
-});
+beforeEach(seedTokenOwners);
 afterEach(cleanD1Tables);
 
 describe("reading sessions with a token", () => {
@@ -163,22 +103,31 @@ describe("reading sessions with a token", () => {
     const token = await issueToken(OWNER, [
       "sessions.read",
       "sessions.create",
+      "sessions.collaborate",
       "sessions.sandbox_access",
       "sessions.lifecycle",
+      "sessions.delete",
+      "sessions.bulk_archive",
     ]);
     for (const [method, path] of [
       ["GET", `/sessions/${sessionName}/tunnel-urls`],
       ["GET", `/sessions/${sessionName}/sandbox-access`],
-      ["POST", `/sessions/${sessionName}/archive`],
-      ["POST", `/sessions/${sessionName}/stop`],
       ["POST", `/sessions/${sessionName}/pr`],
+      ["DELETE", `/sessions/${sessionName}`],
+      ["POST", "/sessions/batch-archive"],
+      ["PATCH", `/sessions/${sessionName}/budget`],
+      ["POST", `/sessions/${sessionName}/children`],
+      ["POST", `/sessions/${sessionName}/children/child-1/cancel`],
     ] as const) {
       await expectRefusal(
-        await withToken(token, path, { method, body: method === "POST" ? {} : undefined }),
+        await withToken(token, path, { method, body: method === "GET" ? undefined : {} }),
         403,
         "personal_access_token_not_accepted"
       );
     }
+    expect(await new SessionIndexStore(env.DB).get(sessionName)).toMatchObject({
+      status: "created",
+    });
   });
 });
 
@@ -272,12 +221,21 @@ describe("reading one session with a token", () => {
         capabilities: {
           canRead: true,
           canCollaborate: true,
-          canManageLifecycle: false,
+          canManageLifecycle: true,
           canDelete: false,
           canSandbox: false,
           canManageCollaborators: false,
           canChangeVisibility: false,
         },
+      },
+    });
+
+    // And within those, only what the token was granted.
+    const reader = await issueToken(OWNER, ["sessions.read"]);
+    const read = await withToken(reader, `/sessions/${sessionName}`);
+    await expect(read.json()).resolves.toMatchObject({
+      session: {
+        capabilities: { canRead: true, canCollaborate: false, canManageLifecycle: false },
       },
     });
   });
@@ -608,7 +566,6 @@ describe("prompting a session with a token", () => {
     expect(await queryDO(stub, "SELECT id FROM messages")).toEqual([]);
   });
 });
-
 describe("automations with a token", () => {
   it("reads automations and their runs with automations.read", async () => {
     await saveAutomation("auto-read", OWNER);
