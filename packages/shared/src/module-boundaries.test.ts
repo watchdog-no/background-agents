@@ -1,7 +1,13 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import ts from "typescript";
+import {
+  Visitor,
+  parseSync,
+  type ExportAllDeclaration,
+  type ExportNamedDeclaration,
+  type ImportDeclaration,
+} from "oxc-parser";
 import { describe, expect, it } from "vitest";
 
 const SOURCE_ROOT = path.resolve(import.meta.dirname);
@@ -42,25 +48,21 @@ function resolveRelativeModule(
   return candidates.find((candidate) => modules.has(candidate));
 }
 
-function importHasRuntimeEdge(declaration: ts.ImportDeclaration): boolean {
-  const clause = declaration.importClause;
-  if (!clause) return true;
-  if (clause.isTypeOnly) return false;
-  if (clause.name || (clause.namedBindings && ts.isNamespaceImport(clause.namedBindings))) {
-    return true;
-  }
-  if (!clause.namedBindings) return false;
-
-  const elements = clause.namedBindings.elements;
-  return elements.length === 0 || elements.some((element) => !element.isTypeOnly);
+function importHasRuntimeEdge(declaration: ImportDeclaration): boolean {
+  if (declaration.importKind === "type") return false;
+  if (declaration.specifiers.length === 0) return true;
+  return declaration.specifiers.some(
+    (specifier) => specifier.type !== "ImportSpecifier" || specifier.importKind !== "type"
+  );
 }
 
-function exportHasRuntimeEdge(declaration: ts.ExportDeclaration): boolean {
-  if (declaration.isTypeOnly) return false;
-  if (!declaration.exportClause || ts.isNamespaceExport(declaration.exportClause)) return true;
-
-  const elements = declaration.exportClause.elements;
-  return elements.length === 0 || elements.some((element) => !element.isTypeOnly);
+function exportHasRuntimeEdge(declaration: ExportNamedDeclaration | ExportAllDeclaration): boolean {
+  if (declaration.exportKind === "type") return false;
+  if (declaration.type === "ExportAllDeclaration") return true;
+  return (
+    declaration.specifiers.length === 0 ||
+    declaration.specifiers.some((specifier) => specifier.exportKind !== "type")
+  );
 }
 
 function collectDependencies(
@@ -68,38 +70,35 @@ function collectDependencies(
   modules: ReadonlySet<string>,
   sourceText = readFileSync(sourcePath, "utf8")
 ): Dependency[] {
-  const sourceFile = ts.createSourceFile(
-    sourcePath,
-    sourceText,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS
-  );
+  const { program, errors } = parseSync(sourcePath, sourceText, { lang: "ts" });
+  if (errors.length > 0) {
+    throw new Error(`Could not parse ${sourcePath}: ${errors.map((e) => e.message).join("; ")}`);
+  }
   const dependencies: Dependency[] = [];
 
-  function addDependency(specifier: ts.Expression, runtime: boolean): void {
-    if (!ts.isStringLiteralLike(specifier)) return;
-    const target = resolveRelativeModule(sourcePath, specifier.text, modules);
-    if (target || specifier.text.startsWith("@open-inspect/shared")) {
-      dependencies.push({ specifier: specifier.text, target, runtime });
+  function addDependency(specifier: string, runtime: boolean): void {
+    const target = resolveRelativeModule(sourcePath, specifier, modules);
+    if (target || specifier.startsWith("@open-inspect/shared")) {
+      dependencies.push({ specifier, target, runtime });
     }
   }
 
-  for (const statement of sourceFile.statements) {
-    if (ts.isImportDeclaration(statement)) {
-      addDependency(statement.moduleSpecifier, importHasRuntimeEdge(statement));
-    } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier) {
-      addDependency(statement.moduleSpecifier, exportHasRuntimeEdge(statement));
+  for (const statement of program.body) {
+    if (statement.type === "ImportDeclaration") {
+      addDependency(statement.source.value, importHasRuntimeEdge(statement));
+    } else if (
+      (statement.type === "ExportNamedDeclaration" || statement.type === "ExportAllDeclaration") &&
+      statement.source
+    ) {
+      addDependency(statement.source.value, exportHasRuntimeEdge(statement));
     }
   }
 
-  function collectImportTypes(node: ts.Node): void {
-    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-      addDependency(node.argument.literal, false);
-    }
-    ts.forEachChild(node, collectImportTypes);
-  }
-  ts.forEachChild(sourceFile, collectImportTypes);
+  new Visitor({
+    TSImportType(node) {
+      addDependency(node.source.value, false);
+    },
+  }).visit(program);
 
   return dependencies;
 }
