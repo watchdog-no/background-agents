@@ -53,6 +53,7 @@ const automation: AutomationListItem = {
   maxRetries: 0,
   sandboxTimeoutMs: null,
   maxConcurrentRuns: 1,
+  cancelInProgress: false,
   commitStatusContext: null,
   createdBy: "user-1",
   userId: null,

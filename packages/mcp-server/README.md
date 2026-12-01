@@ -236,6 +236,14 @@ start child sessions from its sandbox.
   - A `webhook` automation returns the key that calls it, shown once.
   - A recurring schedule may set `max_concurrent_runs` (1–10, default 1): how many scheduled and
     manual firings may be in progress at once.
+  - A `github_event` trigger may set `cancel_in_progress`: a new event with the same concurrency key
+    as a run of the same automation in progress ends that run, asks its session to stop, and starts
+    a new one. Pull request, issue and workflow run events share a key per pull request, issue or
+    run; issue comment events have a key per comment, so a new comment starts its own run instead of
+    replacing another comment's. A refused event (authorization, grants or provider routing) or a
+    repeated delivery of the same event replaces nothing. Runs of other automations on the same pull
+    request are not touched. Stopping the session is best effort; if it fails, the old session may
+    keep working while the new run starts.
   - A `github_event` trigger on PR Opened, PR Updated or PR Ready for Review may set
     `commit_status_context`, the name of a commit status each run posts on the PR's head commit.
     Posting is best effort: it needs the GitHub App's Commit statuses permission, and a refused post

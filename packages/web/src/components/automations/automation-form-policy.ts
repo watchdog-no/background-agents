@@ -45,6 +45,8 @@ export interface AutomationFormValues {
   sandboxTimeoutMs?: number | null;
   /** Firings allowed in flight at once; submitted for recurring schedule triggers only. */
   maxConcurrentRuns?: number;
+  /** GitHub event triggers only: a new event cancels the run in progress for the same key. */
+  cancelInProgress?: boolean;
   /** GitHub PR-event triggers only: commit status context, or null to post none. */
   commitStatusContext?: string | null;
   instructions: string;
@@ -67,6 +69,8 @@ export interface AutomationTriggerDraft {
   conditions: TriggerCondition[];
   /** Slack triggers only: let other bots' messages trigger the automation. */
   includeBotMessages: boolean;
+  /** GitHub event triggers only: a new event replaces the run in progress. */
+  cancelInProgress: boolean;
   /** GitHub PR-event triggers only: commit status context; empty posts none. */
   commitStatusContext: string;
   sentryClientSecret: string;
@@ -147,6 +151,7 @@ export function createAutomationFormDraft(
       eventType: initialValues.eventType ?? "",
       conditions: initialValues.triggerConfig?.conditions ?? [],
       includeBotMessages: initialValues.triggerConfig?.slack?.includeBotMessages === true,
+      cancelInProgress: initialValues.cancelInProgress === true,
       commitStatusContext: initialValues.commitStatusContext ?? "",
       sentryClientSecret: "",
     },
@@ -175,6 +180,7 @@ export function automationToFormValues(automation: Automation): InitialAutomatio
     maxRetries: automation.maxRetries,
     sandboxTimeoutMs: automation.sandboxTimeoutMs,
     maxConcurrentRuns: automation.maxConcurrentRuns,
+    cancelInProgress: automation.cancelInProgress,
     commitStatusContext: automation.commitStatusContext,
     instructions: automation.instructions,
     triggerType: automation.triggerType,
@@ -489,6 +495,7 @@ function buildSubmissionValues({
   }
   if (draft.trigger.eventType) values.eventType = draft.trigger.eventType;
   if (draft.trigger.type === "github_event") {
+    values.cancelInProgress = draft.trigger.cancelInProgress;
     // Sent as null when the event cannot carry one, so switching a reporting
     // automation to another event clears its context instead of being refused.
     const commitStatusContext = draft.trigger.commitStatusContext.trim();

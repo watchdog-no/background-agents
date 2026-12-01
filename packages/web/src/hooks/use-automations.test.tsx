@@ -35,6 +35,7 @@ function automation(id: string, name: string): AutomationListItem {
     maxRetries: 0,
     sandboxTimeoutMs: null,
     maxConcurrentRuns: 1,
+    cancelInProgress: false,
     commitStatusContext: null,
     createdBy: "user-1",
     userId: "11111111111111111111111111111111",

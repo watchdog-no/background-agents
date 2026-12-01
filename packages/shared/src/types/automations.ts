@@ -119,6 +119,12 @@ export const automationCommitStatusContextSchema = z
   .max(MAX_AUTOMATION_COMMIT_STATUS_CONTEXT_LENGTH);
 
 /**
+ * Skip reason on a run that a newer event for the same concurrency key replaced, for an
+ * automation with `cancelInProgress` set.
+ */
+export const AUTOMATION_RUN_SUPERSEDED_SKIP_REASON = "superseded";
+
+/**
  * Validate target-count rules shared by automation clients and the API.
  * Repository-scoped triggers bind to exactly one repository and no
  * environments; fan-out is schedule-only; both target kinds share one cap.
@@ -210,6 +216,12 @@ const automationSchema = z.object({
    * Defaulted so a web build that deploys before its control plane still parses responses.
    */
   maxConcurrentRuns: z.number().default(DEFAULT_AUTOMATION_MAX_CONCURRENT_RUNS),
+  /**
+   * Whether a new GitHub event firing cancels the automation's run still in flight for the same
+   * concurrency key (for example the same pull request) instead of being skipped. Defaulted so a
+   * web build that deploys before its control plane still parses responses.
+   */
+  cancelInProgress: z.boolean().default(false),
   /**
    * Commit status context posted on the pull request's head commit for each run, or null
    * when the automation posts none. Defaulted for control planes that predate it.
@@ -323,6 +335,11 @@ export const createAutomationRequestSchema = z.object({
    */
   maxConcurrentRuns: maxConcurrentRunsSchema.optional(),
   /**
+   * A new event cancels the run in flight for the same concurrency key instead of being skipped.
+   * Only GitHub event triggers may set it. Omission means false.
+   */
+  cancelInProgress: z.boolean().optional(),
+  /**
    * Commit status context to post on the PR head for each run. GitHub Event triggers on
    * PR Opened, PR Updated or PR Ready for Review only; omission or null posts none.
    */
@@ -356,6 +373,11 @@ export const updateAutomationRequestSchema = z.object({
    * set above 1. Lowering it never interrupts firings already in flight.
    */
   maxConcurrentRuns: maxConcurrentRunsSchema.optional(),
+  /**
+   * A new event cancels the run in flight for the same concurrency key instead of being skipped.
+   * Only GitHub event triggers may set it; turning it on never cancels a run by itself.
+   */
+  cancelInProgress: z.boolean().optional(),
   /** Commit status context for PR-event runs; null stops posting, omission keeps it. */
   commitStatusContext: automationCommitStatusContextSchema.nullable().optional(),
 });

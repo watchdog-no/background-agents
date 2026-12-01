@@ -333,6 +333,17 @@ manual invocations may have an active run at once. It counts invocations, not ru
 firing holds one slot; a firing at the bound is skipped (schedule) or rejected with `409` (manual).
 One-shots and other trigger types keep the default.
 
+A `github_event` automation's `cancelInProgress` (default `false`) turns a blocked firing into a
+replacement. Every keyed event firing of such an automation asks for the supersede, so a run that
+became active after the overlap pre-check is replaced too. Once the new firing is authorized,
+`insertInvocationGuarded` marks the automation's active runs for its concurrency key `skipped` with
+`skip_reason = 'superseded'` in the same batch as the insert, under the same team-grants guard and
+only while the firing's `trigger_key` is unused. After the batch commits, their sessions are
+cancelled (best effort). A launch whose run stops running before its session exists creates none
+(`setRunExecutionDeadline` is status-guarded), and one that stops while the session is created sends
+that session one best-effort cancel instead of its first prompt (`isRunActiveForSession`), logging
+`scheduler.launch_stopped_run_ended`. Other trigger types reject it.
+
 A `github_event` automation on `pull_request.opened`, `.synchronize` or `.ready_for_review` may set
 `commitStatusContext`. Its firings record the event's head SHA in the invocation's
 `trigger_metadata`, and each run posts a commit status there through the GitHub App: `pending` once
