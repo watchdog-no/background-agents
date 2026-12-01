@@ -52,6 +52,7 @@ run "web_on_the_instance" {
     web = { hostname = "app.example.com" }
     config = {
       APP_NAME         = "Open-Inspect Test"
+      APP_ICON_URL     = "https://example.com/icon.png"
       SANDBOX_PROVIDER = "modal"
       SCM_PROVIDER     = "gitlab"
     }
@@ -76,6 +77,7 @@ run "web_on_the_instance" {
     condition = nonsensitive(jsondecode(aws_ssm_parameter.web_build_args[0].value)) == {
       NEXT_PUBLIC_WS_URL           = "wss://control-plane.example.com"
       NEXT_PUBLIC_APP_NAME         = "Open-Inspect Test"
+      NEXT_PUBLIC_APP_ICON_URL     = "https://example.com/icon.png"
       NEXT_PUBLIC_SANDBOX_PROVIDER = "modal"
       NEXT_PUBLIC_SCM_PROVIDER     = "gitlab"
     }

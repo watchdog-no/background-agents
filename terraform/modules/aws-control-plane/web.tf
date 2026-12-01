@@ -18,6 +18,7 @@ locals {
   # The same mapping docker-compose.yml's web build arguments use.
   web_build_arg_sources = {
     NEXT_PUBLIC_APP_NAME         = "APP_NAME"
+    NEXT_PUBLIC_APP_ICON_URL     = "APP_ICON_URL"
     NEXT_PUBLIC_SANDBOX_PROVIDER = "SANDBOX_PROVIDER"
     NEXT_PUBLIC_SCM_PROVIDER     = "SCM_PROVIDER"
   }
