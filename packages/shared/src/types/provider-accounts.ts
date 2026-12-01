@@ -1,7 +1,18 @@
 import { z } from "zod";
+import { MODEL_PROVIDERS, type SubscriptionCatalogProviderId } from "../model-providers";
 
-export const SUBSCRIPTION_PROVIDER_IDS = ["openai", "xai", "anthropic"] as const;
-export type SubscriptionProviderId = (typeof SUBSCRIPTION_PROVIDER_IDS)[number];
+export type SubscriptionProviderId = SubscriptionCatalogProviderId;
+
+/**
+ * Derived from the provider catalog: every provider with a subscription method.
+ * The tuple type comes from the catalog's literal types, the value from filtering it.
+ */
+export const SUBSCRIPTION_PROVIDER_IDS = MODEL_PROVIDERS.filter(
+  (provider) => "subscription" in provider
+).map((provider) => provider.id) as unknown as readonly [
+  SubscriptionCatalogProviderId,
+  ...SubscriptionCatalogProviderId[],
+];
 
 export const SUBSCRIPTION_PROVIDER_DISPLAY_METADATA = {
   openai: { displayName: "OpenAI", subscriptionName: "ChatGPT" },

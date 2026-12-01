@@ -4,8 +4,10 @@
  * prefixes belong to it.
  *
  * This module must not import models.ts or types/provider-accounts.ts (both
- * depend on it or are imported by models.ts); keep it dependency-free.
+ * depend on it); it may import only zod.
  */
+
+import { z } from "zod";
 
 export type ModelProviderId =
   | "anthropic"
@@ -51,14 +53,8 @@ function apiKeyField(envVar: string): { fields: CredentialField[] } {
   };
 }
 
+/** Order is the order providers are listed in; subscription providers keep their historical order. */
 export const MODEL_PROVIDERS = [
-  {
-    id: "anthropic",
-    displayName: "Anthropic",
-    subscription: { kind: "authorization_code" },
-    apiKey: apiKeyField("ANTHROPIC_API_KEY"),
-    modelIdPrefixes: ["anthropic"],
-  },
   {
     id: "openai",
     displayName: "OpenAI",
@@ -72,6 +68,13 @@ export const MODEL_PROVIDERS = [
     subscription: { kind: "device_authorization" },
     apiKey: apiKeyField("XAI_API_KEY"),
     modelIdPrefixes: ["xai"],
+  },
+  {
+    id: "anthropic",
+    displayName: "Anthropic",
+    subscription: { kind: "authorization_code" },
+    apiKey: apiKeyField("ANTHROPIC_API_KEY"),
+    modelIdPrefixes: ["anthropic"],
   },
   {
     id: "opencode",
@@ -133,4 +136,38 @@ export function getProviderForModelId(modelId: string): ModelProviderDefinition 
   return MODEL_PROVIDERS.find((provider) =>
     (provider.modelIdPrefixes as readonly string[]).includes(prefix)
   );
+}
+
+/** Ids of catalog providers that have a subscription connection method, in catalog order. */
+export type SubscriptionCatalogProviderId = Extract<
+  (typeof MODEL_PROVIDERS)[number],
+  { subscription: unknown }
+>["id"];
+
+/** Connection state of one provider, as reported by `GET /model-providers`. */
+export interface ModelProviderConnectionStatus {
+  id: ModelProviderId;
+  subscription: { connected: boolean; accounts: number } | null; // null when the provider has no subscription method
+  apiKey: { configured: boolean } | null; // null when the provider has no apiKey method
+}
+
+export const modelProviderConnectionStatusSchema = z.object({
+  id: z.enum(
+    MODEL_PROVIDERS.map((provider) => provider.id) as [ModelProviderId, ...ModelProviderId[]]
+  ),
+  subscription: z
+    .object({ connected: z.boolean(), accounts: z.number().int().nonnegative() })
+    .nullable(),
+  apiKey: z.object({ configured: z.boolean() }).nullable(),
+});
+
+/** A provider is connected when a subscription account or an API key is available. */
+export function isProviderConnected(status: ModelProviderConnectionStatus): boolean {
+  return Boolean(status.subscription?.connected || status.apiKey?.configured);
+}
+
+export function connectedProviderIds(
+  statuses: readonly ModelProviderConnectionStatus[]
+): ModelProviderId[] {
+  return statuses.filter(isProviderConnected).map((status) => status.id);
 }

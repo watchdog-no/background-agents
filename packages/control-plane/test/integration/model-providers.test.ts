@@ -1,0 +1,112 @@
+import { SELF, env } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_ENABLED_MODELS } from "@open-inspect/shared/models";
+import { MODEL_PROVIDERS } from "@open-inspect/shared/model-providers";
+import { GlobalSecretsStore } from "../../src/db/global-secrets";
+import { cleanD1Tables } from "./cleanup";
+import { serviceFetch } from "./helpers";
+
+interface ProviderStatus {
+  id: string;
+  subscription: { connected: boolean; accounts: number } | null;
+  apiKey: { configured: boolean } | null;
+}
+
+async function insertAccount(id: string, provider: string, status: string, archivedAt?: number) {
+  await env.DB.prepare(
+    `INSERT INTO model_provider_accounts
+       (id, provider, display_name, status, created_at, updated_at, archived_at)
+     VALUES (?, ?, ?, ?, 1, 1, ?)`
+  )
+    .bind(id, provider, `Account ${id}`, status, archivedAt ?? null)
+    .run();
+}
+
+async function providers(): Promise<ProviderStatus[]> {
+  const response = await serviceFetch("https://test.local/model-providers");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  return (await response.json<{ providers: ProviderStatus[] }>()).providers;
+}
+
+describe("GET /model-providers", () => {
+  beforeEach(cleanD1Tables);
+
+  it("requires authentication", async () => {
+    expect((await SELF.fetch("https://test.local/model-providers")).status).toBe(401);
+  });
+
+  it("lists every catalog provider except hidden noop, all disconnected when empty", async () => {
+    const list = await providers();
+    expect(list.map((p) => p.id)).toEqual(
+      MODEL_PROVIDERS.filter((p) => p.id !== "noop").map((p) => p.id)
+    );
+    expect(list.every((p) => !p.subscription?.connected && !p.apiKey?.configured)).toBe(true);
+    expect(list.find((p) => p.id === "deepseek")).toEqual({
+      id: "deepseek",
+      subscription: null,
+      apiKey: { configured: false },
+    });
+  });
+
+  it("counts only active, unarchived accounts", async () => {
+    await insertAccount("a1", "openai", "active");
+    await insertAccount("a2", "openai", "active");
+    await insertAccount("a3", "openai", "disabled");
+    await insertAccount("a4", "openai", "reconnect_required");
+    await insertAccount("a5", "openai", "active", 5);
+    await insertAccount("a6", "xai", "disabled");
+
+    const list = await providers();
+    expect(list.find((p) => p.id === "openai")?.subscription).toEqual({
+      connected: true,
+      accounts: 2,
+    });
+    expect(list.find((p) => p.id === "xai")?.subscription).toEqual({
+      connected: false,
+      accounts: 0,
+    });
+  });
+
+  it("detects global API key secrets without returning values", async () => {
+    await new GlobalSecretsStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY!).setSecrets({
+      DEEPSEEK_API_KEY: "sk-super-secret-value",
+    });
+    const response = await serviceFetch("https://test.local/model-providers");
+    const text = await response.text();
+    expect(text).not.toContain("sk-super-secret-value");
+    const list = (JSON.parse(text) as { providers: ProviderStatus[] }).providers;
+    expect(list.find((p) => p.id === "deepseek")?.apiKey).toEqual({ configured: true });
+    expect(list.find((p) => p.id === "openai")?.apiKey).toEqual({ configured: false });
+  });
+
+  it("is readable by the bots that read model preferences", async () => {
+    expect(
+      (await serviceFetch("https://test.local/model-providers", { service: "slack-bot" })).status
+    ).toBe(200);
+  });
+});
+
+describe("GET /model-preferences connectedProviders", () => {
+  beforeEach(cleanD1Tables);
+
+  it("is empty with no connected provider", async () => {
+    const response = await serviceFetch("https://test.local/model-preferences");
+    expect(await response.json()).toEqual({
+      enabledModels: DEFAULT_ENABLED_MODELS,
+      revision: 0,
+      connectedProviders: [],
+    });
+  });
+
+  it("lists providers connected by subscription or API key", async () => {
+    await insertAccount("a1", "openai", "active");
+    await new GlobalSecretsStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY!).setSecrets({
+      DEEPSEEK_API_KEY: "sk-x",
+    });
+    const response = await serviceFetch("https://test.local/model-preferences?strict=true");
+    expect(response.status).toBe(200);
+    const body = await response.json<{ connectedProviders: string[] }>();
+    expect(body.connectedProviders.sort()).toEqual(["deepseek", "openai"]);
+  });
+});

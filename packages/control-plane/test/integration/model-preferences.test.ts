@@ -55,7 +55,11 @@ describe("Model preferences API", () => {
     const response = await serviceFetch("https://test.local/model-preferences");
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ enabledModels: DEFAULT_ENABLED_MODELS, revision: 0 });
+    expect(await response.json()).toEqual({
+      enabledModels: DEFAULT_ENABLED_MODELS,
+      revision: 0,
+      connectedProviders: [],
+    });
   });
 
   it("returns an authoritative snapshot for strict reads", async () => {
@@ -64,7 +68,11 @@ describe("Model preferences API", () => {
     const response = await serviceFetch("https://test.local/model-preferences?strict=true");
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ enabledModels: ["openai/gpt-5.4"], revision: 1 });
+    expect(await response.json()).toEqual({
+      enabledModels: ["openai/gpt-5.4"],
+      revision: 1,
+      connectedProviders: [],
+    });
   });
 
   it("filters removed models without changing the stored row", async () => {
@@ -77,6 +85,7 @@ describe("Model preferences API", () => {
     expect(await response.json()).toEqual({
       enabledModels: ["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"],
       revision: 1,
+      connectedProviders: [],
     });
     expect(await getStoredModels()).toEqual(stored);
   });
@@ -89,6 +98,7 @@ describe("Model preferences API", () => {
     expect(await response.json()).toEqual({
       enabledModels: ["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"],
       revision: 1,
+      connectedProviders: [],
     });
   });
 
@@ -97,7 +107,11 @@ describe("Model preferences API", () => {
 
     const response = await serviceFetch("https://test.local/model-preferences");
 
-    expect(await response.json()).toEqual({ enabledModels: DEFAULT_ENABLED_MODELS, revision: 1 });
+    expect(await response.json()).toEqual({
+      enabledModels: DEFAULT_ENABLED_MODELS,
+      revision: 1,
+      connectedProviders: [],
+    });
   });
 
   it("returns defaults for a malformed stored value", async () => {
@@ -106,7 +120,11 @@ describe("Model preferences API", () => {
     const response = await serviceFetch("https://test.local/model-preferences");
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ enabledModels: DEFAULT_ENABLED_MODELS, revision: 1 });
+    expect(await response.json()).toEqual({
+      enabledModels: DEFAULT_ENABLED_MODELS,
+      revision: 1,
+      connectedProviders: [],
+    });
   });
 
   it("applies atomic model membership changes and increments the revision", async () => {

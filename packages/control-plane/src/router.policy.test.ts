@@ -50,11 +50,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(270);
+    expect(routes).toHaveLength(271);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(207);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(270);
+    expect(new Set(paths).size).toBe(208);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(271);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -387,6 +387,7 @@ describe("route policy table", () => {
       ],
     ],
     ["GET", "/integration-settings/slack/watched-channels", [{ service: "slack-bot" }]],
+    ["GET", "/model-providers", [{ service: "slack-bot" }, { service: "github-bot" }]],
     ["GET", "/model-preferences", [{ service: "slack-bot" }, { service: "github-bot" }]],
     ["GET", "/automations", [{ service: "slack-bot" }]],
     ["GET", "/automations/auto-1", [{ service: "slack-bot" }]],
@@ -428,6 +429,7 @@ describe("route policy table", () => {
       routeFor("GET", "/integration-settings/slack"),
       routeFor("GET", "/integration-settings/github/resolved/acme/widgets"),
       routeFor("GET", "/integration-settings/slack/watched-channels"),
+      routeFor("GET", "/model-providers"),
       routeFor("GET", "/model-preferences"),
       routeFor("GET", "/automations"),
       routeFor("GET", "/automations/auto-1"),

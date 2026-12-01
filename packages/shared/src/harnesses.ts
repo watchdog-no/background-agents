@@ -19,8 +19,12 @@ import {
   getCodexReasoningConfig,
   getModelProviderId,
   getValidModelOrDefault,
+  isProviderInConnected,
+  isValidModel,
+  type ConnectedProviders,
   normalizeModelId,
 } from "./models";
+import { getModelProvider } from "./model-providers";
 import type {
   ModelProviderSelections,
   ProviderAuthMode,
@@ -146,6 +150,22 @@ export function harnessSupportsModel(harness: HarnessId, model: string): boolean
 }
 
 /**
+ * Whether a model can be picked: a catalog model the harness can run whose
+ * provider is connected.
+ */
+export function isModelSelectable(
+  model: string,
+  harness: HarnessId,
+  connectedProviders: ConnectedProviders
+): boolean {
+  return (
+    isValidModel(model) &&
+    harnessSupportsModel(harness, model) &&
+    isProviderInConnected(getModelProviderId(model), connectedProviders)
+  );
+}
+
+/**
  * Whether the harness can run a provider under an auth mode.
  * `legacy_scoped_oauth` passes through only on legacy harnesses. Codex supports
  * connected Settings accounts and explicit API-key routing, never legacy OAuth.
@@ -215,7 +235,7 @@ export function reconcileProviderSelectionsForHarness(
 }
 
 export interface HarnessCompatibilityError {
-  readonly code: "model" | "provider_auth" | "reasoning_effort";
+  readonly code: "model" | "provider_auth" | "reasoning_effort" | "provider_not_connected";
   readonly message: string;
 }
 
@@ -231,7 +251,9 @@ export function checkHarnessCompatibility(
   harness: HarnessId,
   model: string,
   providerAuthModes?: Readonly<Partial<Record<string, SessionProviderAuthMode>>>,
-  reasoningEffort?: string | null
+  reasoningEffort?: string | null,
+  /** When given, the model's provider must be connected. Omitted: not checked. */
+  connectedProviders?: ConnectedProviders
 ): HarnessCompatibilityError | null {
   const label = getHarnessLabel(harness);
   if (!harnessSupportsModel(harness, model)) {
@@ -239,6 +261,16 @@ export function checkHarnessCompatibility(
       code: "model",
       message: `Model "${model}" cannot run on the ${label} harness.`,
     };
+  }
+  if (connectedProviders) {
+    const providerId = getModelProviderId(model);
+    if (providerId && !isProviderInConnected(providerId, connectedProviders)) {
+      const name = getModelProvider(providerId)?.displayName ?? providerId;
+      return {
+        code: "provider_not_connected",
+        message: `Model "${model}" needs ${name} to be connected; connect it under Model Providers in Settings.`,
+      };
+    }
   }
   if (reasoningEffort != null && !isValidHarnessReasoningEffort(harness, model, reasoningEffort)) {
     return {

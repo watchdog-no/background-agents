@@ -4,6 +4,7 @@
 
 import { Hono } from "hono";
 import type { Env } from "../types";
+import type { ModelProviderId } from "@open-inspect/shared/model-providers";
 import {
   DEFAULT_ENABLED_MODELS,
   isValidModel,
@@ -27,6 +28,7 @@ import {
   requirePermission,
 } from "./shared";
 import { parseJsonBody } from "./body";
+import { getConnectedProviderIds } from "../model-providers/connection-status";
 
 const logger = createLogger("router:model-preferences");
 
@@ -36,7 +38,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 async function getModelPreferences(
   request: Request,
-  _env: Env,
+  env: Env,
   _params: object,
   ctx: RequestContext
 ): Promise<Response> {
@@ -45,7 +47,12 @@ async function getModelPreferences(
 
   try {
     const snapshot = await store.getSnapshot();
-    return json({ enabledModels: snapshot.enabledModels, revision: snapshot.revision });
+    const connectedProviders = await connectedProvidersOrUndefined(env, ctx);
+    return json({
+      enabledModels: snapshot.enabledModels,
+      revision: snapshot.revision,
+      connectedProviders,
+    });
   } catch (e) {
     logger.error("Failed to get model preferences", {
       error: e instanceof Error ? e.message : String(e),
@@ -54,7 +61,32 @@ async function getModelPreferences(
     });
     return strict
       ? error("Model preferences storage unavailable", 503)
-      : json({ enabledModels: DEFAULT_ENABLED_MODELS, revision: 0 });
+      : json({
+          enabledModels: DEFAULT_ENABLED_MODELS,
+          revision: 0,
+          connectedProviders: await connectedProvidersOrUndefined(env, ctx),
+        });
+  }
+}
+
+/**
+ * Connection status is additive context for preference readers, so a failure to
+ * read it never hides the preferences. The field is omitted rather than empty:
+ * `[]` would claim that no provider is connected.
+ */
+async function connectedProvidersOrUndefined(
+  env: Env,
+  ctx: RequestContext
+): Promise<ModelProviderId[] | undefined> {
+  try {
+    return await getConnectedProviderIds(ctx.db, env);
+  } catch (e) {
+    logger.error("Failed to get connected model providers", {
+      error: e instanceof Error ? e.message : String(e),
+      request_id: ctx.request_id,
+      trace_id: ctx.trace_id,
+    });
+    return undefined;
   }
 }
 
