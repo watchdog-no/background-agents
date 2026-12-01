@@ -9,6 +9,7 @@ import type * as ActiveTeam from "@/hooks/use-active-team";
 import { ActiveTeamProvider } from "@/hooks/use-active-team";
 import { DEFAULT_SESSION_DISCOVERY_QUERY } from "@/lib/session-discovery";
 import SessionsPage from "./page";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 
 expect.extend(matchers);
 
@@ -152,7 +153,7 @@ function session(id: string, overrides: Partial<SessionListItem> = {}): SessionL
     repoOwner: "acme",
     repoName: "web-app",
     harness: "opencode",
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: "main",
     status: "completed",

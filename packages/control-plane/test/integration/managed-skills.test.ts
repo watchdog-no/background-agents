@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { env, SELF } from "cloudflare:test";
 import { SkillProfileStore } from "../../src/db/skill-profiles";
@@ -120,7 +121,7 @@ describe("managed skills persistence and resolution", () => {
       visibility: "workspace" as const,
       repoOwner: null,
       repoName: null,
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       baseBranch: null,
       status: "created" as const,
@@ -211,7 +212,7 @@ describe("managed skills persistence and resolution", () => {
       title: null,
       repoOwner: null,
       repoName: null,
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       baseBranch: null,
       status: "created",
@@ -417,7 +418,7 @@ describe("managed skills persistence and resolution", () => {
       title: null,
       repoOwner: null,
       repoName: null,
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       baseBranch: null,
       status: "created" as const,
@@ -468,7 +469,7 @@ describe("managed skills persistence and resolution", () => {
       title: null,
       repoOwner: null,
       repoName: null,
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       baseBranch: null,
       status: "created" as const,

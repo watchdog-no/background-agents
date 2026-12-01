@@ -30,6 +30,8 @@ SNAPSHOT_RESERVE_FRACTION = 0.25
 # and fixed; they are never exposed and have no env override.
 CODE_SERVER_PORT = 8080
 OPENCODE_PORT = 4096
+# Localhost-only stub LLM behind the ``noop`` provider; never exposed.
+NOOP_LLM_PORT = 4097
 TTYD_PORT = 7681
 TTYD_PROXY_PORT = 7680
 NOVNC_PORT = 6080

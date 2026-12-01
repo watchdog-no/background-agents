@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { consumeSlackCompletions } from "./consumer";
 import { processSlackCompletion } from "./delivery";
@@ -24,7 +25,7 @@ function job(): SlackCompletionJob {
     success: true,
     channel: "C123",
     threadTs: "111.222",
-    context: { repoFullName: "acme/app", model: "anthropic/claude-haiku-4-5" },
+    context: { repoFullName: "acme/app", model: TEST_MODELS.default },
   };
 }
 

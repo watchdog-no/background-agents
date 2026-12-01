@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it, vi } from "vitest";
 import type { Logger } from "../../../logger";
 import { MessagesHandler } from "./messages.handler";
@@ -98,7 +99,7 @@ describe("MessagesHandler", () => {
       content: "hello",
       authorId: "github:123",
       source: "github",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: "high",
       attachments: [{ attachmentId: "attachment-1", name: "screenshot.png" }],
       callbackContext: { source: "automation", runId: "run-1" },

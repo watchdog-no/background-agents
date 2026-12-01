@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 /**
  * GET /analytics/pull-requests — the PR value-stream analytics endpoint
  * (docs/pr-analytics-design.md). Everything here is scoped to PRs, never
@@ -42,7 +43,7 @@ async function seedSession(input: {
     title: input.id,
     repoOwner: "acme",
     repoName: "web",
-    model: input.model ?? "anthropic/claude-haiku-4-5",
+    model: input.model ?? TEST_MODELS.default,
     harness: input.harness,
     reasoningEffort: null,
     baseBranch: "main",
@@ -118,7 +119,7 @@ describe("GET /analytics/pull-requests", () => {
         createdAt: now - DAY_MS,
         ownerTeamId,
         visibility,
-        model: "openai/gpt-5",
+        model: TEST_MODELS.reasoning,
       });
       await prs.upsert(
         makePrRecord({
@@ -167,7 +168,7 @@ describe("GET /analytics/pull-requests", () => {
       spawnSource: "user",
       totalCost: 1,
       createdAt: sessionCreatedAt,
-      model: "openai/gpt-5",
+      model: TEST_MODELS.reasoning,
       harness: "opencode",
     });
     await seedSession({
@@ -175,7 +176,7 @@ describe("GET /analytics/pull-requests", () => {
       spawnSource: "automation",
       totalCost: 2,
       createdAt: sessionCreatedAt,
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       harness: "claude",
     });
     // Sessions without PRs never appear anywhere in the PR analytics — not
@@ -262,13 +263,19 @@ describe("GET /analytics/pull-requests", () => {
     expect(body.prSessionCost).toBe(3);
     expect(body.models).toEqual([
       {
-        key: "anthropic/claude-haiku-4-5",
-        displayName: "Claude Haiku 4.5",
+        key: TEST_MODELS.default,
+        displayName: "Noop",
         created: 2,
         merged: 0,
         sessionCost: 2,
       },
-      { key: "openai/gpt-5", displayName: "openai/gpt-5", created: 3, merged: 2, sessionCost: 1 },
+      {
+        key: TEST_MODELS.reasoning,
+        displayName: "Noop Reasoning",
+        created: 3,
+        merged: 2,
+        sessionCost: 1,
+      },
     ]);
     expect(body.harnesses).toEqual([
       { key: "claude", displayName: "Claude Agent", created: 2, merged: 0, sessionCost: 2 },

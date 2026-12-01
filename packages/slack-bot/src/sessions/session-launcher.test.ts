@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HarnessId } from "@open-inspect/shared/harnesses";
 import { postMessage } from "@open-inspect/shared/slack";
@@ -64,10 +65,10 @@ const actor: SlackActorIdentity = {
 };
 const launchSettings: SlackLaunchSettings = {
   modelSource: "app-home",
-  enabledModels: ["openai/gpt-5.4"],
+  enabledModels: [TEST_MODELS.reasoning],
   slackConfig: { harness: "opencode" },
   userPreferences: {
-    model: "openai/gpt-5.4",
+    model: TEST_MODELS.reasoning,
     modelOrigin: "app-home",
     reasoningEffort: "high",
     branch: "user-default-branch",
@@ -168,7 +169,7 @@ describe("startSessionAndSendPrompt team boundaries", () => {
       expect(buildThreadSession).toHaveBeenCalledWith(
         "session-1",
         target,
-        "openai/gpt-5.4",
+        TEST_MODELS.reasoning,
         "high",
         undefined,
         teamId

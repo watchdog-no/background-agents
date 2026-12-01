@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createExecutionContext, env } from "cloudflare:test";
 import worker from "../../src/index";
@@ -17,7 +18,7 @@ async function seedStaleDraft(id: string): Promise<void> {
     title: id,
     repoOwner: "acme",
     repoName: "web-app",
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: null,
     status: "created",

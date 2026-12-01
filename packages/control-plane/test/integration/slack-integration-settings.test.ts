@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it } from "vitest";
 import { cleanD1Tables } from "./cleanup";
 import { serviceFetch } from "./helpers";
@@ -14,7 +15,7 @@ describe("Slack integration settings harness", () => {
 
   it("round-trips the global harness to the slack-bot service", async () => {
     const saved = await put(globalEndpoint, {
-      defaults: { harness: "claude", model: "anthropic/claude-haiku-4-5" },
+      defaults: { harness: "claude", model: TEST_MODELS.default },
     });
     expect(saved.status).toBe(200);
 
@@ -22,7 +23,7 @@ describe("Slack integration settings harness", () => {
     expect(read.status).toBe(200);
     expect(await read.json()).toEqual({
       integrationId: "slack",
-      settings: { defaults: { harness: "claude", model: "anthropic/claude-haiku-4-5" } },
+      settings: { defaults: { harness: "claude", model: TEST_MODELS.default } },
     });
   });
 

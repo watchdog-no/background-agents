@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { SessionIndexStore } from "../../src/db/session-index";
@@ -15,7 +16,7 @@ async function createIndexedSession(sessionName: string) {
     title: null,
     repoOwner: "acme",
     repoName: "web-app",
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: "main",
     status: "active",

@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { SELF, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { UserStore } from "../../src/db/user-store";
@@ -58,7 +59,7 @@ async function session(
     title: "Do not expose this session title",
     repoOwner: "old-owner",
     repoName: "old-name",
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: "main",
     status: "completed",

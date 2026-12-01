@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env, ThreadSession } from "../types";
 import {
@@ -37,7 +38,7 @@ describe("thread session store", () => {
     sessionId: "session-1",
     repoId: "acme/app",
     repoFullName: "acme/app",
-    model: "openai/gpt-5.4",
+    model: TEST_MODELS.default,
     createdAt: 123,
   };
 
@@ -157,7 +158,7 @@ describe("thread session store", () => {
       const session = buildThreadSession(
         "session-1",
         { kind: "none" },
-        "openai/gpt-5.4",
+        TEST_MODELS.default,
         undefined,
         undefined,
         teamId

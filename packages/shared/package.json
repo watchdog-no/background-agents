@@ -30,6 +30,10 @@
       "import": "./dist/models.js",
       "types": "./dist/models.d.ts"
     },
+    "./model-providers": {
+      "import": "./dist/model-providers.js",
+      "types": "./dist/model-providers.d.ts"
+    },
     "./harnesses": {
       "import": "./dist/harnesses.js",
       "types": "./dist/harnesses.d.ts"

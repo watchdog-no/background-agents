@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect, vi } from "vitest";
 import type { ExecutionContext as HonoExecutionContext } from "hono";
 import type { Env } from "../src/types";
@@ -58,7 +59,7 @@ function makeEnv() {
     SERVICE_AUTH_SECRET: "test-internal-secret",
     GITHUB_BOT_USERNAME: "test-bot[bot]",
     DEPLOYMENT_NAME: "test",
-    DEFAULT_MODEL: "anthropic/claude-haiku-4-5",
+    DEFAULT_MODEL: TEST_MODELS.default,
     LOG_LEVEL: "error",
   } as unknown as Env;
 }

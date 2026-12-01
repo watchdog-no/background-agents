@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createExecutionContext, env } from "cloudflare:test";
 import type {
@@ -66,7 +67,7 @@ async function seedSession(
     title: input.id,
     repoOwner: input.repoOwner,
     repoName: input.repoName,
-    model: input.model ?? "anthropic/claude-haiku-4-5",
+    model: input.model ?? TEST_MODELS.default,
     harness: input.harness,
     automationId: input.automationId,
     reasoningEffort: null,
@@ -1297,7 +1298,7 @@ describe("Analytics API", () => {
     expect(snapshot.window.scope).toBe("agent");
     expect(snapshot.summary.totalSessions).toBe(1);
     expect(snapshot.breakdowns.model.entries[0]).toMatchObject({
-      key: "anthropic/claude-haiku-4-5",
+      key: TEST_MODELS.default,
       sessions: 1,
     });
     expect(snapshot.breakdowns.harness.entries[0]).toMatchObject({
@@ -1305,7 +1306,7 @@ describe("Analytics API", () => {
       displayName: "OpenCode",
     });
     expect(snapshot.breakdowns.provider.entries[0]).toMatchObject({
-      key: "anthropic",
+      key: "noop",
       subscriptionSessions: 0,
     });
     expect(snapshot.breakdowns.automation.entries).toEqual([]);

@@ -17,6 +17,7 @@ from sandbox_runtime.harness.tools import (
     build_tools,
 )
 from tests.event_forwarder_fakes import make_forwarder, open_ws, sent_events
+from tests.noop_models import NOOP_MODEL_REF
 
 
 def _tools(tmp_path: Path, handler, **config_overrides):
@@ -111,7 +112,7 @@ async def test_get_child_status_detail_builds_the_include_query(tmp_path: Path) 
                     "repoOwner": "acme",
                     "repoName": "web",
                     "branchName": "feature/x",
-                    "model": "anthropic/claude-sonnet-4-6",
+                    "model": NOOP_MODEL_REF,
                     "createdAt": 1_700_000_000_000,
                     "updatedAt": 1_700_000_060_000,
                 },

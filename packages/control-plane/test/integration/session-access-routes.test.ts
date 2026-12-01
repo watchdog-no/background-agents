@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { createExecutionContext, env } from "cloudflare:test";
 import { buildServiceAuthHeaders } from "@open-inspect/shared/service-auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,7 +83,7 @@ async function slackWrite(
             channel: "C-UNBOUND",
             threadTs: "1.0",
             repoFullName: "acme/web-app",
-            model: "anthropic/claude-haiku-4-5",
+            model: TEST_MODELS.default,
           },
         }),
   });

@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { runInSessionDO } from "./session-do-access";
 import { beforeEach, describe, it, expect, vi } from "vitest";
@@ -34,12 +35,12 @@ describe("GET /internal/state", () => {
   });
 
   it("state reflects custom model", async () => {
-    const { stub } = await initSession({ model: "anthropic/claude-haiku-4-5" });
+    const { stub } = await initSession({ model: TEST_MODELS.default });
 
     const res = await stub.fetch("http://internal/internal/state");
     const state = await res.json<{ model: string }>();
 
-    expect(state.model).toBe("anthropic/claude-haiku-4-5");
+    expect(state.model).toBe(TEST_MODELS.default);
   });
 });
 

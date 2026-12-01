@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 /** Row builders shared by the automation invocation integration suites. */
 
 import type {
@@ -18,7 +19,7 @@ export function makeAutomation(overrides?: Partial<AutomationRow>): AutomationRo
     schedule_once_at: null,
     schedule_tz: "UTC",
     harness: "opencode",
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoning_effort: null,
     enabled: 1,
     next_run_at: now + 86_400_000,

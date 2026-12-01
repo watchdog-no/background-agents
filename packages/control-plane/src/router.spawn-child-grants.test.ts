@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   authorizationDatabase,
@@ -63,7 +64,7 @@ describe("handleSpawnChild repository grants", () => {
       repoName: hasRepository ? "web-app" : null,
       repoId: hasRepository ? repoId : null,
       harness: "opencode",
-      model: "anthropic/claude-sonnet-4-6",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       sandboxTimeoutMs: 14_400_000,
       baseBranch: "main",

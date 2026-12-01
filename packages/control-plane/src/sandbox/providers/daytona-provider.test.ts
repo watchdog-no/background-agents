@@ -5,6 +5,7 @@
  * tunnel URL generation, and error handling for create/resume/stop flows.
  */
 
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { computeHmacHex } from "@open-inspect/shared/auth";
 import { DEFAULT_TERMINAL_PORT } from "@open-inspect/shared/types/integrations";
@@ -93,7 +94,7 @@ const baseCreateConfig: CreateSandboxConfig = {
   sandboxAuthToken: "auth-token-abc",
   harness: "opencode" as const,
   provider: "anthropic",
-  model: "anthropic/claude-sonnet-4-5",
+  model: TEST_MODELS.default,
 };
 
 const baseResumeConfig: ResumeConfig = {
@@ -180,7 +181,7 @@ describe("DaytonaSandboxProvider", () => {
         repo_owner: "testowner",
         repo_name: "testrepo",
         provider: "anthropic",
-        model: "anthropic/claude-sonnet-4-5",
+        model: TEST_MODELS.default,
         bridge_early_connect: true,
       });
     });

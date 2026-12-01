@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL, getDefaultReasoningEffort } from "@open-inspect/shared/models";
+import { DEFAULT_MODEL, getDefaultReasoningEffort, TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "./types";
 import {
@@ -28,7 +28,7 @@ function createMockKV() {
 function makeEnv(): Env {
   return {
     SLACK_KV: createMockKV() as unknown as KVNamespace,
-    DEFAULT_MODEL: "anthropic/claude-haiku-4-5",
+    DEFAULT_MODEL: TEST_MODELS.default,
   } as Env;
 }
 
@@ -61,22 +61,22 @@ describe("updateUserPreferences", () => {
       "user_prefs:U123",
       JSON.stringify({
         userId: "U123",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         reasoningEffort: "medium",
         branch: "staging",
         updatedAt: 1,
       })
     );
 
-    await updateUserPreferences(env, "U123", { model: "anthropic/claude-haiku-4-5" });
+    await updateUserPreferences(env, "U123", { model: TEST_MODELS.default });
 
     const prefs = await getUserPreferences(env, "U123");
-    expect(prefs?.model).toBe("anthropic/claude-haiku-4-5");
+    expect(prefs?.model).toBe(TEST_MODELS.default);
     expect(prefs?.reasoningEffort).toBeUndefined();
     expect(prefs?.branch).toBe("staging");
 
     const resolved = resolveUserPreferences(prefs, env.DEFAULT_MODEL);
-    expect(resolved.reasoningEffort).toBe(getDefaultReasoningEffort("anthropic/claude-haiku-4-5"));
+    expect(resolved.reasoningEffort).toBe(getDefaultReasoningEffort(TEST_MODELS.default));
   });
 
   it("distinguishes an omitted branch from an explicit clear", async () => {
@@ -85,8 +85,8 @@ describe("updateUserPreferences", () => {
       "user_prefs:U123",
       JSON.stringify({
         userId: "U123",
-        model: "anthropic/claude-haiku-4-5",
-        reasoningEffort: "max",
+        model: TEST_MODELS.reasoning,
+        reasoningEffort: "high",
         branch: "staging",
         updatedAt: 1,
       })
@@ -95,8 +95,8 @@ describe("updateUserPreferences", () => {
     await updateUserPreferences(env, "U123", { branch: undefined });
 
     const prefs = await getUserPreferences(env, "U123");
-    expect(prefs?.model).toBe("anthropic/claude-haiku-4-5");
-    expect(prefs?.reasoningEffort).toBe("max");
+    expect(prefs?.model).toBe(TEST_MODELS.reasoning);
+    expect(prefs?.reasoningEffort).toBe("high");
     expect(prefs?.branch).toBeUndefined();
   });
 
@@ -116,7 +116,7 @@ describe("updateUserPreferences", () => {
       "user_prefs:U123",
       JSON.stringify({
         userId: "U123",
-        model: "openai/gpt-5.4",
+        model: TEST_MODELS.reasoning,
         updatedAt: 1,
       })
     );
@@ -124,7 +124,7 @@ describe("updateUserPreferences", () => {
     await updateUserPreferences(env, "U123", { branch: "feature/test" });
 
     const prefs = await getUserPreferences(env, "U123");
-    expect(prefs?.model).toBe("openai/gpt-5.4");
+    expect(prefs?.model).toBe(TEST_MODELS.reasoning);
     expect(prefs?.branch).toBe("feature/test");
   });
 
@@ -134,7 +134,7 @@ describe("updateUserPreferences", () => {
       "user_prefs:U123",
       JSON.stringify({
         userId: "U123",
-        reasoningEffort: "none",
+        reasoningEffort: "high",
         updatedAt: 1,
       })
     );
@@ -144,13 +144,13 @@ describe("updateUserPreferences", () => {
       "U123",
       { branch: "feature/test" },
       {
-        defaultModel: "openai/gpt-5.4",
+        defaultModel: TEST_MODELS.reasoning,
       }
     );
 
     const prefs = await getUserPreferences(env, "U123");
     expect(prefs?.model).toBeUndefined();
-    expect(prefs?.reasoningEffort).toBe("none");
+    expect(prefs?.reasoningEffort).toBe("high");
     expect(prefs?.branch).toBe("feature/test");
   });
 
@@ -160,15 +160,15 @@ describe("updateUserPreferences", () => {
     await updateUserPreferences(
       env,
       "U123",
-      { reasoningEffort: "none" },
+      { reasoningEffort: "high" },
       {
-        defaultModel: "openai/gpt-5.4",
+        defaultModel: TEST_MODELS.reasoning,
       }
     );
 
     const prefs = await getUserPreferences(env, "U123");
     expect(prefs?.model).toBeUndefined();
-    expect(prefs?.reasoningEffort).toBe("none");
+    expect(prefs?.reasoningEffort).toBe("high");
   });
 
   it("preserves reasoning for the stored model on unrelated preference updates", async () => {
@@ -177,8 +177,8 @@ describe("updateUserPreferences", () => {
       "user_prefs:U123",
       JSON.stringify({
         userId: "U123",
-        model: "openai/gpt-5.4",
-        reasoningEffort: "none",
+        model: TEST_MODELS.reasoning,
+        reasoningEffort: "high",
         updatedAt: 1,
       })
     );
@@ -186,7 +186,7 @@ describe("updateUserPreferences", () => {
     await updateUserPreferences(env, "U123", { branch: "feature/test", harness: "claude" });
 
     expect(await getUserPreferences(env, "U123")).toEqual(
-      expect.objectContaining({ model: "openai/gpt-5.4", reasoningEffort: "none" })
+      expect.objectContaining({ model: TEST_MODELS.reasoning, reasoningEffort: "high" })
     );
   });
 });

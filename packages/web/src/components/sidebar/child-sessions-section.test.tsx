@@ -8,6 +8,7 @@ import * as matchers from "@testing-library/jest-dom/matchers";
 import { SWRConfig } from "swr";
 import { ChildSessionsSection } from "./child-sessions-section";
 import type { ChildSessionSummary } from "@open-inspect/shared/types/sessions";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 
 expect.extend(matchers);
 
@@ -39,7 +40,7 @@ function childSession(
     createdAt: 1000,
     updatedAt: 2000,
     harness: "opencode",
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     spawnDepth: 1,
     automationId: null,

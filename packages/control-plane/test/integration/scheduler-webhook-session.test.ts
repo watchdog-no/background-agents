@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeWebhookEvent } from "@open-inspect/shared/triggers";
@@ -35,7 +36,7 @@ async function seedAutomation(now: number) {
     `INSERT INTO automations
        (id, owner_team_id, name, instructions, trigger_type, model, created_by, user_id,
         created_at, updated_at, trigger_config)
-     VALUES (?, NULL, 'Card agent', 'Fixture only', 'webhook', 'anthropic/claude-sonnet-4-6',
+     VALUES (?, NULL, 'Card agent', 'Fixture only', 'webhook', '${TEST_MODELS.default}',
        ?, ?, ?, ?, ?)`
   )
     .bind(AUTOMATION_ID, OWNER, OWNER, now, now, JSON.stringify({ conditions: [] }))

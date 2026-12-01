@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeHmacHex } from "@open-inspect/shared/auth";
 import { callbacksRouter } from "./callbacks";
@@ -29,7 +30,7 @@ const mapping = {
   sessionId: "session-1",
   issueId: "issue-1",
   issueIdentifier: "ENG-1",
-  model: "anthropic/claude-haiku-4-5",
+  model: TEST_MODELS.default,
   createdAt: NOW,
 };
 const agentContext = {

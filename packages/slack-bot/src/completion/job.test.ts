@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it } from "vitest";
 import {
   createSlackCompletionJob,
@@ -5,7 +6,7 @@ import {
   slackCompletionJobSchema,
 } from "./job";
 
-const context = { repoFullName: "acme/app", model: "anthropic/claude-haiku-4-5" };
+const context = { repoFullName: "acme/app", model: TEST_MODELS.default };
 
 function jobInput(overrides: { sessionId?: string; messageId?: string } = {}) {
   return {

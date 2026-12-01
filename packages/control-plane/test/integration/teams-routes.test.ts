@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { createExecutionContext, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -41,7 +42,7 @@ async function seedSession(id: string, teamId: string, overrides: Partial<Sessio
     repoOwner: "acme",
     repoName: "widgets",
     baseBranch: "main",
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     status: "completed",
     createdAt: 100,

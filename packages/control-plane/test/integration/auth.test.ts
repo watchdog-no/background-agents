@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect, beforeEach } from "vitest";
 import { generateInternalToken } from "@open-inspect/shared/auth";
 import { SELF, env } from "cloudflare:test";
@@ -51,7 +52,7 @@ describe("Edge authentication", () => {
       title: null,
       repoOwner: "acme",
       repoName: "api",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       baseBranch: null,
       status: "active",
@@ -66,7 +67,7 @@ describe("Edge authentication", () => {
       title: null,
       repoOwner: "acme",
       repoName: "api",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       baseBranch: null,
       status: "active",
@@ -81,7 +82,7 @@ describe("Edge authentication", () => {
       title: null,
       repoOwner: "acme",
       repoName: "api",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       baseBranch: null,
       status: "active",
@@ -117,7 +118,7 @@ describe("Edge authentication", () => {
         title: null,
         repoOwner: "acme",
         repoName: "api",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         reasoningEffort: null,
         baseBranch: null,
         status: "active",

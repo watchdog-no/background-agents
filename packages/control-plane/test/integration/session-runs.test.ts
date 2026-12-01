@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createExecutionContext, env } from "cloudflare:test";
 import type { AnalyticsRunsResponse } from "@open-inspect/shared/types/analytics";
@@ -36,7 +37,7 @@ async function seedSession(
     visibility: "workspace",
     repoOwner: input.repoOwner ?? "acme",
     repoName: input.repoName ?? "app",
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: "main",
     status: "completed",

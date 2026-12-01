@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleListSessionInbox, handleListSessions, handlePatchReadState } from "./session-index";
 import { MAX_SESSION_LIST_FILTER_IDS } from "@open-inspect/shared/session-list-query";
@@ -83,7 +84,7 @@ const listSession = {
   repoOwner: "open-inspect",
   repoName: "background-agents",
   harness: "opencode" as const,
-  model: "anthropic/claude-sonnet-4-6",
+  model: TEST_MODELS.default,
   reasoningEffort: null,
   baseBranch: "main",
   status: "active" as const,

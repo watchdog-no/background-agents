@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type * as SlackModule from "@open-inspect/shared/slack";
 import { makeExecutionContext as makeCtx } from "./test-helpers";
@@ -103,7 +104,7 @@ function makeEnv(
     DEPLOYMENT_NAME: "test",
     CONTROL_PLANE_URL: "https://control-plane.test",
     WEB_APP_URL: "https://app.test",
-    DEFAULT_MODEL: "anthropic/claude-haiku-4-5",
+    DEFAULT_MODEL: TEST_MODELS.default,
     CLASSIFICATION_MODEL: "anthropic/claude-haiku-4-5",
     SLACK_BOT_TOKEN: "xoxb-test",
     SLACK_SIGNING_SECRET: "secret",

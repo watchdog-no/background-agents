@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { createNodeSqlStorage } from "../node/sqlite-storage";
@@ -25,7 +26,7 @@ function sessionWithStorage() {
     title: null,
     repoOwner: null,
     repoName: null,
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     status: "active",
     createdAt: DAY * MS_PER_DAY,
     updatedAt: DAY * MS_PER_DAY,

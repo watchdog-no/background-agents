@@ -16,6 +16,7 @@ from src.sandbox.manager import (
     SandboxManager,
 )
 from src.sandbox.tunnels import SandboxTunnels, TunnelUrls
+from tests.noop_models import NOOP_MODEL, NOOP_PROVIDER
 
 
 @pytest.mark.parametrize("code_server", [False, True])
@@ -194,8 +195,8 @@ class TestRestoreSandboxTerminal:
             session_config={
                 "repo_owner": "acme",
                 "repo_name": "repo",
-                "provider": "anthropic",
-                "model": "claude-sonnet-4-6",
+                "provider": NOOP_PROVIDER,
+                "model": NOOP_MODEL,
                 "session_id": "sess-1",
             },
             control_plane_url="https://cp.example.com",

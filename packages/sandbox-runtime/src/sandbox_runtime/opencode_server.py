@@ -13,12 +13,13 @@ from urllib.parse import quote
 
 import httpx
 
-from .constants import OPENCODE_PORT, REPO_MANIFEST_FILE_PATH
+from .constants import NOOP_LLM_PORT, OPENCODE_PORT, REPO_MANIFEST_FILE_PATH
 from .git_excludes import install_runtime_git_excludes
 from .harness.tools import OI_TOOL_SERVER_NAME as OI_MCP_SERVER_NAME
 from .managed_mcp import managed_marker
 from .mcp_packages import McpPackageInstaller
 from .memories import memory_path
+from .noop_llm_server import NOOP_LLM_HOST, NOOP_MODEL_IDS, NOOP_REASONING_MODEL_ID
 from .opencode_auth import OPENCODE_PASSWORD_ENV_VAR, OPENCODE_USERNAME, ensure_server_password
 from .process_output import iter_process_lines
 from .sandbox_bin import install_bin_scripts
@@ -41,6 +42,12 @@ MANAGED_OAUTH_PROVIDERS: Final = (
 )
 MANAGED_REFRESH_PLACEHOLDER: Final = "managed-by-control-plane"
 HEALTH_POLL_INTERVAL_SECONDS: Final = 0.25
+NOOP_PROVIDER_ID: Final = "noop"
+NOOP_API_KEY_ENV_VAR: Final = "NOOP_API_KEY"
+NOOP_API_KEY_PLACEHOLDER: Final = "noop"
+NOOP_LLM_START_TIMEOUT_SECONDS: Final = 10.0
+# Must match the efforts of ``noop/reasoning`` in the shared model catalog.
+NOOP_REASONING_EFFORTS: Final = ("low", "high")
 
 # Ordered, last match wins. Everything is allowed: the sandbox is the boundary
 # and no one is there to answer a permission prompt. Then:
@@ -101,6 +108,7 @@ class OpenCodeServer:
         self._mcp_packages = McpPackageInstaller(log)
         self.session_id = config.session_id
         self._opencode_process: asyncio.subprocess.Process | None = None
+        self._noop_llm_process: asyncio.subprocess.Process | None = None
         # The bridge is spawned later from this process's environment.
         self._password = ensure_server_password(os.environ if environ is None else environ)
 
@@ -369,10 +377,64 @@ class OpenCodeServer:
                 }
             },
         }
+        if self.provider == NOOP_PROVIDER_ID:
+            config["provider"][NOOP_PROVIDER_ID] = self._noop_provider()
         memory_file = memory_path(resolve_opencode_global_config_dir())
         if memory_file.is_file() and memory_file.stat().st_size:
             config["instructions"] = [str(memory_file)]
         return config
+
+    @staticmethod
+    def _noop_provider() -> dict[str, Any]:
+        """The ``noop`` provider: an OpenAI-compatible endpoint on the local stub."""
+        return {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "Noop",
+            "options": {
+                "baseURL": f"http://{NOOP_LLM_HOST}:{NOOP_LLM_PORT}/v1",
+                "apiKey": os.environ.get(NOOP_API_KEY_ENV_VAR) or NOOP_API_KEY_PLACEHOLDER,
+            },
+            "models": {
+                model: {
+                    "name": f"Noop {model}",
+                    # The bridge selects reasoning efforts as variants by name.
+                    **(
+                        {
+                            "variants": {
+                                effort: {"reasoningEffort": effort}
+                                for effort in NOOP_REASONING_EFFORTS
+                            }
+                        }
+                        if model == NOOP_REASONING_MODEL_ID
+                        else {}
+                    ),
+                }
+                for model in NOOP_MODEL_IDS
+            },
+        }
+
+    async def _start_noop_llm(self) -> None:
+        """Run the stub LLM and wait until it accepts connections."""
+        self._noop_llm_process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "sandbox_runtime.noop_llm_server",
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        deadline = time.monotonic() + NOOP_LLM_START_TIMEOUT_SECONDS
+        while time.monotonic() < deadline:
+            if self._noop_llm_process.returncode is not None:
+                break
+            try:
+                _, writer = await asyncio.open_connection(NOOP_LLM_HOST, NOOP_LLM_PORT)
+            except OSError:
+                await asyncio.sleep(HEALTH_POLL_INTERVAL_SECONDS)
+                continue
+            writer.close()
+            self.log.info("noop_llm.ready")
+            return
+        raise RuntimeError("Noop LLM stub failed to start")
 
     def _oi_mcp_server(self) -> dict[str, Any]:
         command = [
@@ -425,6 +487,9 @@ class OpenCodeServer:
                 install_runtime_git_excludes(workdir, installed)
             except Exception as error:
                 self.log.warn("opencode.git_excludes_failed", exc=error)
+
+        if self.provider == NOOP_PROVIDER_ID:
+            await self._start_noop_llm()
 
         env = {
             **os.environ,
@@ -514,6 +579,10 @@ class OpenCodeServer:
         raise RuntimeError("OpenCode server failed to become healthy")
 
     async def stop(self) -> None:
+        if self._noop_llm_process and self._noop_llm_process.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                self._noop_llm_process.kill()
+            await self._noop_llm_process.wait()
         if self._opencode_process and self._opencode_process.returncode is None:
             with contextlib.suppress(ProcessLookupError):
                 self._opencode_process.terminate()

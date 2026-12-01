@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { createExecutionContext, env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILT_IN_ROLE_REGISTRY } from "@open-inspect/shared/rbac";
@@ -46,7 +47,7 @@ describe("session collaborator candidates", () => {
       repoOwner: null,
       repoName: null,
       baseBranch: null,
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       status: "created",
       createdAt: 1,

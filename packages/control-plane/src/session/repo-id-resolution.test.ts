@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect } from "vitest";
 import { resolveSessionRepoId } from "./repo-id-resolution";
 import { SessionCoreRepository } from "./session-core-repository";
@@ -46,7 +47,7 @@ function sessionRow(overrides: Partial<SessionRow> = {}): SessionRow {
     current_sha: null,
     agent_session_id: null,
     harness: "opencode",
-    model: "anthropic/claude-sonnet-4-5",
+    model: TEST_MODELS.default,
     reasoning_effort: null,
     status: "active",
     status_revision: 1,

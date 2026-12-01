@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { env } from "cloudflare:test";
 import {
   githubAutofixSessionResponseSchema,
   type GitHubAutofixSessionCommand,
 } from "@open-inspect/shared";
+import { TEST_MODELS } from "@open-inspect/shared/models";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { env } from "cloudflare:test";
 import type { SessionDO } from "../../src/cloudflare/durable-object";
 import { createDurableObjectSessionPlatform } from "../../src/cloudflare/session-platform";
 import { GlobalSecretsStore } from "../../src/db/global-secrets";
@@ -56,7 +57,7 @@ function feedback(
 
 async function recoverySession() {
   const { stub } = await initNamedSession(`autofix-recovery-${crypto.randomUUID()}`, {
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
   });
   await seedSandboxAuth(stub, {
     authToken: "autofix-recovery-token",

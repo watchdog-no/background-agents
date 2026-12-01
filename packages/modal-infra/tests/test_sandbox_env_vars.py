@@ -15,6 +15,7 @@ from src.sandbox.manager import (
     SandboxManager,
     _has_repository,
 )
+from tests.noop_models import NOOP_MODEL, NOOP_PROVIDER
 
 
 @pytest.mark.parametrize(
@@ -155,8 +156,8 @@ async def test_restore_user_env_vars_override_order(monkeypatch):
         session_config={
             "repo_owner": "acme",
             "repo_name": "repo",
-            "provider": "anthropic",
-            "model": "claude-sonnet-4-6",
+            "provider": NOOP_PROVIDER,
+            "model": NOOP_MODEL,
             "session_id": "sess-1",
         },
         control_plane_url="https://control-plane.example",
@@ -270,8 +271,8 @@ async def test_restore_uses_default_timeout(monkeypatch):
         session_config={
             "repo_owner": "acme",
             "repo_name": "repo",
-            "provider": "anthropic",
-            "model": "claude-sonnet-4-6",
+            "provider": NOOP_PROVIDER,
+            "model": NOOP_MODEL,
             "session_id": "sess-1",
         },
     )
@@ -309,8 +310,8 @@ async def test_restore_includes_branch_in_session_config(monkeypatch):
         session_config={
             "repo_owner": "acme",
             "repo_name": "repo",
-            "provider": "anthropic",
-            "model": "claude-sonnet-4-6",
+            "provider": NOOP_PROVIDER,
+            "model": NOOP_MODEL,
             "session_id": "sess-1",
             "branch": "feature/xyz",
         },
@@ -333,8 +334,8 @@ async def test_restore_omits_branch_when_none(monkeypatch):
         session_config={
             "repo_owner": "acme",
             "repo_name": "repo",
-            "provider": "anthropic",
-            "model": "claude-sonnet-4-6",
+            "provider": NOOP_PROVIDER,
+            "model": NOOP_MODEL,
             "session_id": "sess-1",
         },
     )

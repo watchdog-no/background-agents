@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it, vi } from "vitest";
 import type { Logger } from "../../../logger";
 import { SessionInitHandler } from "./session-init.handler";
@@ -64,13 +65,15 @@ describe("Codex durable initialization", () => {
         repoName: null,
         userId: "owner",
         harness: "codex",
-        model: "openai/gpt-5.6-sol",
+        model: TEST_MODELS.codex,
         ...overrides,
       }),
     });
   it("stores native max unchanged rather than applying OpenCode effort rules", async () => {
     const { handler, repository } = createHandler();
-    const response = await handler.init(init({ reasoningEffort: "max" }));
+    const response = await handler.init(
+      init({ model: "openai/gpt-5.6-sol", reasoningEffort: "max" })
+    );
     expect(response.status).toBe(200);
     expect(repository.upsertSession).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -82,7 +85,7 @@ describe("Codex durable initialization", () => {
   });
   it.each([
     { model: "bogus" },
-    { model: "openai/gpt-5.4" },
+    { model: TEST_MODELS.reasoning },
     { model: undefined },
     { reasoningEffort: "ultra" },
     { reasoningEffort: "none" },

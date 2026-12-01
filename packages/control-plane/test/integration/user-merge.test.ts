@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { mergeUsers, UserMergeError } from "../../src/db/user-merge";
@@ -36,7 +37,7 @@ async function insertAutomation(id: string, userId: string, createdBy: string): 
   await env.DB.prepare(
     `INSERT INTO automations (
        id, name, instructions, model, created_by, user_id, created_at, updated_at
-     ) VALUES (?, ?, 'instructions', 'anthropic/claude-sonnet-5', ?, ?, ?, ?)`
+     ) VALUES (?, ?, 'instructions', '${TEST_MODELS.default}', ?, ?, ?, ?)`
   )
     .bind(id, `automation-${id}`, createdBy, userId, SEED_NOW_MS, SEED_NOW_MS)
     .run();

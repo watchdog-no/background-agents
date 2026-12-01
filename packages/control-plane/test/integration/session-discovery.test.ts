@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it } from "vitest";
 import { env } from "cloudflare:test";
 import type { SessionStatus, SpawnSource } from "@open-inspect/shared/types/sessions";
@@ -39,7 +40,7 @@ async function seed(store: SessionIndexStore, session: SeedSession): Promise<voi
     title: session.title ?? null,
     repoOwner: session.repoOwner ?? repositories?.[0]?.repoOwner ?? null,
     repoName: session.repoName ?? repositories?.[0]?.repoName ?? null,
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: null,
     status: session.status ?? "completed",

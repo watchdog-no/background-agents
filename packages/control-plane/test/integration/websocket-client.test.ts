@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect } from "vitest";
 import { SELF, env } from "cloudflare:test";
 import {
@@ -659,7 +660,7 @@ describe("Client WebSocket (via SELF.fetch)", () => {
       type: "prompt",
       clientRequestId: crypto.randomUUID(),
       content: "Only once",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: "high",
     };
 

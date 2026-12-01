@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it, vi } from "vitest";
 import type { ChildSessionDetail } from "@open-inspect/shared/types/session-api";
 import { ChildSummaryHandler } from "./child-summary.handler";
@@ -28,7 +29,7 @@ function createSession(overrides: Partial<SessionRow> = {}): SessionRow {
     current_sha: null,
     agent_session_id: null,
     harness: "opencode",
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     reasoning_effort: null,
     status: "active",
     status_revision: 1,
@@ -304,7 +305,7 @@ describe("ChildSummaryHandler", () => {
         repoOwner: "acme",
         repoName: "repo",
         branchName: "feature/test",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: 1000,
         updatedAt: 2000,
       },

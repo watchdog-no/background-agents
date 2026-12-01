@@ -7,6 +7,7 @@ import pytest
 from src.sandbox.launch import SandboxLauncher
 from src.sandbox.manager import SandboxConfig, SandboxManager
 from src.sandbox.tunnels import SandboxTunnels, TunnelUrls
+from tests.noop_models import NOOP_MODEL, NOOP_PROVIDER
 
 
 class TestGenerateCodeServerPassword:
@@ -106,8 +107,8 @@ class TestRestoreSandboxCodeServer:
             session_config={
                 "repo_owner": "acme",
                 "repo_name": "repo",
-                "provider": "anthropic",
-                "model": "claude-sonnet-4-6",
+                "provider": NOOP_PROVIDER,
+                "model": NOOP_MODEL,
                 "session_id": "sess-1",
             },
             control_plane_url="https://cp.example.com",

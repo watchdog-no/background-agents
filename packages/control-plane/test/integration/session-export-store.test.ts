@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SessionViewer } from "@open-inspect/shared";
@@ -587,7 +588,7 @@ describe("SessionExportStore integration", () => {
         "root",
         1,
         "claude",
-        "openai/gpt-5.4",
+        TEST_MODELS.reasoning,
         "high",
         "agent-user",
         "run-1",
@@ -653,8 +654,8 @@ describe("SessionExportStore integration", () => {
         rootSessionId: "root",
         spawnDepth: 1,
         harness: "claude",
-        model: "openai/gpt-5.4",
-        provider: "openai",
+        model: TEST_MODELS.reasoning,
+        provider: "noop",
         reasoningEffort: "high",
         scmLogin: "agent-user",
         automationRunId: "run-1",

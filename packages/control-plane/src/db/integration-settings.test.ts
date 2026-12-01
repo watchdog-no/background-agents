@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   MAX_SESSION_INSTRUCTIONS_LENGTH,
@@ -372,7 +373,7 @@ describe("IntegrationSettingsStore", () => {
     it("validates defaults.reasoningEffort on setGlobal", async () => {
       await expect(
         store.setGlobal("github", {
-          defaults: { model: "anthropic/claude-haiku-4-5", reasoningEffort: "low" },
+          defaults: { model: TEST_MODELS.default, reasoningEffort: "low" },
         })
       ).rejects.toThrow(IntegrationSettingsValidationError);
     });
@@ -380,7 +381,7 @@ describe("IntegrationSettingsStore", () => {
     it("accepts valid defaults on setGlobal", async () => {
       await expect(
         store.setGlobal("github", {
-          defaults: { model: "anthropic/claude-opus-4-6", reasoningEffort: "high" },
+          defaults: { model: TEST_MODELS.reasoning, reasoningEffort: "high" },
         })
       ).resolves.not.toThrow();
     });
@@ -388,7 +389,7 @@ describe("IntegrationSettingsStore", () => {
     it("accepts a compatible harness/model pair on setGlobal", async () => {
       await expect(
         store.setGlobal("github", {
-          defaults: { harness: "claude", model: "anthropic/claude-opus-4-6" },
+          defaults: { harness: "claude", model: TEST_MODELS.reasoning },
         })
       ).resolves.not.toThrow();
     });
@@ -431,20 +432,20 @@ describe("IntegrationSettingsStore", () => {
 
     it("round-trips set + get", async () => {
       await store.setRepoSettings("github", "acme/widgets", {
-        model: "anthropic/claude-opus-4-6",
+        model: TEST_MODELS.reasoning,
         reasoningEffort: "high",
       });
 
       const result = await store.getRepoSettings("github", "acme/widgets");
       expect(result).toEqual({
-        model: "anthropic/claude-opus-4-6",
+        model: TEST_MODELS.reasoning,
         reasoningEffort: "high",
       });
     });
 
     it("delete removes the override", async () => {
       await store.setRepoSettings("github", "acme/widgets", {
-        model: "anthropic/claude-opus-4-6",
+        model: TEST_MODELS.reasoning,
       });
       await store.deleteRepoSettings("github", "acme/widgets");
 
@@ -454,10 +455,10 @@ describe("IntegrationSettingsStore", () => {
 
     it("list returns all overrides for integration", async () => {
       await store.setRepoSettings("github", "acme/widgets", {
-        model: "anthropic/claude-opus-4-6",
+        model: TEST_MODELS.reasoning,
       });
       await store.setRepoSettings("github", "acme/gadgets", {
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
       });
 
       const list = await store.listRepoSettings("github");
@@ -468,13 +469,13 @@ describe("IntegrationSettingsStore", () => {
 
     it("normalizes repo name to lowercase on write and lookup", async () => {
       await store.setRepoSettings("github", "Acme/Widgets", {
-        model: "anthropic/claude-opus-4-6",
+        model: TEST_MODELS.reasoning,
       });
 
       // Lookup with different casing
       const result = await store.getRepoSettings("github", "acme/widgets");
       expect(result).not.toBeNull();
-      expect(result?.model).toBe("anthropic/claude-opus-4-6");
+      expect(result?.model).toBe(TEST_MODELS.reasoning);
     });
 
     it("supports autoReviewOnOpen as per-repo override", async () => {
@@ -607,14 +608,14 @@ describe("IntegrationSettingsStore", () => {
         defaults: { autoReviewOnOpen: false },
       });
       await store.setRepoSettings("github", "acme/widgets", {
-        model: "anthropic/claude-opus-4-6",
+        model: TEST_MODELS.reasoning,
         reasoningEffort: "high",
       });
 
       const config = await store.getResolvedConfig("github", "acme/widgets");
       expect(config.settings.autoReviewOnOpen).toBe(false);
       expect(config.enabledRepos).toEqual(["acme/widgets"]);
-      expect(config.settings.model).toBe("anthropic/claude-opus-4-6");
+      expect(config.settings.model).toBe(TEST_MODELS.reasoning);
       expect(config.settings.reasoningEffort).toBe("high");
     });
 
@@ -651,33 +652,33 @@ describe("IntegrationSettingsStore", () => {
 
     it("global default model is used when no repo override", async () => {
       await store.setGlobal("github", {
-        defaults: { model: "anthropic/claude-opus-4-6" },
+        defaults: { model: TEST_MODELS.reasoning },
       });
 
       const config = await store.getResolvedConfig("github", "acme/widgets");
-      expect(config.settings.model).toBe("anthropic/claude-opus-4-6");
+      expect(config.settings.model).toBe(TEST_MODELS.reasoning);
     });
 
     it("repo model overrides global default model", async () => {
       await store.setGlobal("github", {
-        defaults: { model: "anthropic/claude-opus-4-6" },
+        defaults: { model: TEST_MODELS.reasoning },
       });
       await store.setRepoSettings("github", "acme/widgets", {
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
       });
 
       const config = await store.getResolvedConfig("github", "acme/widgets");
-      expect(config.settings.model).toBe("anthropic/claude-haiku-4-5");
+      expect(config.settings.model).toBe(TEST_MODELS.default);
     });
 
     it("handles missing global gracefully", async () => {
       await store.setRepoSettings("github", "acme/widgets", {
-        model: "anthropic/claude-opus-4-6",
+        model: TEST_MODELS.reasoning,
       });
 
       const config = await store.getResolvedConfig("github", "acme/widgets");
       expect(config.enabledRepos).toBeNull();
-      expect(config.settings.model).toBe("anthropic/claude-opus-4-6");
+      expect(config.settings.model).toBe(TEST_MODELS.reasoning);
     });
 
     it("normalizes undefined enabledRepos to null", async () => {
@@ -734,12 +735,12 @@ describe("IntegrationSettingsStore", () => {
         defaults: { allowedTriggerUsers: ["alice", "bob"] },
       });
       await store.setRepoSettings("github", "acme/widgets", {
-        model: "anthropic/claude-opus-4-6",
+        model: TEST_MODELS.reasoning,
       });
 
       const config = await store.getResolvedConfig("github", "acme/widgets");
       expect(config.settings.allowedTriggerUsers).toEqual(["alice", "bob"]);
-      expect(config.settings.model).toBe("anthropic/claude-opus-4-6");
+      expect(config.settings.model).toBe(TEST_MODELS.reasoning);
     });
 
     it("global codeReviewInstructions surfaces in resolved config", async () => {
@@ -911,7 +912,7 @@ describe("IntegrationSettingsStore", () => {
 
       it("requires a local model with a restricted repo harness despite a compatible inherited model", async () => {
         await store.setGlobal(integrationId, {
-          defaults: { model: "anthropic/claude-sonnet-4-6" },
+          defaults: { model: TEST_MODELS.default },
         });
         await expect(
           store.setRepoSettings(integrationId, "acme/widgets", { harness: "claude" })
@@ -937,7 +938,7 @@ describe("IntegrationSettingsStore", () => {
 
         const repaired = {
           ...edited,
-          defaults: { ...legacy.defaults, model: "anthropic/claude-sonnet-4-6" },
+          defaults: { ...legacy.defaults, model: TEST_MODELS.default },
         };
         await store.setGlobal(integrationId, repaired);
         expect(await store.getGlobal(integrationId)).toEqual(repaired);
@@ -952,7 +953,7 @@ describe("IntegrationSettingsStore", () => {
           .bind(integrationId, "acme/widgets", JSON.stringify(legacy), 1, 1)
           .run();
         await store.setGlobal(integrationId, {
-          defaults: { model: "anthropic/claude-sonnet-4-6" },
+          defaults: { model: TEST_MODELS.default },
         });
 
         expect(await store.getRepoSettings(integrationId, "acme/widgets")).toEqual(legacy);
@@ -962,7 +963,7 @@ describe("IntegrationSettingsStore", () => {
         );
         expect(await store.getRepoSettings(integrationId, "acme/widgets")).toEqual(legacy);
 
-        const repaired = { ...edited, model: "anthropic/claude-sonnet-4-6" };
+        const repaired = { ...edited, model: TEST_MODELS.reasoning };
         await store.setRepoSettings(integrationId, "acme/widgets", repaired);
         expect(await store.getRepoSettings(integrationId, "acme/widgets")).toEqual(repaired);
       });
@@ -977,7 +978,7 @@ describe("IntegrationSettingsStore", () => {
 
       it("preserves sparse overrides and leaves cross-level compatibility to launch admission", async () => {
         await store.setGlobal(integrationId, {
-          defaults: { harness: "claude", model: "anthropic/claude-sonnet-4-6" },
+          defaults: { harness: "claude", model: TEST_MODELS.default },
         });
         await store.setRepoSettings(integrationId, "acme/widgets", { model: "openai/gpt-5.5" });
         expect((await store.getResolvedConfig(integrationId, "acme/widgets")).settings).toEqual({
@@ -990,7 +991,7 @@ describe("IntegrationSettingsStore", () => {
     it("rejects invalid reasoning effort for model on write", async () => {
       await expect(
         store.setRepoSettings("github", "acme/widgets", {
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           reasoningEffort: "low",
         })
       ).rejects.toThrow(IntegrationSettingsValidationError);
@@ -999,7 +1000,7 @@ describe("IntegrationSettingsStore", () => {
     it("accepts valid reasoning effort for model on write", async () => {
       await expect(
         store.setRepoSettings("github", "acme/widgets", {
-          model: "anthropic/claude-opus-4-6",
+          model: TEST_MODELS.reasoning,
           reasoningEffort: "low",
         })
       ).resolves.not.toThrow();
@@ -1007,12 +1008,12 @@ describe("IntegrationSettingsStore", () => {
 
     it("preserves merged settings without domain-specific filtering", async () => {
       await store.setRepoSettings("github", "acme/widgets", {
-        model: "anthropic/claude-opus-4-6",
+        model: TEST_MODELS.reasoning,
         reasoningEffort: "low",
       });
 
       const config = await store.getResolvedConfig("github", "acme/widgets");
-      expect(config.settings.model).toBe("anthropic/claude-opus-4-6");
+      expect(config.settings.model).toBe(TEST_MODELS.reasoning);
       expect(config.settings.reasoningEffort).toBe("low");
     });
   });
@@ -1327,7 +1328,7 @@ describe("IntegrationSettingsStore", () => {
       await store.setGlobal("linear", {
         enabledRepos: ["acme/platform"],
         defaults: {
-          model: "anthropic/claude-sonnet-4-6",
+          model: TEST_MODELS.reasoning,
           reasoningEffort: "high",
           allowUserPreferenceOverride: true,
           allowLabelModelOverride: false,
@@ -1339,7 +1340,7 @@ describe("IntegrationSettingsStore", () => {
       expect(result).toEqual({
         enabledRepos: ["acme/platform"],
         defaults: {
-          model: "anthropic/claude-sonnet-4-6",
+          model: TEST_MODELS.reasoning,
           reasoningEffort: "high",
           allowUserPreferenceOverride: true,
           allowLabelModelOverride: false,
@@ -1350,14 +1351,14 @@ describe("IntegrationSettingsStore", () => {
 
     it("round-trips linear repo settings", async () => {
       await store.setRepoSettings("linear", "acme/platform", {
-        model: "openai/gpt-6-sol",
+        model: TEST_MODELS.reasoning,
         reasoningEffort: "high",
         allowLabelModelOverride: false,
       });
 
       const result = await store.getRepoSettings("linear", "acme/platform");
       expect(result).toEqual({
-        model: "openai/gpt-6-sol",
+        model: TEST_MODELS.reasoning,
         reasoningEffort: "high",
         allowLabelModelOverride: false,
       });
@@ -1375,7 +1376,7 @@ describe("IntegrationSettingsStore", () => {
       await store.setGlobal("linear", {
         enabledRepos: ["acme/platform"],
         defaults: {
-          model: "anthropic/claude-sonnet-4-6",
+          model: TEST_MODELS.default,
           allowUserPreferenceOverride: true,
         },
       });
@@ -1387,7 +1388,7 @@ describe("IntegrationSettingsStore", () => {
       const config = await store.getResolvedConfig("linear", "acme/platform");
       expect(config.enabledRepos).toEqual(["acme/platform"]);
       expect(config.settings).toEqual({
-        model: "anthropic/claude-sonnet-4-6",
+        model: TEST_MODELS.default,
         allowUserPreferenceOverride: false,
         emitToolProgressActivities: false,
       });
@@ -1408,11 +1409,11 @@ describe("IntegrationSettingsStore", () => {
 
     it("round-trips a global slack default model", async () => {
       await store.setGlobal("slack", {
-        defaults: { model: "anthropic/claude-sonnet-4-6" },
+        defaults: { model: TEST_MODELS.default },
       });
 
       const result = await store.getGlobal("slack");
-      expect(result?.defaults?.model).toBe("anthropic/claude-sonnet-4-6");
+      expect(result?.defaults?.model).toBe(TEST_MODELS.default);
     });
 
     it("rejects invalid slack default models", async () => {
@@ -1425,11 +1426,11 @@ describe("IntegrationSettingsStore", () => {
 
     it("round-trips a global slack harness with a model it can run", async () => {
       await store.setGlobal("slack", {
-        defaults: { harness: "claude", model: "anthropic/claude-haiku-4-5" },
+        defaults: { harness: "claude", model: TEST_MODELS.default },
       });
 
       const result = await store.getGlobal("slack");
-      expect(result?.defaults).toEqual({ harness: "claude", model: "anthropic/claude-haiku-4-5" });
+      expect(result?.defaults).toEqual({ harness: "claude", model: TEST_MODELS.default });
     });
 
     it("rejects a global slack harness saved with a model it cannot run", async () => {
@@ -1539,7 +1540,7 @@ describe("IntegrationSettingsStore", () => {
     it("rejects model at per-repo level (global-only field)", async () => {
       await expect(
         store.setRepoSettings("slack", "acme/widgets", {
-          model: "anthropic/claude-sonnet-4-6",
+          model: TEST_MODELS.default,
         } as unknown as { agentNotificationsEnabled?: boolean })
       ).rejects.toThrow(IntegrationSettingsValidationError);
     });

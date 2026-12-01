@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionStatus } from "@open-inspect/shared/types/sessions";
 import type { SessionVisibility } from "@open-inspect/shared/types/teams";
@@ -116,7 +117,7 @@ function seedActiveSession(opts?: {
     title: "Test session",
     repoOwner: opts && "repoOwner" in opts ? opts.repoOwner : "acme",
     repoName: opts && "repoName" in opts ? opts.repoName : "web-app",
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: null,
     status: opts?.status ?? "active",

@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { beforeEach, expect, it } from "vitest";
 import { AutomationStore, type AutomationRow } from "../../src/db/automation-store";
@@ -17,7 +18,7 @@ it("persists explicit team and workspace ownership through the stores", async ()
     title: null,
     repoOwner: null,
     repoName: null,
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: null,
     status: "created",
@@ -47,7 +48,7 @@ it("persists explicit team and workspace ownership through the stores", async ()
     schedule_once_at: null,
     schedule_tz: "UTC",
     harness: "opencode",
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     reasoning_effort: null,
     enabled: 0,
     next_run_at: null,

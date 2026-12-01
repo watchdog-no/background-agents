@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it } from "vitest";
 import { computeHmacHex } from "@open-inspect/shared/auth";
 import { callbacksRouter } from "./callbacks";
@@ -17,7 +18,7 @@ const validToolCall = {
     issueId: "issue-1",
     issueIdentifier: "ENG-1",
     issueUrl: "https://linear.app/acme/issue/ENG-1",
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
   },
 };
 

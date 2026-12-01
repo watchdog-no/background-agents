@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { createKvCacheStore } from "@open-inspect/shared/cache-store";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -86,7 +87,7 @@ async function seedSession(
     repoOwner: repositories[0]?.repoOwner ?? null,
     repoName: repositories[0]?.repoName ?? null,
     repositories,
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: repositories.length ? "main" : null,
     status: "active",

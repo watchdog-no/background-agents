@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:test";
 import type { ServiceName } from "@open-inspect/shared/service-auth";
@@ -27,7 +28,7 @@ function createSession(
     actor,
     body: JSON.stringify({
       title: "Profile claims",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       ...profile,
     }),
   });

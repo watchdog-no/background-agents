@@ -7,6 +7,7 @@
  * supply the principal.
  */
 
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TeamMembershipStore } from "../db/team-memberships";
 import { TeamRepositoryGrantStore } from "../db/team-repository-grants";
@@ -1061,13 +1062,13 @@ describe("automation read, update, and delete routes", () => {
       mockStore.getById.mockResolvedValue({ ...sampleRow, reasoning_effort: "max" });
 
       const res = await callRoute("PUT", "/automations/auto-1", {
-        body: { model: "openai/gpt-5.4" },
+        body: { model: TEST_MODELS.default },
       });
 
       expect(res.status).toBe(200);
       expect(mockStore.bindAutomationUpdate).toHaveBeenCalledWith(
         "auto-1",
-        expect.objectContaining({ model: "openai/gpt-5.4", reasoning_effort: null })
+        expect.objectContaining({ model: TEST_MODELS.default, reasoning_effort: null })
       );
     });
 
@@ -1260,7 +1261,7 @@ describe("automation read, update, and delete routes", () => {
       mockStore.getById.mockResolvedValue(sampleRow);
 
       const res = await callRoute("PUT", "/automations/auto-1", {
-        body: { model: "anthropic/claude-sonnet-4-6", reasoningEffort: "xhigh" },
+        body: { model: TEST_MODELS.reasoning, reasoningEffort: "xhigh" },
       });
 
       expect(res.status).toBe(400);

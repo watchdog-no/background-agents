@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GitHubPrReviewStore } from "../../src/db/github-pr-review-store";
@@ -36,7 +37,7 @@ async function createReviewSession(): Promise<string> {
     actor: BOT_ACTOR,
     body: JSON.stringify({
       title: "GitHub: PR #42",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       repoOwner: "acme",
       repoName: "web-app",
       githubReview: true,

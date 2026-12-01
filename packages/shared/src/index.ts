@@ -11,6 +11,7 @@ export * from "./http-body";
 export * from "./admission-settings";
 export * from "./generated-files";
 export * from "./models";
+export * from "./model-providers";
 export * from "./harnesses";
 export * from "./cron";
 export * from "./triggers";

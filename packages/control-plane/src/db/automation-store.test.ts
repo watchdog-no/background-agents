@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it } from "vitest";
 import { AutomationStore, type AutomationRow } from "./automation-store";
 import { MAX_D1_QUERY_PARAMETERS } from "./query-limits";
@@ -36,7 +37,7 @@ const sampleRow: AutomationRow = {
   schedule_cron: "0 9 * * *",
   schedule_once_at: null,
   schedule_tz: "UTC",
-  model: "anthropic/claude-sonnet-4-6",
+  model: TEST_MODELS.default,
   harness: "opencode",
   reasoning_effort: null,
   enabled: 1,

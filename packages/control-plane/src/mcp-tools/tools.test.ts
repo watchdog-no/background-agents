@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import {
   isPersonalAccessTokenGrantable,
   isPersonalAccessTokenReadOnlyPermission,
@@ -178,7 +179,7 @@ describe("create_session", () => {
       repo_name: "web",
       branch: "my-wip",
       team_id: "team_1",
-      model: "anthropic/claude-sonnet-4-6",
+      model: TEST_MODELS.default,
     });
 
     expect(post).toHaveBeenNthCalledWith(1, "/sessions", {
@@ -186,7 +187,7 @@ describe("create_session", () => {
       repoName: "web",
       branch: "my-wip",
       teamId: "team_1",
-      model: "anthropic/claude-sonnet-4-6",
+      model: TEST_MODELS.default,
     });
     expect(post).toHaveBeenNthCalledWith(2, "/sessions/sess_1/prompt", {
       content: "continue: finish the retry logic",

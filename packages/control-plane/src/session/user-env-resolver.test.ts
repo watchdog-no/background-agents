@@ -6,7 +6,7 @@
  * round-trips via encryptToken), so these tests pin the observable throw and
  * return surface rather than the fakes.
  */
-
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect } from "vitest";
 import { UserEnvResolver } from "./user-env-resolver";
 import { resolveSessionRepoId } from "./repo-id-resolution";
@@ -210,7 +210,7 @@ function sessionRow(overrides: Partial<SessionRow> = {}): SessionRow {
     current_sha: null,
     agent_session_id: null,
     harness: "opencode",
-    model: "anthropic/claude-sonnet-4-5",
+    model: TEST_MODELS.default,
     reasoning_effort: null,
     status: "active",
     status_revision: 1,

@@ -156,7 +156,10 @@ it.each([
         .slice(1, -1)
         .map((cell) => cell.trim())
     );
-  const models = MODEL_CATALOG.flatMap((group) => group.models);
+  // Hidden test groups (noop) are intentionally undocumented.
+  const models = MODEL_CATALOG.filter((group) => !("hidden" in group && group.hidden)).flatMap(
+    (group) => group.models
+  );
 
   expect(rows.map(([id]) => id).sort()).toEqual(models.map(({ id }) => `\`${id}\``).sort());
   for (const model of models) {
@@ -210,9 +213,14 @@ describe("model utilities", () => {
 
     expect(VALID_MODELS).toEqual(catalogModels.map((model) => model.id));
     expect(MODEL_OPTIONS).toEqual(
-      MODEL_CATALOG.map((group) => ({
+      MODEL_CATALOG.filter((group) => !("hidden" in group && group.hidden)).map((group) => ({
         category: group.category,
-        models: group.models.map(({ id, name, description }) => ({ id, name, description })),
+        models: group.models.map(({ id, name, description }) => ({
+          id,
+          name,
+          description,
+          provider: id.slice(0, id.indexOf("/")),
+        })),
       }))
     );
     expect(DEFAULT_ENABLED_MODELS).toEqual(

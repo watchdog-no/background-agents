@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GitHubAutomationEvent, TriggerConfig } from "@open-inspect/shared/triggers";
@@ -70,7 +71,7 @@ async function saveAutomation(
       `INSERT INTO automations
          (id, owner_team_id, name, instructions, trigger_type, event_type, trigger_config,
           model, enabled, consecutive_failures, created_by, user_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'github_event', ?, ?, 'anthropic/claude-sonnet-4-6', ?, 2, ?, ?, 1, 1)`
+       VALUES (?, ?, ?, ?, 'github_event', ?, ?, '${TEST_MODELS.default}', ?, 2, ?, ?, 1, 1)`
     ).bind(
       id,
       ownerTeamId,

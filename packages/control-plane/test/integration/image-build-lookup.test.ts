@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { SessionIndexStore } from "../../src/db/session-index";
@@ -25,7 +26,7 @@ describe("session-scoped environment image lookup", () => {
       repoOwner: "acme",
       repoName: "web",
       baseBranch: "main",
-      model: "anthropic/claude-sonnet-4-6",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       status: "active",
       createdAt: 1,

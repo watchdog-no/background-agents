@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { createExecutionContext, env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyAdmissionRules, type AdmissionRules } from "@open-inspect/shared/admission-settings";
@@ -237,7 +238,7 @@ describe.each(["slack", "linear"] as const)("%s actor admission", (provider) => 
       provider,
       {
         title: "Unadmitted launch",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         actorEmail: "ada@elsewhere.test",
       },
       {},
@@ -283,7 +284,7 @@ describe.each(["slack", "linear"] as const)("%s actor admission", (provider) => 
         provider,
         {
           title: "Restricted launch",
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           actorEmail: "ada@elsewhere.test",
         },
         {},

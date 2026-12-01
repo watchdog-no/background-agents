@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SELF, createExecutionContext, env } from "cloudflare:test";
 import { IntegrationSettingsStore } from "../../src/db/integration-settings";
@@ -38,7 +39,7 @@ async function setupSession(opts?: {
     title: "Test session",
     repoOwner: "acme",
     repoName: "web-app",
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: null,
     status: "active",

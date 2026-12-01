@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GitHubAutomationEvent } from "@open-inspect/shared/triggers";
 import type { AutomationRow, AutomationRunRow } from "../db/automation-store";
@@ -49,7 +50,7 @@ const automation: AutomationRow = {
   schedule_once_at: null,
   schedule_tz: "UTC",
   harness: "opencode",
-  model: "anthropic/claude-sonnet-4-6",
+  model: TEST_MODELS.default,
   reasoning_effort: null,
   enabled: 1,
   next_run_at: null,

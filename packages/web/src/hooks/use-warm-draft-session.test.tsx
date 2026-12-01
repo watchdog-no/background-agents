@@ -11,11 +11,12 @@ import {
   warmDraftSessionIdentity,
   type WarmDraftSessionRequest,
 } from "./use-warm-draft-session";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 
 vi.mock("@/lib/browser-api-fetch", () => ({ browserApiFetch: vi.fn() }));
 vi.mock("@/lib/warm-session", () => ({ retireWarmDraftSession: vi.fn() }));
 
-const request = (model = "openai/gpt-5.4"): WarmDraftSessionRequest => ({
+const request = (model: string = TEST_MODELS.default): WarmDraftSessionRequest => ({
   repoOwner: "open-inspect",
   repoName: "background-agents",
   harness: "opencode",
@@ -98,7 +99,7 @@ describe("useWarmDraftSession", () => {
       });
       expect(browserApiFetch).toHaveBeenCalledTimes(1);
 
-      rerender({ launchRequest: request("openai/gpt-5.5") });
+      rerender({ launchRequest: request(TEST_MODELS.reasoning) });
       expect(result.current.error).toBeNull();
       await act(async () => {
         await result.current.warm();
@@ -254,7 +255,7 @@ describe("useWarmDraftSession", () => {
     act(() => {
       warming = result.current.warm();
     });
-    rerender({ launchRequest: request("openai/gpt-5.5") });
+    rerender({ launchRequest: request(TEST_MODELS.reasoning) });
     resolveCreate?.(
       Response.json({ error: "Forbidden", code: "not_team_member" }, { status: 403 })
     );
@@ -273,7 +274,7 @@ describe("useWarmDraftSession", () => {
             openai: { accountId: "a".repeat(32), mode: "provider_account" },
           },
           skillSelection: { mode: "all" },
-          model: "openai/gpt-5.4",
+          model: TEST_MODELS.default,
           harness: "opencode",
           repoName: "background-agents",
           repoOwner: "open-inspect",
@@ -299,7 +300,7 @@ describe("useWarmDraftSession", () => {
     });
     expect(result.current.sessionId).toBe("session-1");
 
-    rerender({ launchRequest: request("openai/gpt-5.5") });
+    rerender({ launchRequest: request(TEST_MODELS.reasoning) });
     await waitFor(() => expect(retireWarmDraftSession).toHaveBeenCalledWith("session-1"));
     expect(result.current.sessionId).toBeNull();
   });
@@ -471,14 +472,14 @@ describe("useWarmDraftSession", () => {
       { initialProps: { launchRequest: request(), warmInLayout: false } }
     );
 
-    rerender({ launchRequest: request("openai/gpt-5.5"), warmInLayout: true });
+    rerender({ launchRequest: request(TEST_MODELS.reasoning), warmInLayout: true });
     await act(async () => {
       await warming;
     });
 
     expect(browserApiFetch).toHaveBeenCalledWith(
       "/api/sessions",
-      expect.objectContaining({ body: JSON.stringify(request("openai/gpt-5.5")) })
+      expect.objectContaining({ body: JSON.stringify(request(TEST_MODELS.reasoning)) })
     );
     await expect(warming).resolves.toBe("session-2");
   });
@@ -497,7 +498,7 @@ describe("useWarmDraftSession", () => {
     act(() => {
       warming = result.current.warm();
     });
-    rerender({ launchRequest: request("openai/gpt-5.5") });
+    rerender({ launchRequest: request(TEST_MODELS.reasoning) });
     resolveCreate?.(Response.json({ sessionId: "stale-session", status: "created" }));
 
     await act(async () => {

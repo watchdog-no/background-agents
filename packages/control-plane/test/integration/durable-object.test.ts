@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { runInSessionDO } from "./session-do-access";
@@ -26,7 +27,7 @@ describe("SessionDO Durable Object", () => {
         repoName: "web-app",
         repoId: 12345,
         title: "Integration test session",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         userId: "user-1",
         scmLogin: "testuser",
       }),
@@ -49,7 +50,7 @@ describe("SessionDO Durable Object", () => {
     expect(state.repoOwner).toBe("acme");
     expect(state.repoName).toBe("web-app");
     expect(state.status).toBe("created");
-    expect(state.model).toBe("anthropic/claude-haiku-4-5");
+    expect(state.model).toBe(TEST_MODELS.default);
   });
 
   it("has SQLite tables accessible via runInDurableObject", async () => {

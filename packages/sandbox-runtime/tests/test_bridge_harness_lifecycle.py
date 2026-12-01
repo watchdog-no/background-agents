@@ -10,6 +10,7 @@ import pytest
 from sandbox_runtime.bridge import AgentBridge
 from sandbox_runtime.harness import HarnessId, HarnessStartError, TurnOutcome, parse_harness_id
 from tests.conftest import ScriptedHarness
+from tests.noop_models import NOOP_MODEL
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -152,7 +153,7 @@ class TestSessionIdentity:
                 "type": "prompt",
                 "messageId": "m1",
                 "content": "hi",
-                "model": "claude-sonnet-4-6",
+                "model": NOOP_MODEL,
                 "author": {"userId": "user-1", "gitIdentity": {"mode": "agent-only"}},
             }
         )

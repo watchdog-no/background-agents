@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { cleanD1Tables } from "./cleanup";
@@ -67,7 +68,7 @@ describe("DO internal sub-session routes", () => {
         repoId: 12345,
         userId: "user-1",
         scmLogin: "acmedev",
-        model: "anthropic/claude-sonnet-4-6",
+        model: TEST_MODELS.default,
         sandboxSettings: { sandboxTimeoutMs: 14_400_000 },
       });
       const [owner] = await queryDO<{ id: string }>(
@@ -93,7 +94,7 @@ describe("DO internal sub-session routes", () => {
       expect(context.repoOwner).toBe("acme");
       expect(context.repoName).toBe("web-app");
       expect(context.repoId).toBe(12345);
-      expect(context.model).toBe("anthropic/claude-sonnet-4-6");
+      expect(context.model).toBe(TEST_MODELS.default);
       expect(context.reasoningEffort).toBeNull();
       expect(context.sandboxTimeoutMs).toBe(14_400_000);
 

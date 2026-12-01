@@ -17,6 +17,7 @@ from sandbox_runtime.harness.opencode_client import (
     SSEInactivityTimeoutError,
     SSEStreamDisconnectedError,
 )
+from tests.noop_models import NOOP_CODEX_MODEL, NOOP_PROVIDER, NOOP_REASONING_MODEL
 
 BASE = "http://localhost:4096"
 
@@ -61,7 +62,7 @@ async def test_prompt_select_model_and_interrupt_use_v2_routes():
     client, seen = make_client(
         lambda r: httpx.Response(204 if r.url.path.endswith("/model") else 200, json={})
     )
-    await client.select_model("ses_1", {"providerID": "anthropic", "id": "claude-opus-5-5"})
+    await client.select_model("ses_1", {"providerID": NOOP_PROVIDER, "id": NOOP_REASONING_MODEL})
     await client.post_prompt("ses_1", {"text": "hi"})
     assert await client.request_stop("ses_1", reason="command")
     assert [r.url.path for r in seen] == [
@@ -70,7 +71,7 @@ async def test_prompt_select_model_and_interrupt_use_v2_routes():
         "/api/session/ses_1/interrupt",
     ]
     assert json.loads(seen[0].content) == {
-        "model": {"providerID": "anthropic", "id": "claude-opus-5-5"}
+        "model": {"providerID": NOOP_PROVIDER, "id": NOOP_REASONING_MODEL}
     }
 
 
@@ -101,17 +102,17 @@ async def test_model_variants_reads_the_listing():
     listing = {
         "data": [
             {
-                "providerID": "anthropic",
-                "id": "claude-opus-5-5",
-                "variants": [{"id": "high"}, {"id": "max"}],
+                "providerID": NOOP_PROVIDER,
+                "id": NOOP_REASONING_MODEL,
+                "variants": [{"id": "low"}, {"id": "high"}],
             },
             {"providerID": "opencode", "id": "big-pickle", "variants": []},
         ]
     }
     client, _ = make_client(lambda _r: httpx.Response(200, json=listing))
-    assert await client.model_variants("anthropic", "claude-opus-5-5") == ["high", "max"]
+    assert await client.model_variants(NOOP_PROVIDER, NOOP_REASONING_MODEL) == ["low", "high"]
     assert await client.model_variants("opencode", "big-pickle") == []
-    assert await client.model_variants("openai", "gpt-6.1-sol") is None
+    assert await client.model_variants(NOOP_PROVIDER, NOOP_CODEX_MODEL) is None
 
 
 async def test_idle_means_no_active_session():

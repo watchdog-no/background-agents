@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { env } from "cloudflare:test";
 import {
@@ -35,7 +36,7 @@ function makeAutomation(overrides?: Partial<AutomationRow>): AutomationRow {
     schedule_once_at: null,
     schedule_tz: "UTC",
     harness: "opencode",
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoning_effort: null,
     enabled: 1,
     next_run_at: null,

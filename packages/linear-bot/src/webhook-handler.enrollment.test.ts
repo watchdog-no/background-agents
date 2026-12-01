@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTOR_EMAIL_REQUIRED_CODE } from "@open-inspect/shared/types/actors";
 import { handleAgentSessionEvent } from "./webhook-handler";
@@ -84,7 +85,7 @@ async function interact(
       linearTeamId: "team-1",
       repoOwner: "acme",
       repoName: "backend",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       createdAt: Date.now(),
     }),
   });

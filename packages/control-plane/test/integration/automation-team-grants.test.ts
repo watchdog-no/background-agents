@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AutomationInvocationSource } from "@open-inspect/shared/types/automations";
@@ -47,7 +48,7 @@ async function saveAutomation(
     `INSERT INTO automations
        (id, owner_team_id, name, instructions, trigger_type, schedule_cron, model,
         next_run_at, consecutive_failures, created_by, user_id, created_at, updated_at)
-     VALUES (?, ?, 'Current team grants', 'Run tests', ?, ?, 'anthropic/claude-sonnet-4-6', ?, 2, ?, ?, 1, 1)`
+     VALUES (?, ?, 'Current team grants', 'Run tests', ?, ?, '${TEST_MODELS.default}', ?, 2, ?, ?, 1, 1)`
   )
     .bind(
       id,

@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { SELF, env } from "cloudflare:test";
 import { createCloudflareEnv, type WorkerBindings } from "../../src/cloudflare/platform";
 import { handleControlPlaneHttp } from "../../src/cloudflare/http-host";
@@ -224,7 +225,7 @@ export async function initSession(overrides?: {
     title: defaults.title ?? null,
     repoOwner: defaults.repoOwner,
     repoName: defaults.repoName,
-    model: defaults.model ?? "anthropic/claude-haiku-5-5",
+    model: defaults.model ?? TEST_MODELS.default,
     reasoningEffort: defaults.reasoningEffort ?? null,
     baseBranch: defaults.defaultBranch ?? "main",
     repositories: defaults.repositories ?? [
@@ -397,7 +398,7 @@ export async function initNamedSession(
     title: defaults.title ?? null,
     repoOwner: defaults.repoOwner ?? null,
     repoName: defaults.repoName ?? null,
-    model: defaults.model ?? "anthropic/claude-haiku-5-5",
+    model: defaults.model ?? TEST_MODELS.default,
     reasoningEffort: defaults.reasoningEffort ?? null,
     baseBranch: defaults.defaultBranch ?? "main",
     repositories:

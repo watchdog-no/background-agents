@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_CHILD_FOLLOW_UP_PROMPT_CHARS } from "@open-inspect/shared/types/session-api";
 import { ChildSessionsHandler } from "./child-sessions.handler";
@@ -25,7 +26,7 @@ function createSession(overrides: Partial<SessionRow> = {}): SessionRow {
     current_sha: null,
     agent_session_id: null,
     harness: "opencode",
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     reasoning_effort: null,
     status: "active",
     status_revision: 1,
@@ -452,7 +453,7 @@ describe("ChildSessionsHandler", () => {
       harness: "opencode",
       repoName: "repo",
       repoId: 123,
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: "high",
       baseBranch: "main",
       sandboxTimeoutMs: 14_400_000,

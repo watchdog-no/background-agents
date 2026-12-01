@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import {
   afterEach,
   beforeEach,
@@ -66,7 +67,7 @@ describe("solo threads: untagged follow-ups from the thread's only poster", () =
     sessionId: "session-1",
     repoId: "acme/app",
     repoFullName: "acme/app",
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     createdAt: 1,
   };
 
@@ -568,18 +569,18 @@ describe("solo threads: untagged follow-ups from the thread's only poster", () =
 
     it("keeps the session model on a taken reply unless it sets !model", async () => {
       const { env } = setup({ threadMessages: [rootMessage, ownerReply] });
-      await seedThread(env, OWNED, { model: "anthropic/claude-haiku-4-5", reasoningEffort: "max" });
+      await seedThread(env, OWNED, { model: TEST_MODELS.reasoning, reasoningEffort: "low" });
       await send(env, threadReply());
       await send(env, threadReply({ text: "!reasoning high now add coverage", ts: "333.555" }));
       const [plain, overridden] = promptFetchBodies(env.CONTROL_PLANE.fetch);
       expect(plain.model).toBeUndefined();
       expect(plain.callbackContext).toMatchObject({
-        model: "anthropic/claude-haiku-4-5",
-        reasoningEffort: "max",
+        model: TEST_MODELS.reasoning,
+        reasoningEffort: "low",
       });
       expect(overridden).toMatchObject({
         reasoningEffort: "high",
-        callbackContext: { model: "anthropic/claude-haiku-4-5", reasoningEffort: "high" },
+        callbackContext: { model: TEST_MODELS.reasoning, reasoningEffort: "high" },
       });
       expect(String(overridden.content)).not.toContain("!reasoning");
     });

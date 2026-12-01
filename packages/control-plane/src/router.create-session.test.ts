@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateEncryptionKey } from "./auth/crypto";
 import { ModelPreferencesStore } from "./db/model-preferences";
@@ -228,7 +229,7 @@ describe("Codex public session creation", () => {
 
   it.each(SANDBOX_PROVIDER_NAMES)("admits Codex on the %s sandbox provider", async (provider) => {
     vi.spyOn(ModelPreferencesStore.prototype, "getEnabledModels").mockResolvedValue([
-      "openai/gpt-5.6-sol",
+      TEST_MODELS.codex,
     ]);
     const create = vi.fn().mockResolvedValue(undefined);
     vi.mocked(SessionIndexStore).mockImplementation(function () {
@@ -239,8 +240,8 @@ describe("Codex public session creation", () => {
       { ...createEnv(initFetch), SANDBOX_PROVIDER: provider },
       {
         harness: "codex",
-        model: "gpt-5.6-sol",
-        reasoningEffort: "max",
+        model: TEST_MODELS.codex,
+        reasoningEffort: "high",
         providerSelections: { openai: { mode: "api_key" } },
       }
     );
@@ -248,15 +249,15 @@ describe("Codex public session creation", () => {
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         harness: "codex",
-        model: "openai/gpt-5.6-sol",
-        reasoningEffort: "max",
+        model: TEST_MODELS.codex,
+        reasoningEffort: "high",
       })
     );
     const payload = await initFetch.mock.calls[0][0].json();
     expect(payload).toMatchObject({
       harness: "codex",
-      model: "openai/gpt-5.6-sol",
-      reasoningEffort: "max",
+      model: TEST_MODELS.codex,
+      reasoningEffort: "high",
     });
   });
 });

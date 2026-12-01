@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MODAL_SANDBOX_START_REQUEST_DEADLINE_MS,
@@ -382,7 +383,7 @@ describe("ModalClient", () => {
           repoName: null,
           harness: "opencode",
           provider: "anthropic",
-          model: "anthropic/claude-sonnet-4-5",
+          model: TEST_MODELS.default,
         }),
     },
     {
@@ -449,7 +450,7 @@ describe("ModalClient", () => {
       repoOwner: "testowner",
       repoName: "testrepo",
       provider: "anthropic",
-      model: "anthropic/claude-sonnet-4-5",
+      model: TEST_MODELS.default,
       mcpServers: [{ id: "mcp-1", name: "Tool", type: "local", enabled: true }],
       scmIdentity: scmCloneIdentity("github"),
     });
@@ -466,7 +467,7 @@ describe("ModalClient", () => {
       repo_owner: "testowner",
       repo_name: "testrepo",
       provider: "anthropic",
-      model: "anthropic/claude-sonnet-4-5",
+      model: TEST_MODELS.default,
       mcp_servers: [{ id: "mcp-1", name: "Tool", type: "local", enabled: true }],
       bridge_early_connect: true,
     });
@@ -781,7 +782,7 @@ describe("ModalClient", () => {
       repoOwner: "testowner",
       repoName: "testrepo",
       provider: "anthropic",
-      model: "anthropic/claude-sonnet-4-5",
+      model: TEST_MODELS.default,
       repositories: [
         { repoOwner: "testowner", repoName: "testrepo", baseBranch: "main" },
         { repoOwner: "testowner", repoName: "backend", baseBranch: "develop" },
@@ -821,7 +822,7 @@ describe("ModalClient", () => {
         repoOwner: "testowner",
         repoName: "testrepo",
         provider: "anthropic",
-        model: "anthropic/claude-sonnet-4-5",
+        model: TEST_MODELS.default,
       })
     ).rejects.toThrow("Modal API error: Invalid response");
   });
@@ -860,7 +861,7 @@ describe("ModalClient", () => {
         repoOwner: "testowner",
         repoName: "testrepo",
         provider: "anthropic",
-        model: "anthropic/claude-sonnet-4-5",
+        model: TEST_MODELS.default,
       })
     ).resolves.toEqual({
       sandboxId: "sb-1",
@@ -908,7 +909,7 @@ describe("ModalClient", () => {
       repoOwner: null,
       repoName: null,
       provider: "anthropic",
-      model: "anthropic/claude-sonnet-4-5",
+      model: TEST_MODELS.default,
       vncEnabled: true,
     });
 

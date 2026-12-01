@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import type { SessionDO } from "../../src/cloudflare/durable-object";
@@ -111,7 +112,7 @@ async function seedAutomationRun(stub: DurableObjectStub, sessionName: string) {
     `INSERT INTO automations
        (id, owner_team_id, name, instructions, trigger_type, model, created_by, user_id,
         created_at, updated_at, trigger_config)
-     VALUES (?, NULL, 'Nightly refactor', 'Fixture only', 'webhook', 'anthropic/claude-sonnet-4-6',
+     VALUES (?, NULL, 'Nightly refactor', 'Fixture only', 'webhook', '${TEST_MODELS.default}',
        ?, ?, ?, ?, ?)`
   )
     .bind(AUTOMATION_ID, owner, owner, now, now, JSON.stringify({ conditions: [] }))

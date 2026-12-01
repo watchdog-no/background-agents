@@ -88,7 +88,9 @@ describe("harnessSupportsModel", () => {
   it("filters a model list by harness", () => {
     const filtered = filterModelsForHarness("claude", VALID_MODELS);
     expect(filtered.length).toBeGreaterThan(0);
-    expect(filtered.every((model) => model.startsWith("anthropic/"))).toBe(true);
+    expect(
+      filtered.every((model) => model.startsWith("anthropic/") || model.startsWith("noop/"))
+    ).toBe(true);
     expect(filterModelsForHarness("opencode", VALID_MODELS)).toEqual([...VALID_MODELS]);
   });
 });

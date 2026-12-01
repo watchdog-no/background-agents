@@ -7,6 +7,7 @@
  * supply the principal.
  */
 
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as AuthenticateModule from "../auth/authenticate";
 import { ModelPreferencesStore } from "../db/model-preferences";
@@ -190,7 +191,7 @@ describe("automation lifecycle routes", () => {
         ...sampleRow,
         enabled: 0,
         harness: "codex",
-        model: "openai/gpt-6.1-sol",
+        model: TEST_MODELS.default,
       });
       try {
         expect((await callRoute("POST", "/automations/auto-1/resume")).status).toBe(200);
@@ -236,7 +237,7 @@ describe("automation lifecycle routes", () => {
       mockStore.getById.mockResolvedValue({
         ...sampleRow,
         harness: "codex",
-        model: "openai/gpt-6.1-sol",
+        model: TEST_MODELS.default,
       });
       try {
         expect((await callRoute("POST", "/automations/auto-1/trigger")).status).toBe(201);

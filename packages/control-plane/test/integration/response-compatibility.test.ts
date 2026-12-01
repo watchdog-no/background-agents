@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { buildServiceAuthHeaders, type ServiceName } from "@open-inspect/shared/service-auth";
 import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -160,7 +161,7 @@ describe("ordinary HTTP response compatibility", () => {
       method: "POST",
       service: "slack-bot",
       actor: "slack:U-UNSUPPORTED-PROVIDER",
-      body: JSON.stringify({ title: "Never created", model: "anthropic/claude-haiku-4-5" }),
+      body: JSON.stringify({ title: "Never created", model: TEST_MODELS.default }),
     });
 
     const response = await fetchWorker(request, {
@@ -200,7 +201,7 @@ describe("ordinary HTTP response compatibility", () => {
     const body = JSON.stringify({
       environmentId: "env_empty_compat",
       title: "Empty environment compatibility request",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       // A new Slack actor enrolls only with an attested email.
       actorEmail: "compat@slack.test",
     });

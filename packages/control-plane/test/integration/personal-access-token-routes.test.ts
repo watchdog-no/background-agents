@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 /**
  * The routes that accept personal access tokens, through the deployed Worker against real D1 and
  * the session Durable Object: each reads or writes as the token's owner, within the token's grant,
@@ -53,7 +54,7 @@ async function saveAutomation(id: string, userId: string) {
   await env.DB.prepare(
     `INSERT INTO automations
        (id, name, instructions, schedule_cron, model, created_by, user_id, created_at, updated_at)
-     VALUES (?, ?, 'Run tests', '0 9 * * *', 'anthropic/claude-sonnet-4-6', ?, ?, 1, 1)`
+     VALUES (?, ?, 'Run tests', '0 9 * * *', '${TEST_MODELS.default}', ?, ?, 1, 1)`
   )
     .bind(id, id, userId, userId)
     .run();
@@ -319,7 +320,7 @@ describe("creating a session with a token", () => {
 
     const response = await withToken(token, "/sessions", {
       method: "POST",
-      body: { title: "Automated", harness: "claude", model: "anthropic/claude-sonnet-4-6" },
+      body: { title: "Automated", harness: "claude", model: TEST_MODELS.default },
     });
     expect(response.status).toBe(201);
     const { sessionId } = await response.json<{ sessionId: string }>();
@@ -343,7 +344,7 @@ describe("creating a session with a token", () => {
       body: {
         title: "Pinned account",
         harness: "claude",
-        model: "anthropic/claude-sonnet-4-6",
+        model: TEST_MODELS.default,
         providerSelections: {
           anthropic: { mode: "provider_account", accountId: SUBSCRIPTION_ACCOUNT_ID },
         },

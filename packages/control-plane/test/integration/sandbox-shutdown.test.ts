@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import type { SessionDO } from "../../src/cloudflare/durable-object";
@@ -901,7 +902,7 @@ describe("sandbox graceful shutdown wiring", () => {
         {
           ...DEFAULT_LIFECYCLE_CONFIG,
           controlPlaneUrl: "https://control-plane.test",
-          model: "anthropic/claude-sonnet-4-5",
+          model: TEST_MODELS.default,
         }
       );
       await manager.handleAlarm();

@@ -2,6 +2,7 @@
  * Unit tests for VercelSandboxProvider.
  */
 
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it, vi } from "vitest";
 import { VercelSandboxProvider, type VercelProviderConfig } from "./provider";
 import {
@@ -110,7 +111,7 @@ const baseCreateConfig: CreateSandboxConfig = {
   sandboxAuthToken: "auth-token",
   harness: "opencode" as const,
   provider: "anthropic",
-  model: "anthropic/claude-sonnet-4-5",
+  model: TEST_MODELS.default,
 };
 
 const baseRestoreConfig: RestoreConfig = {
@@ -123,7 +124,7 @@ const baseRestoreConfig: RestoreConfig = {
   sandboxAuthToken: "auth-token",
   harness: "opencode" as const,
   provider: "anthropic",
-  model: "anthropic/claude-sonnet-4-5",
+  model: TEST_MODELS.default,
 };
 
 // Mirrors VERCEL_MAX_SANDBOX_TIMEOUT_MS in provider.ts — Vercel rejects timeouts above 45 minutes.
@@ -228,7 +229,7 @@ describe("VercelSandboxProvider", () => {
       repo_owner: "testowner",
       repo_name: "testrepo",
       provider: "anthropic",
-      model: "anthropic/claude-sonnet-4-5",
+      model: TEST_MODELS.default,
       mcp_servers: [{ id: "mcp-1", name: "Tool", type: "local", enabled: true }],
       branch: "feature/vercel",
       bridge_early_connect: true,

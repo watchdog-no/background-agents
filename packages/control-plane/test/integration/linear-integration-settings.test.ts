@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it } from "vitest";
 import { env } from "cloudflare:test";
 import { cleanD1Tables } from "./cleanup";
@@ -64,7 +65,7 @@ describe("Linear integration settings access", () => {
       expect(
         (
           await put(globalEndpoint, {
-            defaults: { harness: "claude", model: "anthropic/claude-sonnet-4-6" },
+            defaults: { harness: "claude", model: TEST_MODELS.default },
           })
         ).status
       ).toBe(200);
@@ -94,10 +95,7 @@ describe("Linear integration settings access", () => {
       expect(rejected.status).toBe(400);
       expect(await rejected.text()).toContain("cannot run on the Claude Agent harness");
 
-      const accepted = await put(
-        url,
-        wrap({ harness: "claude", model: "anthropic/claude-sonnet-4-6" })
-      );
+      const accepted = await put(url, wrap({ harness: "claude", model: TEST_MODELS.default }));
       expect(accepted.status).toBe(200);
       expect((await put(url, wrap({ harness: "unknown" }))).status).toBe(400);
     });
@@ -170,7 +168,7 @@ describe("Linear integration settings access", () => {
       expect(
         (
           await put(globalEndpoint, {
-            defaults: { harness: "claude", model: "anthropic/claude-sonnet-4-6" },
+            defaults: { harness: "claude", model: TEST_MODELS.default },
           })
         ).status
       ).toBe(200);

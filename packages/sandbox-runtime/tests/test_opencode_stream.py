@@ -660,3 +660,13 @@ async def test_a_hung_interrupt_of_the_previous_execution_spends_only_the_cleanu
         async with asyncio.timeout(2):
             await run(stream, root_session(events))
     assert client.prompts == []
+
+
+@pytest.mark.parametrize("effort", ["low", "high"])
+async def test_noop_reasoning_efforts_select_a_variant(effort: str):
+    fixture = recorded("shell_and_text")
+    client = FakeClient(fixture, variants={("noop", "reasoning"): ["low", "high"]})
+    await run(
+        make_stream(client), root_session(fixture), model="noop/reasoning", reasoning_effort=effort
+    )
+    assert client.selected == [{"providerID": "noop", "id": "reasoning", "variant": effort}]

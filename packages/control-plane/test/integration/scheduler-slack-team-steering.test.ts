@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILT_IN_ROLE_REGISTRY } from "@open-inspect/shared/rbac";
@@ -64,7 +65,7 @@ async function seedSteerableSession(
     `INSERT INTO automations
        (id, owner_team_id, name, instructions, trigger_type, model, created_by, user_id,
         created_at, updated_at, event_type, trigger_config)
-     VALUES (?, ?, 'Slack steering', 'Fixture only', 'slack_event', 'anthropic/claude-sonnet-4-6',
+     VALUES (?, ?, 'Slack steering', 'Fixture only', 'slack_event', '${TEST_MODELS.default}',
        ?, ?, ?, ?, 'message.posted', ?)`
   )
     .bind(

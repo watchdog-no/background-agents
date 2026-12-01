@@ -26,6 +26,7 @@ import { useAutomationActions } from "@/hooks/use-automation-actions";
 import { browserApiFetch } from "./browser-api-fetch";
 import { invalidateAutomationCache } from "./automation-cache";
 import { SwrFetchError } from "./swr-fetch-error";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 
 expect.extend(matchers);
 afterEach(cleanup);
@@ -56,7 +57,7 @@ const original: AutomationListItem = {
   scheduleCron: "0 9 * * *",
   scheduleOnceAt: null,
   scheduleTz: "UTC",
-  model: "openai/gpt-5.4",
+  model: TEST_MODELS.default,
   reasoningEffort: null,
   enabled: true,
   nextRunAt: null,

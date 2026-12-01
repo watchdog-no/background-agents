@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { createMockKV } from "./test-helpers";
 import {
@@ -90,7 +91,7 @@ function mockReposFetch(
       });
     }
 
-    return new Response(JSON.stringify({ enabledModels: ["anthropic/claude-haiku-4-5"] }), {
+    return new Response(JSON.stringify({ enabledModels: [TEST_MODELS.default] }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -389,7 +390,7 @@ describe("POST /events", () => {
         });
       }
 
-      return new Response(JSON.stringify({ enabledModels: ["anthropic/claude-haiku-4-5"] }), {
+      return new Response(JSON.stringify({ enabledModels: [TEST_MODELS.default] }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
@@ -810,7 +811,7 @@ describe("POST /events", () => {
             teamId,
             repoId: "acme/app",
             repoFullName: "acme/app",
-            model: "anthropic/claude-haiku-4-5",
+            model: TEST_MODELS.default,
             createdAt: 1,
             lastPromptTs: "111.222",
           })
@@ -896,7 +897,7 @@ describe("POST /events", () => {
           teamId: "team-a",
           repoId: "acme/app",
           repoFullName: "acme/app",
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           createdAt: 1,
           lastPromptTs: "111.222",
         };
@@ -1007,7 +1008,7 @@ describe("POST /events", () => {
           teamId: "team-a",
           repoId: "acme/app",
           repoFullName: "acme/app",
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           createdAt: 1,
         })
       );
@@ -1054,7 +1055,7 @@ describe("POST /events", () => {
         teamId: "team-a",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: 1,
       })
     );
@@ -1090,7 +1091,7 @@ describe("POST /events", () => {
         teamId: "team-a",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: 1,
         closed: true,
       })
@@ -1147,7 +1148,7 @@ describe("POST /events", () => {
         teamId: "team-a",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: 1,
         closed: true,
       })
@@ -1177,13 +1178,13 @@ describe("POST /events", () => {
 
   it("adopts combined inline overrides as a new direct-message session's defaults", async () => {
     const slackFetch = mockSlackFetch();
-    const env = makeSessionEnv();
+    const env = makeSessionEnv([], { enabledModels: [TEST_MODELS.reasoning] });
     const ctx = makeCtx();
 
     const response = await app.fetch(
       slackEventRequest({
         type: "message",
-        text: "!model anthropic/claude-haiku-4-5 !reasoning high fix the auth tests",
+        text: `!model ${TEST_MODELS.reasoning} !reasoning high fix the auth tests`,
         user: "U123",
         channel: "D123",
         ts: "444.555",
@@ -1200,7 +1201,7 @@ describe("POST /events", () => {
     // inherit them instead of reverting to the App Home default.
     expect(sessionFetchBodies(env.CONTROL_PLANE.fetch)).toEqual([
       expect.objectContaining({
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.reasoning,
         reasoningEffort: "high",
       }),
     ]);
@@ -1208,7 +1209,7 @@ describe("POST /events", () => {
     expect(promptBodies).toHaveLength(1);
     expect(promptBodies[0]).toMatchObject({
       callbackContext: {
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.reasoning,
         reasoningEffort: "high",
       },
     });
@@ -1226,7 +1227,7 @@ describe("POST /events", () => {
       )
     ).resolves.toEqual(
       expect.objectContaining({
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.reasoning,
         reasoningEffort: "high",
       })
     );
@@ -1288,7 +1289,7 @@ describe("POST /events", () => {
           sessionId: "session-1",
           repoId: "acme/app",
           repoFullName: "acme/app",
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           createdAt: Date.now(),
           lastPromptTs,
         })
@@ -1364,7 +1365,7 @@ describe("POST /events", () => {
       const ctx = makeCtx();
 
       await replyInThread(env, ctx, {
-        text: "<@B123> !model:anthropic/claude-haiku-4-5 fix the auth tests",
+        text: `<@B123> !model:${TEST_MODELS.default} fix the auth tests`,
         user: "U123",
         files: [IMAGE_FILE],
       });
@@ -1384,7 +1385,7 @@ describe("POST /events", () => {
       const ctx = makeCtx();
 
       await replyInThread(env, ctx, {
-        text: "<@B123> !model:anthropic/claude-haiku-4-5 also check logout",
+        text: `<@B123> !model:${TEST_MODELS.default} also check logout`,
         user: "U456",
         files: [IMAGE_FILE],
       });
@@ -1542,7 +1543,7 @@ describe("POST /events", () => {
         sessionId: "session-1",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         reasoningEffort: "max",
         createdAt: Date.now(),
       })
@@ -1602,7 +1603,7 @@ describe("POST /events", () => {
   it("strips combined model and reasoning flags from an existing-thread follow-up", async () => {
     const order: string[] = [];
     const slackFetch = mockSlackFetch(order);
-    const env = makeSessionEnv(order);
+    const env = makeSessionEnv(order, { enabledModels: [TEST_MODELS.reasoning] });
     const kv = env.SLACK_KV as unknown as {
       put: (key: string, value: string) => Promise<void>;
       get: (key: string, type: string) => Promise<unknown>;
@@ -1611,8 +1612,8 @@ describe("POST /events", () => {
       sessionId: "session-1",
       repoId: "acme/app",
       repoFullName: "acme/app",
-      model: "anthropic/claude-haiku-4-5",
-      reasoningEffort: "max",
+      model: TEST_MODELS.reasoning,
+      reasoningEffort: "low",
       createdAt: Date.now(),
     };
     await kv.put("thread:C123:111.222", JSON.stringify(mapping));
@@ -1621,7 +1622,7 @@ describe("POST /events", () => {
     const response = await app.fetch(
       slackEventRequest({
         type: "app_mention",
-        text: "<@B123> !model:anthropic/claude-haiku-4-5 !reasoning high now add coverage",
+        text: `<@B123> !model:${TEST_MODELS.reasoning} !reasoning high now add coverage`,
         user: "U123",
         channel: "C123",
         ts: "333.444",
@@ -1637,10 +1638,10 @@ describe("POST /events", () => {
     const promptBodies = promptFetchBodies(env.CONTROL_PLANE.fetch);
     expect(promptBodies).toHaveLength(1);
     expect(promptBodies[0]).toMatchObject({
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.reasoning,
       reasoningEffort: "high",
       callbackContext: {
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.reasoning,
         reasoningEffort: "high",
       },
     });
@@ -1649,8 +1650,8 @@ describe("POST /events", () => {
     expect(String(promptBodies[0].content)).not.toContain("!reasoning");
     await expect(kv.get("thread:C123:111.222", "json")).resolves.toEqual(
       expect.objectContaining({
-        model: "anthropic/claude-haiku-4-5",
-        reasoningEffort: "max",
+        model: TEST_MODELS.reasoning,
+        reasoningEffort: "low",
       })
     );
 
@@ -1725,7 +1726,7 @@ describe("POST /events", () => {
         sessionId: "session-1",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         reasoningEffort: "max",
         createdAt: Date.now(),
       })
@@ -1735,7 +1736,7 @@ describe("POST /events", () => {
     const response = await app.fetch(
       slackEventRequest({
         type: "app_mention",
-        text: "<@B123> !model:anthropic/claude-haiku-4-5 add coverage",
+        text: `<@B123> !model:${TEST_MODELS.default} add coverage`,
         user: "U123",
         channel: "C123",
         ts: "333.444",
@@ -1760,6 +1761,14 @@ describe("POST /events", () => {
 
   describe("agent harness and model availability", () => {
     const anthropicModel = "anthropic/claude-haiku-4-5";
+    // These cases assert provider display names and harness compatibility, so they need real models.
+    function makeProviderSessionEnv(...args: Parameters<typeof makeSessionEnv>) {
+      const [order, responses = {}] = args;
+      responses.enabledModels ??= [anthropicModel];
+      const env = makeSessionEnv(order, responses);
+      env.DEFAULT_MODEL = anthropicModel;
+      return env;
+    }
     const openAIModel = "openai/gpt-5.4";
     const harnessRefusal = {
       prompt: {
@@ -1823,7 +1832,7 @@ describe("POST /events", () => {
       ],
     ] as const)("on Claude Agent, %s", async (_case, text, notices) => {
       const slackFetch = mockSlackFetch();
-      const env = makeSessionEnv([], { slackDefaults: { harness: "claude" } });
+      const env = makeProviderSessionEnv([], { slackDefaults: { harness: "claude" } });
 
       await deliver(env, { text: `<@B123> ${text}`, ts: "111.222" });
 
@@ -1837,7 +1846,7 @@ describe("POST /events", () => {
 
     it("refuses an OpenAI App Home model on Claude Agent without creating a session", async () => {
       const slackFetch = mockSlackFetch();
-      const env = makeSessionEnv([], {
+      const env = makeProviderSessionEnv([], {
         slackDefaults: { harness: "claude" },
         enabledModels: [anthropicModel, openAIModel],
       });
@@ -1861,7 +1870,7 @@ describe("POST /events", () => {
       ["app_mention", "!reasoning high "],
     ])("refuses a disabled App Home model for a new %s with '%s'", async (type, prefix) => {
       const slackFetch = mockSlackFetch();
-      const env = makeSessionEnv([], {
+      const env = makeProviderSessionEnv([], {
         enabledModels: [anthropicModel],
         slackDefaults: { model: anthropicModel, harness: "claude" },
       });
@@ -1899,7 +1908,7 @@ describe("POST /events", () => {
       "refuses a disabled %s default with '%s' and stored model %s",
       async (source, prefix, storedModel) => {
         const slackFetch = mockSlackFetch();
-        const env = makeSessionEnv([], {
+        const env = makeProviderSessionEnv([], {
           enabledModels: [openAIModel],
           slackDefaults: source === "slack" ? { model: anthropicModel } : undefined,
         });
@@ -1928,7 +1937,7 @@ describe("POST /events", () => {
       async (prefix) => {
         const slackFetch = mockSlackFetch();
         const responses = { enabledModels: [openAIModel, anthropicModel] };
-        const env = makeSessionEnv([], responses);
+        const env = makeProviderSessionEnv([], responses);
         const classify = vi.spyOn(RepoClassifier.prototype, "classify").mockResolvedValueOnce({
           target: null,
           confidence: "low",
@@ -2009,7 +2018,7 @@ describe("POST /events", () => {
 
     it("keeps App Home guidance for a retired-model replacement matching the Slack default", async () => {
       const slackFetch = mockSlackFetch();
-      const env = makeSessionEnv([], {
+      const env = makeProviderSessionEnv([], {
         enabledModels: [anthropicModel],
         slackDefaults: { model: "openai/gpt-6-sol" },
       });
@@ -2034,7 +2043,7 @@ describe("POST /events", () => {
       ["!model over a disabled App Home choice", true, `!model ${anthropicModel} `],
     ] as const)("allows %s", async (_case, hasAppHomeModel, prefix) => {
       const slackFetch = mockSlackFetch();
-      const env = makeSessionEnv([], {
+      const env = makeProviderSessionEnv([], {
         enabledModels: [anthropicModel],
         slackDefaults: { model: openAIModel },
       });
@@ -2055,7 +2064,7 @@ describe("POST /events", () => {
 
     it("refuses an unflagged launch if authoritative model preferences are unavailable", async () => {
       const slackFetch = mockSlackFetch();
-      const env = makeSessionEnv([], { modelPreferencesStatus: 503 });
+      const env = makeProviderSessionEnv([], { modelPreferencesStatus: 503 });
 
       await deliver(env, { text: "<@B123> fix the auth tests", ts: "111.222" });
 
@@ -2070,7 +2079,7 @@ describe("POST /events", () => {
       "refuses a new launch when the App Home preference cannot be read: %s",
       async (failure) => {
         const slackFetch = mockSlackFetch();
-        const env = makeSessionEnv([], {
+        const env = makeProviderSessionEnv([], {
           enabledModels: [anthropicModel],
           slackDefaults: { model: anthropicModel },
         });
@@ -2107,7 +2116,7 @@ describe("POST /events", () => {
       "refuses a new launch when Slack defaults cannot be read: %s",
       async (failure) => {
         const slackFetch = mockSlackFetch();
-        const env = makeSessionEnv([], {
+        const env = makeProviderSessionEnv([], {
           enabledModels: [anthropicModel],
           slackDefaults: { model: openAIModel },
         });
@@ -2137,7 +2146,7 @@ describe("POST /events", () => {
 
     it("runs on the harness chosen in App Home over the workspace harness", async () => {
       const slackFetch = mockSlackFetch();
-      const env = makeSessionEnv([], { enabledModels: [anthropicModel, openAIModel] });
+      const env = makeProviderSessionEnv([], { enabledModels: [anthropicModel, openAIModel] });
       await (env.SLACK_KV as unknown as { put: (k: string, v: string) => Promise<void> }).put(
         "user_prefs:U123",
         JSON.stringify({ userId: "U123", model: anthropicModel, harness: "claude", updatedAt: 1 })
@@ -2155,7 +2164,7 @@ describe("POST /events", () => {
 
     it("relays the control plane's refusal of a !model the thread's harness cannot run", async () => {
       const slackFetch = mockSlackFetch();
-      const env = makeSessionEnv([], {
+      const env = makeProviderSessionEnv([], {
         enabledModels: [anthropicModel, openAIModel],
         ...harnessRefusal,
       });
@@ -2186,7 +2195,7 @@ describe("POST /events", () => {
       "keeps the disabled model of %s (%s) on a '%s' follow-up with Claude Agent configured",
       async (_case, sessionModel, prefix) => {
         const slackFetch = mockSlackFetch();
-        const env = makeSessionEnv([], {
+        const env = makeProviderSessionEnv([], {
           slackDefaults: { harness: "claude" },
           enabledModels: [openAIModel, anthropicModel],
         });
@@ -2223,7 +2232,7 @@ describe("POST /events", () => {
       sessionId: "session-1",
       repoId: "acme/app",
       repoFullName: "acme/app",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       createdAt: Date.now(),
     };
     await kv.put("thread:C123:111.222", JSON.stringify(mapping));
@@ -2281,7 +2290,7 @@ describe("POST /events", () => {
         sessionId: "stale-session",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         reasoningEffort: "high",
         teamId: "team-a",
         createdAt: Date.now(),
@@ -2411,7 +2420,7 @@ describe("POST /events", () => {
         sessionId: "session-1",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
         lastPromptTs: "111.222",
       })
@@ -2520,7 +2529,7 @@ describe("POST /events", () => {
         sessionId: "session-1",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
         lastPromptTs: "111.222",
       })
@@ -2571,7 +2580,7 @@ describe("POST /events", () => {
         sessionId: "session-1",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
         lastPromptTs: "111.222",
       })
@@ -2654,7 +2663,7 @@ describe("POST /events", () => {
         sessionId: "session-1",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
         lastPromptTs: "111.222",
       })
@@ -2740,7 +2749,7 @@ describe("POST /events", () => {
         sessionId: "session-1",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
         lastPromptTs: "111.222",
       })
@@ -2792,7 +2801,7 @@ describe("POST /events", () => {
         sessionId: "session-1",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
         lastPromptTs: "111.222",
       })
@@ -2995,7 +3004,7 @@ describe("POST /events", () => {
         sessionId: "session-1",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
         lastPromptTs: "111.222",
       })
@@ -3113,7 +3122,7 @@ describe("POST /interactions", () => {
     const slackFetch = mockSlackFetch();
     const env = makeSessionEnv([], {
       slackDefaults: { model: "openai/gpt-5.4" },
-      enabledModels: ["anthropic/claude-haiku-4-5", "openai/gpt-5.4"],
+      enabledModels: [TEST_MODELS.default, "openai/gpt-5.4"],
     });
     const kv = env.SLACK_KV as unknown as {
       get: (key: string, type: string) => Promise<unknown>;
@@ -3226,7 +3235,7 @@ describe("POST /interactions", () => {
     const slackFetch = mockSlackFetch();
     const env = makeSessionEnv([], {
       slackDefaults: { harness: "claude" },
-      enabledModels: ["anthropic/claude-haiku-4-5", "openai/gpt-5.4"],
+      enabledModels: [TEST_MODELS.default, "openai/gpt-5.4"],
     });
     const kv = env.SLACK_KV as unknown as { put: (k: string, v: string) => Promise<void> };
     await kv.put(
@@ -3266,7 +3275,7 @@ describe("POST /interactions", () => {
 
   it("refuses a deferred target-picker model disabled since the request was planned", async () => {
     const slackFetch = mockSlackFetch();
-    const env = makeSessionEnv([], { enabledModels: ["anthropic/claude-haiku-4-5"] });
+    const env = makeSessionEnv([], { enabledModels: [TEST_MODELS.default] });
     const pending = {
       message: "Please handle this",
       userId: "U123",
@@ -3656,7 +3665,7 @@ describe("POST /interactions", () => {
       "user_prefs:U123",
       JSON.stringify({
         userId: "U123",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         reasoningEffort: "medium",
         branch: "global-branch",
         updatedAt: Date.now(),
@@ -3697,7 +3706,7 @@ describe("POST /interactions", () => {
           headers: { "Content-Type": "application/json" },
         });
       }
-      return new Response(JSON.stringify({ enabledModels: ["anthropic/claude-haiku-4-5"] }), {
+      return new Response(JSON.stringify({ enabledModels: [TEST_MODELS.default] }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
@@ -3794,7 +3803,7 @@ describe("POST /interactions", () => {
           headers: { "Content-Type": "application/json" },
         });
       }
-      return new Response(JSON.stringify({ enabledModels: ["anthropic/claude-haiku-4-5"] }), {
+      return new Response(JSON.stringify({ enabledModels: [TEST_MODELS.default] }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });

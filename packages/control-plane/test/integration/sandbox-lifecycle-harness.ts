@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import type { SessionDO } from "../../src/cloudflare/durable-object";
 import {
   DEFAULT_LIFECYCLE_CONFIG,
@@ -132,7 +133,7 @@ export function realLifecycleHarness(
     {
       ...DEFAULT_LIFECYCLE_CONFIG,
       controlPlaneUrl: "https://control-plane.test",
-      model: "anthropic/claude-sonnet-4-5",
+      model: TEST_MODELS.default,
       recordWarning: (message: string, eventId: string) =>
         recordSessionWarning(
           new EventRepository(durableState.storage.sql, (operation) =>

@@ -1,4 +1,5 @@
 import { checkSessionAccess, type SessionViewer } from "@open-inspect/shared";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { applyD1Migrations, env } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AnalyticsStore } from "../../src/db/analytics-store";
@@ -110,7 +111,7 @@ async function seedFixture(): Promise<void> {
       repoOwner: "acme",
       repoName: "widgets",
       baseBranch: "main",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       status: row.status ?? "completed",
       parentSessionId: row.parentSessionId,

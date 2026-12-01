@@ -9,6 +9,7 @@ import * as matchers from "@testing-library/jest-dom/matchers";
 import { SessionPromptComposer } from "./session-prompt-composer";
 import { MAX_WEB_PROMPT_CHARS } from "@open-inspect/shared/types/websocket";
 import type { SessionCapabilities } from "@/lib/session-capabilities";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 
 expect.extend(matchers);
 
@@ -126,7 +127,7 @@ function ComposerHarness({
         onRemove: vi.fn(),
       }}
       model={{
-        selectedModel: "anthropic/claude-sonnet-4-6",
+        selectedModel: TEST_MODELS.default,
         reasoningEffort: undefined,
         items: [],
         onModelChange: vi.fn(),

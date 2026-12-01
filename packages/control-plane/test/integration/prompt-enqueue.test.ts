@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { createExecutionContext, env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { handleControlPlaneHttp } from "../../src/cloudflare/http-host";
@@ -439,7 +440,7 @@ describe("POST /internal/prompt", () => {
       channel: "C1234",
       threadTs: "1234567890.123456",
       repoFullName: "acme/web-app",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
     };
 
     const res = await stub.fetch("http://internal/internal/prompt", {

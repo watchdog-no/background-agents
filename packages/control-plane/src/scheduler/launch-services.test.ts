@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it, vi } from "vitest";
 import type { Team } from "@open-inspect/shared/types/teams";
 import type { AutomationRow, AutomationRunRow } from "../db/automation-store";
@@ -30,7 +31,7 @@ const automation: AutomationRow = {
   schedule_once_at: null,
   schedule_tz: "UTC",
   harness: "codex",
-  model: "openai/gpt-5.4",
+  model: TEST_MODELS.default,
   reasoning_effort: null,
   enabled: 1,
   next_run_at: 0,

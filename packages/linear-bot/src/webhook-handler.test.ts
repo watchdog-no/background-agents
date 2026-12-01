@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { handleAgentSessionEvent, STOP_TIMEOUT_MS } from "./webhook-handler";
 import {
@@ -560,7 +561,7 @@ describe("handleAgentSessionEvent environment targets", () => {
         issueIdentifier: "ENG-42",
         repoOwner: "acme",
         repoName: "backend",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
       }),
     });
@@ -1348,7 +1349,7 @@ describe("handleAgentSessionEvent environment targets", () => {
           sessionId: "session-xyz",
           issueId: "issue-1",
           issueIdentifier: "ENG-42",
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           createdAt: Date.now(),
         }),
       });
@@ -1408,7 +1409,7 @@ describe("handleAgentSessionEvent environment targets", () => {
         issueIdentifier: "ENG-42",
         repoOwner: "acme",
         repoName: "backend",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
       }),
     });
@@ -1451,7 +1452,7 @@ describe("handleAgentSessionEvent environment targets", () => {
         issueIdentifier: "ENG-42",
         issueUrl: "https://linear.app/acme/issue/ENG-42/wire",
         repoFullName: "acme/backend",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         agentSessionId: "agent-session-1",
         organizationId: "org-1",
         appUserId: "app-user-1",
@@ -1475,7 +1476,7 @@ describe("handleAgentSessionEvent environment targets", () => {
         issueIdentifier: "ENG-42",
         repoOwner: "acme",
         repoName: "backend",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
       }),
     });
@@ -1550,7 +1551,7 @@ describe("handleAgentSessionEvent environment targets", () => {
           sessionId: "session-xyz",
           issueId: "issue-1",
           issueIdentifier: "ENG-42",
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           createdAt: Date.now(),
         }),
       });
@@ -1604,7 +1605,7 @@ describe("handleAgentSessionEvent environment targets", () => {
           sessionId: "session-xyz",
           issueId: "issue-1",
           issueIdentifier: "ENG-42",
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           createdAt: Date.now(),
         }),
       });
@@ -1652,7 +1653,7 @@ describe("handleAgentSessionEvent environment targets", () => {
           sessionId: "session-xyz",
           issueId: "issue-1",
           issueIdentifier: "ENG-42",
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           createdAt: Date.now(),
         }),
       });
@@ -2058,7 +2059,7 @@ describe("handleAgentSessionEvent environment targets", () => {
         sessionId: "session-xyz",
         issueId: "issue-1",
         issueIdentifier: "ENG-42",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
       }),
     });
@@ -2091,7 +2092,7 @@ describe("handleAgentSessionEvent environment targets", () => {
         sessionId: "session-xyz",
         issueId: "issue-1",
         issueIdentifier: "ENG-42",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
         ...(storedTeamId ? { linearTeamId: storedTeamId } : {}),
       }),
@@ -2123,7 +2124,7 @@ describe("handleAgentSessionEvent environment targets", () => {
         issueId: "issue-1",
         issueIdentifier: "ENG-42",
         environmentId: "env_abc",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
       }),
     });
@@ -2180,7 +2181,7 @@ describe("handleAgentSessionEvent environment targets", () => {
         sessionId: "session-xyz",
         issueId: "issue-1",
         issueIdentifier: "ENG-42",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         createdAt: Date.now(),
       }),
     });
@@ -2311,7 +2312,7 @@ describe("handleAgentSessionEvent auth failures", () => {
         issueIdentifier: "ORI-229",
         repoOwner: "ColeMurray",
         repoName: "background-agents",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         agentSessionId: "agent-session-previous",
         createdAt: Date.now(),
       }),

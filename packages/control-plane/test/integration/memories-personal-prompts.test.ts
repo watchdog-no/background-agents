@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it } from "vitest";
 import { env, SELF } from "cloudflare:test";
 import {
@@ -459,7 +460,7 @@ describe("child sessions spawned through the route", () => {
       visibility: "workspace",
       repoOwner: null,
       repoName: null,
-      model: "anthropic/claude-sonnet-4-6",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       baseBranch: null,
       status: "active",

@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { vi } from "vitest";
 import type { Env } from "./types";
 
@@ -36,7 +37,7 @@ export function makeLinearBotEnv(kv: KVNamespace, overrides: Partial<Env> = {}):
   return {
     LINEAR_KV: kv,
     LINEAR_WEBHOOK_SECRET: LINEAR_WEBHOOK_TEST_SECRET,
-    DEFAULT_MODEL: "anthropic/claude-haiku-4-5",
+    DEFAULT_MODEL: TEST_MODELS.default,
     DEPLOYMENT_NAME: "test",
     CONTROL_PLANE_URL: "https://control-plane.example.test",
     WEB_APP_URL: "https://web.example.test",

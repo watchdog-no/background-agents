@@ -17,6 +17,7 @@ import {
   extractProviderAndModel,
   getReasoningConfig,
   getCodexReasoningConfig,
+  getModelProviderId,
   getValidModelOrDefault,
   normalizeModelId,
 } from "./models";
@@ -136,6 +137,8 @@ export function selectHarnessProviderSelections(
 /** Whether the harness can run a model (by its catalog provider prefix). */
 export function harnessSupportsModel(harness: HarnessId, model: string): boolean {
   if (harness === "codex") return getCodexReasoningConfig(model) !== undefined;
+  // The noop test provider runs on every harness (codex via the noop/codex marker above).
+  if (getModelProviderId(model) === "noop") return true;
   const families = getHarnessCapabilities(harness).modelFamilies;
   if (families === "any") return true;
   const { provider } = extractProviderAndModel(model);

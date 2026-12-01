@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AutomationStore, type AutomationRow } from "../../src/db/automation-store";
@@ -24,7 +25,7 @@ function automation(id: string, userId: string): AutomationRow {
     event_type: null,
     trigger_config: null,
     trigger_auth_data: null,
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoning_effort: null,
     enabled: 1,
     next_run_at: null,

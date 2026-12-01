@@ -10,6 +10,7 @@ import {
   type SessionDiscoveryQuery,
 } from "@/lib/session-discovery";
 import { useSessionDiscovery } from "./use-session-discovery";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 
 vi.mock("@/lib/auth-session", () => ({
   useAuthSession: () => ({
@@ -25,7 +26,7 @@ function session(id: string): SessionListSummary {
     status: "completed",
     repoOwner: "acme",
     repoName: "web",
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: null,
     harness: "opencode",

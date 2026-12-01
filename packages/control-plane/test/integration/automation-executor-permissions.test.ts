@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PermissionId } from "@open-inspect/shared/rbac";
@@ -47,7 +48,7 @@ async function saveAutomation(target: string) {
     `INSERT INTO automations
        (id, owner_team_id, name, instructions, schedule_cron, model, created_by, user_id, created_at, updated_at)
      VALUES ('executor-permissions', ?, 'Saved executor permissions', 'Run tests', '0 9 * * *',
-       'anthropic/claude-sonnet-4-6', ?, ?, 1, 1)`
+       '${TEST_MODELS.default}', ?, ?, 1, 1)`
   )
     .bind(TEAM, EXECUTOR, EXECUTOR)
     .run();

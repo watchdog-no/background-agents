@@ -14,6 +14,7 @@ from sandbox_runtime import opencode_server
 from sandbox_runtime.opencode_auth import OPENCODE_PASSWORD_ENV_VAR, ensure_server_password
 from sandbox_runtime.opencode_server import OpenCodeServer
 from sandbox_runtime.runtime_config import OpenCodeConfig
+from tests.noop_models import NOOP_MODEL, NOOP_MODEL_REF, NOOP_PROVIDER
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -29,8 +30,8 @@ def test_password_is_generated_once_and_shared_through_the_environment():
 
 def make_server(tmp_path: Path, *, mcp_servers=(), has_repository=True) -> OpenCodeServer:
     config = OpenCodeConfig(
-        provider="anthropic",
-        model="claude-opus-5-5",
+        provider=NOOP_PROVIDER,
+        model=NOOP_MODEL,
         mcp_servers=tuple(mcp_servers),
         has_repository=has_repository,
         workspace_path=tmp_path,
@@ -41,7 +42,7 @@ def make_server(tmp_path: Path, *, mcp_servers=(), has_repository=True) -> OpenC
 
 def test_config_denies_code_mode_and_human_only_tools(tmp_path):
     config = make_server(tmp_path).build_config({})
-    assert config["model"] == "anthropic/claude-opus-5-5"
+    assert config["model"] == NOOP_MODEL_REF
     rules = config["permissions"]
     assert rules[0] == {"action": "*", "resource": "*", "effect": "allow"}
     denied = {rule["action"] for rule in rules if rule["effect"] == "deny"}
@@ -84,6 +85,8 @@ def launch(tmp_path, monkeypatch):
     async def run() -> tuple[OpenCodeServer, dict[str, str]]:
         server = make_server(tmp_path)
         monkeypatch.setattr(server, "_wait_for_health", AsyncMock())
+        # The noop provider's stub LLM is its own subprocess; ``spawn`` only sees OpenCode.
+        monkeypatch.setattr(server, "_start_noop_llm", AsyncMock())
         seed = AsyncMock()
         monkeypatch.setattr(server, "_seed_managed_credentials", seed)
         await server.start([], workdir)

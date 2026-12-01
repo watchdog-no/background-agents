@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect, beforeEach } from "vitest";
 import { SELF, env } from "cloudflare:test";
 import {
@@ -226,7 +227,7 @@ describe("Integration settings API", () => {
         {
           method: "PUT",
           body: JSON.stringify({
-            settings: { model: "anthropic/claude-opus-4-6", reasoningEffort: "high" },
+            settings: { model: TEST_MODELS.reasoning, reasoningEffort: "high" },
           }),
         }
       );
@@ -241,7 +242,7 @@ describe("Integration settings API", () => {
         repo: string;
         settings: { model: string; reasoningEffort: string };
       }>();
-      expect(getBody.settings.model).toBe("anthropic/claude-opus-4-6");
+      expect(getBody.settings.model).toBe(TEST_MODELS.reasoning);
       expect(getBody.settings.reasoningEffort).toBe("high");
 
       // List all
@@ -314,7 +315,7 @@ describe("Integration settings API", () => {
       await serviceFetch("https://test.local/integration-settings/github/repos/acme/widgets", {
         method: "PUT",
         body: JSON.stringify({
-          settings: { model: "anthropic/claude-opus-4-6", reasoningEffort: "high" },
+          settings: { model: TEST_MODELS.reasoning, reasoningEffort: "high" },
         }),
       });
 
@@ -331,7 +332,7 @@ describe("Integration settings API", () => {
           enabledRepos: string[];
         };
       }>();
-      expect(body.config.model).toBe("anthropic/claude-opus-4-6");
+      expect(body.config.model).toBe(TEST_MODELS.reasoning);
       expect(body.config.reasoningEffort).toBe("high");
       expect(body.config.autoReviewOnOpen).toBe(false);
       expect(body.config.enabledRepos).toEqual(["acme/widgets"]);
@@ -465,7 +466,7 @@ describe("Integration settings API", () => {
           settings: {
             enabledRepos: ["acme/widgets"],
             defaults: {
-              model: "anthropic/claude-sonnet-4-6",
+              model: TEST_MODELS.reasoning,
               reasoningEffort: "high",
               allowUserPreferenceOverride: true,
               allowLabelModelOverride: true,
@@ -501,7 +502,7 @@ describe("Integration settings API", () => {
         };
       }>();
 
-      expect(body.config.model).toBe("anthropic/claude-sonnet-4-6");
+      expect(body.config.model).toBe(TEST_MODELS.reasoning);
       expect(body.config.reasoningEffort).toBe("high");
       expect(body.config.allowUserPreferenceOverride).toBe(false);
       expect(body.config.allowLabelModelOverride).toBe(true);

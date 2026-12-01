@@ -7,6 +7,7 @@
  * supply the principal.
  */
 
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as AuthenticateModule from "../auth/authenticate";
 import { HttpError, resolveRepoOrError } from "./shared";
@@ -978,18 +979,18 @@ describe("automation create route", () => {
       mockStore.getById.mockResolvedValue({ ...sampleRow, reasoning_effort: "high" });
 
       const res = await callRoute("POST", "/automations", {
-        body: { ...validBody, model: "anthropic/claude-sonnet-4-6", reasoningEffort: "high" },
+        body: { ...validBody, model: TEST_MODELS.reasoning, reasoningEffort: "high" },
       });
 
       expect(res.status).toBe(201);
       expect(mockStore.bindAutomationInsert).toHaveBeenCalledWith(
-        expect.objectContaining({ model: "anthropic/claude-sonnet-4-6", reasoning_effort: "high" })
+        expect.objectContaining({ model: TEST_MODELS.reasoning, reasoning_effort: "high" })
       );
     });
 
     it("returns 400 for invalid reasoning effort", async () => {
       const res = await callRoute("POST", "/automations", {
-        body: { ...validBody, model: "anthropic/claude-sonnet-4-6", reasoningEffort: "xhigh" },
+        body: { ...validBody, model: TEST_MODELS.reasoning, reasoningEffort: "xhigh" },
       });
 
       expect(res.status).toBe(400);

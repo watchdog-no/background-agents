@@ -11,6 +11,7 @@ import {
 } from "@open-inspect/shared/types/automations";
 import AutomationDetailPage from "./page";
 import { browserApiFetch } from "@/lib/browser-api-fetch";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 
 expect.extend(matchers);
 
@@ -36,7 +37,7 @@ const automation = {
   scheduleCron: "0 9 * * *",
   scheduleOnceAt: null as number | null,
   scheduleTz: "UTC",
-  model: "anthropic/claude-sonnet-4-6",
+  model: TEST_MODELS.default,
   reasoningEffort: null,
   enabled: true,
   nextRunAt: null,

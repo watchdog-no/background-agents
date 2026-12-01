@@ -10,6 +10,7 @@ import type { SessionListSummary } from "@open-inspect/shared/types/sessions";
 import { buildSessionsPageKey, type SessionListResponse } from "@/lib/session-list";
 import { useSessionRename } from "./use-session-rename";
 import { toast } from "sonner";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
@@ -30,7 +31,7 @@ function createSession(title: string, id = "session-1"): SessionListSummary {
     status: "active",
     repoOwner: "acme",
     repoName: "web",
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: null,
     harness: "opencode",

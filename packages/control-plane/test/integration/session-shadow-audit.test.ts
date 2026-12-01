@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { createExecutionContext, env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -54,7 +55,7 @@ async function session(id: string, overrides: Partial<SessionEntry> = {}) {
     repoOwner: "acme",
     repoName: "web-app",
     baseBranch: "main",
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     status: "completed",
     spawnSource: overrides.parentSessionId ? "agent" : "user",

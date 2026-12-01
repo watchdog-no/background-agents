@@ -6,6 +6,7 @@
  */
 
 import { SUBSCRIPTION_PROVIDER_IDS, type SubscriptionProviderId } from "./types/provider-accounts";
+import { getProviderForModelId, type ModelProviderId } from "./model-providers";
 
 /**
  * Reasoning effort levels supported across providers.
@@ -26,6 +27,8 @@ export interface ModelReasoningConfig {
 interface ModelCatalogGroup {
   category: string;
   enabledByDefault: boolean;
+  /** Excluded from MODEL_OPTIONS and UI listings unless the noop provider is enabled. */
+  hidden?: boolean;
   models: readonly ModelCatalogEntry[];
 }
 
@@ -630,6 +633,27 @@ export const MODEL_CATALOG = [
       { id: "deepseek/deepseek-v4-pro", name: "DeepSeek V4 Pro", description: "Most capable" },
     ],
   },
+  {
+    category: "Test",
+    enabledByDefault: false,
+    hidden: true,
+    models: [
+      { id: "noop/default", name: "Noop", description: "Test model" },
+      {
+        id: "noop/reasoning",
+        name: "Noop Reasoning",
+        description: "Test model with reasoning efforts",
+        reasoning: { efforts: ["low", "high"], default: "low" },
+      },
+      {
+        id: "noop/codex",
+        name: "Noop Codex",
+        description: "Test model eligible for Codex",
+        codex: {},
+        reasoning: { efforts: ["low", "high"], default: "low" },
+      },
+    ],
+  },
 ] as const satisfies readonly ModelCatalogGroup[];
 
 export type ValidModel = (typeof MODEL_CATALOG)[number]["models"][number]["id"];
@@ -638,6 +662,20 @@ type CatalogModel = (typeof MODEL_CATALOG)[number]["models"][number];
 const MODEL_DEFINITIONS: readonly CatalogModel[] = MODEL_CATALOG.flatMap((group) => [
   ...group.models,
 ]);
+
+/** Provider of every catalog model, derived from the ID prefix. */
+const MODEL_PROVIDER_BY_ID = new Map<string, ModelProviderId>(
+  MODEL_DEFINITIONS.map((model) => {
+    const provider = getProviderForModelId(model.id);
+    if (!provider) throw new Error(`Model ${model.id} has no matching model provider`);
+    return [model.id, provider.id];
+  })
+);
+
+/** Catalog provider for a canonical model ID, or undefined if the model is not in the catalog. */
+export function getModelProviderId(modelId: string): ModelProviderId | undefined {
+  return MODEL_PROVIDER_BY_ID.get(normalizeModelId(modelId));
+}
 
 /** Valid model names supported by the system, in UI display order. */
 export const VALID_MODELS: ValidModel[] = MODEL_DEFINITIONS.map((model) => model.id);
@@ -668,6 +706,8 @@ export const MODEL_REASONING_CONFIG: Partial<Record<ValidModel, ModelReasoningCo
 
 export interface ModelDisplayInfo {
   id: ValidModel;
+  /** Optional so hand-built fixtures stay valid; always set on catalog-derived options. */
+  provider?: ModelProviderId;
   name: string;
   description: string;
 }
@@ -678,14 +718,46 @@ export interface ModelCategory {
 }
 
 /**
- * Model options grouped by provider, for use in UI dropdowns.
+ * Whether the hidden noop test provider is enabled. A pure function of the env
+ * it is given: shared runs in Workers, Next.js and Node, so nothing here reads
+ * process.env at module load. Callers pass their own env (Worker bindings,
+ * process.env). Enabled by ENABLE_NOOP_PROVIDER=true or NODE_ENV=test.
  */
-export const MODEL_OPTIONS: ModelCategory[] = [
-  ...MODEL_CATALOG.map((group) => ({
+export function isNoopProviderEnabled(env?: {
+  ENABLE_NOOP_PROVIDER?: string;
+  NODE_ENV?: string;
+}): boolean {
+  return env?.ENABLE_NOOP_PROVIDER === "true" || env?.NODE_ENV === "test";
+}
+
+/**
+ * Model options grouped by provider for UI dropdowns. Hidden groups (the noop
+ * test provider) are omitted unless `includeHidden` is set; pass
+ * `isNoopProviderEnabled(env)` for it.
+ */
+export function getModelOptions(options: { includeHidden?: boolean } = {}): ModelCategory[] {
+  return MODEL_CATALOG.filter(
+    (group) => options.includeHidden || !("hidden" in group && group.hidden)
+  ).map((group) => ({
     category: group.category,
-    models: group.models.map(({ id, name, description }) => ({ id, name, description })),
-  })),
-];
+    models: group.models.map(({ id, name, description }) => ({
+      id,
+      name,
+      description,
+      provider: MODEL_PROVIDER_BY_ID.get(id) as ModelProviderId,
+    })),
+  }));
+}
+
+/** Model options grouped by provider, excluding hidden test groups. */
+export const MODEL_OPTIONS: ModelCategory[] = getModelOptions();
+
+/** Noop test models, for tests that should not depend on real model IDs. */
+export const TEST_MODELS = {
+  default: "noop/default",
+  reasoning: "noop/reasoning",
+  codex: "noop/codex",
+} as const satisfies Record<string, ValidModel>;
 
 const MODEL_DISPLAY_NAMES = new Map<string, string>(
   MODEL_CATALOG.flatMap((group) => group.models.map((model) => [model.id, model.name]))

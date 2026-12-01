@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { createExecutionContext, env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILT_IN_ROLE_REGISTRY } from "@open-inspect/shared/rbac";
@@ -44,7 +45,7 @@ function createSession(body: object) {
     method: "POST",
     body: JSON.stringify({
       title: "Environment launch",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       ...body,
     }),
     as: { userId: MEMBER, role: "member" },

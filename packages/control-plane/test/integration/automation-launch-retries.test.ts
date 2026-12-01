@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:test";
 import * as automationRepositories from "../../src/automation/repository";
@@ -396,7 +397,7 @@ describe.each(["recurring", "one-shot"] as const)("%s scheduled launch retries",
         createOverdueAutomation({
           max_retries: 2,
           harness: "codex",
-          model: "anthropic/claude-sonnet-4-6",
+          model: TEST_MODELS.default,
         }),
     ],
     [

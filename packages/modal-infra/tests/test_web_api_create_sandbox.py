@@ -13,6 +13,7 @@ from src import web_api
 from src.sandbox import manager as manager_module
 from src.sandbox.launch_policy import DockerImageUnavailableError, InvalidDockerSettingsError
 from src.sandbox.manager import DEFAULT_SANDBOX_TIMEOUT_SECONDS
+from tests.noop_models import NOOP_MODEL, NOOP_PROVIDER
 
 
 def _patch_auth(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -658,8 +659,8 @@ async def test_restore_sandbox_never_resolves_or_forwards_static_clone_token(
             "snapshot_image_id": "img-abc",
             "session_config": {
                 "session_id": "sess-1",
-                "provider": "anthropic",
-                "model": "claude-sonnet-4-6",
+                "provider": NOOP_PROVIDER,
+                "model": NOOP_MODEL,
                 **repo_fields,
             },
             "control_plane_url": "https://control-plane.example",
@@ -801,8 +802,8 @@ async def test_restore_sandbox_rejects_partial_repo_context(monkeypatch, session
             {
                 "snapshot_image_id": "img-abc",
                 "session_config": {
-                    "provider": "anthropic",
-                    "model": "claude-sonnet-4-6",
+                    "provider": NOOP_PROVIDER,
+                    "model": NOOP_MODEL,
                     **session_config,
                 },
                 "control_plane_url": "https://control-plane.example",

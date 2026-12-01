@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 /**
  * Multi-repo session storage: DO member rows, D1 index hydration, and
  * route-level rejection of malformed repository lists.
@@ -102,7 +103,7 @@ describe("D1 session index repositories", () => {
       title: null,
       repoOwner: repositories?.[0]?.repoOwner ?? "acme",
       repoName: repositories?.[0]?.repoName ?? "web-app",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       baseBranch: repositories?.[0]?.baseBranch ?? "main",
       status: "created" as const,

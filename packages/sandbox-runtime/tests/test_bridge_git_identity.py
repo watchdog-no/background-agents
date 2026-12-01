@@ -8,6 +8,7 @@ from sandbox_runtime.bridge import AgentBridge
 from sandbox_runtime.git_signing import GitSigningError
 from sandbox_runtime.types import GitUser
 from tests.conftest import ScriptedHarness
+from tests.noop_models import NOOP_MODEL
 
 
 async def empty_event_stream(*_args, **_kwargs):
@@ -41,7 +42,7 @@ class TestGitIdentityConfiguration:
         cmd = {
             "messageId": "msg-1",
             "content": "fix the bug",
-            "model": "claude-sonnet-4-6",
+            "model": NOOP_MODEL,
             "author": {
                 "userId": "user-1",
                 "gitIdentity": {
@@ -68,7 +69,7 @@ class TestGitIdentityConfiguration:
         cmd = {
             "messageId": "msg-1",
             "content": "fix the bug",
-            "model": "claude-sonnet-4-6",
+            "model": NOOP_MODEL,
             "author": {
                 "userId": "user-1",
                 "gitIdentity": {"mode": "agent-only"},
@@ -88,7 +89,7 @@ class TestGitIdentityConfiguration:
         cmd = {
             "messageId": "msg-1",
             "content": "fix the bug",
-            "model": "claude-sonnet-4-6",
+            "model": NOOP_MODEL,
             "author": {
                 "userId": "user-1",
                 "gitIdentity": {"mode": "attributed-user", "name": "Jane Dev"},
@@ -114,7 +115,7 @@ class TestGitIdentityConfiguration:
         cmd = {
             "messageId": "msg-1",
             "content": "fix the bug",
-            "model": "claude-sonnet-4-6",
+            "model": NOOP_MODEL,
             "author": {
                 "userId": "user-1",
                 "gitIdentity": {"mode": "surprise"},
@@ -140,7 +141,7 @@ class TestGitIdentityConfiguration:
         cmd = {
             "messageId": "msg-1",
             "content": "fix the bug",
-            "model": "claude-sonnet-4-6",
+            "model": NOOP_MODEL,
             "author": {"userId": "user-1"},
         }
 

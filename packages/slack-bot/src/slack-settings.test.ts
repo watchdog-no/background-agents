@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_HARNESS } from "@open-inspect/shared/harnesses";
 import type { Env } from "./types";
@@ -27,14 +28,14 @@ describe("getSlackSettings", () => {
   it("returns the default model and session instructions from one fetch", async () => {
     const fetch = vi.fn().mockResolvedValue(
       settingsResponse({
-        model: "anthropic/claude-sonnet-4-6",
+        model: TEST_MODELS.default,
         sessionInstructions: "Prefer minimal diffs.",
       })
     );
 
     await expect(getSlackSettings(makeEnv(fetch))).resolves.toEqual({
       harness: DEFAULT_HARNESS,
-      defaultModel: "anthropic/claude-sonnet-4-6",
+      defaultModel: TEST_MODELS.default,
       sessionInstructions: "Prefer minimal diffs.",
     });
     expect(fetch).toHaveBeenCalledTimes(1);

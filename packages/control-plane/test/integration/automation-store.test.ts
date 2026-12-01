@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect, beforeEach } from "vitest";
 import { env } from "cloudflare:test";
 import { sqlDatabase } from "./helpers";
@@ -28,7 +29,7 @@ function makeAutomation(overrides?: Partial<AutomationRow>): AutomationRow {
     schedule_once_at: null,
     schedule_tz: "UTC",
     harness: "opencode",
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoning_effort: null,
     enabled: 1,
     next_run_at: now + 86400000,
@@ -195,14 +196,14 @@ describe("AutomationStore (D1 integration)", () => {
         name: "Updated Name",
         instructions: "Updated instructions",
         schedule_cron: "0 10 * * *",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
       });
 
       expect(updated).not.toBeNull();
       expect(updated!.name).toBe("Updated Name");
       expect(updated!.instructions).toBe("Updated instructions");
       expect(updated!.schedule_cron).toBe("0 10 * * *");
-      expect(updated!.model).toBe("anthropic/claude-haiku-4-5");
+      expect(updated!.model).toBe(TEST_MODELS.default);
     });
 
     it("advanceNextRunAt only moves the schedule forward", async () => {
@@ -634,7 +635,7 @@ describe("AutomationStore (D1 integration)", () => {
         title: "Auto Session Title",
         repoOwner: "acme",
         repoName: "web-app",
-        model: "anthropic/claude-sonnet-4-6",
+        model: TEST_MODELS.default,
         reasoningEffort: null,
         baseBranch: null,
         status: "completed",

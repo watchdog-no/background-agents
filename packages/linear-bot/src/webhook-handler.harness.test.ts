@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HarnessId } from "@open-inspect/shared/harnesses";
 import type { CreateSessionResponse } from "@open-inspect/shared/types/session-api";
@@ -190,9 +191,9 @@ describe("handleAgentSessionEvent harness selection", () => {
   it.each([null, {}])("creates OpenCode sessions when no harness is configured (%j)", async (c) => {
     const { createBody, activities } = await delegate({ config: c });
 
-    expect(createBody).toMatchObject({ harness: "opencode", model: "anthropic/claude-haiku-4-5" });
-    expect(activities).toContain("agent: OpenCode, model: anthropic/claude-haiku-4-5");
-    expect(activities).toContain("with **anthropic/claude-haiku-4-5** (OpenCode).");
+    expect(createBody).toMatchObject({ harness: "opencode", model: TEST_MODELS.default });
+    expect(activities).toContain(`agent: OpenCode, model: ${TEST_MODELS.default}`);
+    expect(activities).toContain(`with **${TEST_MODELS.default}** (OpenCode).`);
   });
 
   it("creates Claude Agent sessions when Claude Agent is configured", async () => {

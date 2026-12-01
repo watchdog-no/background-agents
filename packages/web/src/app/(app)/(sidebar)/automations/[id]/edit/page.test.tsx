@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as matchers from "@testing-library/jest-dom/matchers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import EditAutomationPage from "./page";
 import type { AutomationCapabilities } from "@open-inspect/shared/types/automations";
 import type { AutomationFormValues } from "@/components/automations/automation-form";
@@ -34,7 +35,7 @@ const automation = {
   triggerType: "schedule" as const,
   scheduleCron: "0 9 * * *",
   scheduleTz: "UTC",
-  model: "anthropic/claude-sonnet-4-6",
+  model: TEST_MODELS.default,
   reasoningEffort: null,
   enabled: true,
   nextRunAt: null,
@@ -84,7 +85,7 @@ vi.mock("@/components/automations/automation-form", () => ({
             props.onSubmit({
               name: "Updated",
               harness: "opencode",
-              model: "openai/gpt-5.4",
+              model: TEST_MODELS.reasoning,
               reasoningEffort: null,
               triggerType: "schedule",
               instructions: "Review",

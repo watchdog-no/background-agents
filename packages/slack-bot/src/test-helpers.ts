@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import type { ExecutionContext as HonoExecutionContext } from "hono";
 import type { ControlPlaneFetcher } from "@open-inspect/shared/service-auth";
 import { vi } from "vitest";
@@ -91,7 +92,7 @@ export function makeEnv() {
       );
     }
 
-    return new Response(JSON.stringify({ enabledModels: ["anthropic/claude-haiku-4-5"] }), {
+    return new Response(JSON.stringify({ enabledModels: [TEST_MODELS.default] }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -108,7 +109,7 @@ export function makeEnv() {
     DEPLOYMENT_NAME: "test",
     CONTROL_PLANE_URL: "https://control-plane.test",
     WEB_APP_URL: "https://app.test",
-    DEFAULT_MODEL: "anthropic/claude-haiku-4-5",
+    DEFAULT_MODEL: TEST_MODELS.default as string,
     CLASSIFICATION_MODEL: "anthropic/claude-haiku-4-5",
     SLACK_BOT_TOKEN: "xoxb-test",
     SLACK_SIGNING_SECRET: "signing-secret",
@@ -211,7 +212,7 @@ export function makeSessionEnv(
     }
 
     return new Response(
-      JSON.stringify({ enabledModels: responses.enabledModels ?? ["anthropic/claude-haiku-4-5"] }),
+      JSON.stringify({ enabledModels: responses.enabledModels ?? [TEST_MODELS.default] }),
       {
         status: responses.modelPreferencesStatus ?? DEFAULT_MODEL_PREFERENCES_STATUS,
         headers: { "Content-Type": "application/json" },

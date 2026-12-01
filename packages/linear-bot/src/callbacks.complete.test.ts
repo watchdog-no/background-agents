@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeHmacHex } from "@open-inspect/shared/auth";
 import { callbacksRouter } from "./callbacks";
@@ -75,7 +76,7 @@ async function postFailedCompletion(options: {
       issueIdentifier: "ENG-1",
       issueUrl: "https://linear.app/acme/issue/ENG-1",
       linearTeamId: "external-team-1",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
     },
   };
   const payload = { ...data, signature: await computeHmacHex(JSON.stringify(data), SECRET) };

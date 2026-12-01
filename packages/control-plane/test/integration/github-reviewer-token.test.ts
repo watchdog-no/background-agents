@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createExecutionContext, env } from "cloudflare:test";
 import type { WorkerBindings } from "../../src/cloudflare/platform";
@@ -423,7 +424,7 @@ describe("reviewer app token broker", () => {
         actor: "github:1001",
         body: JSON.stringify({
           title: "GitHub: PR #1",
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           repoOwner: "acme",
           repoName: "web-app",
           githubReview,
@@ -473,7 +474,7 @@ describe("reviewer app token broker", () => {
       actor: "linear:4242",
       body: JSON.stringify({
         title: "Linear: issue",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
         repoOwner: "acme",
         repoName: "web-app",
         githubReview: true,

@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import type { SessionViewer } from "@open-inspect/shared";
 import type { SessionEntry } from "../../src/db/session-index";
@@ -36,7 +37,7 @@ export function session(id: string, overrides: Partial<SessionEntry> = {}): Sess
     title: id,
     repoOwner: "open-inspect",
     repoName: "open-inspect",
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoningEffort: "high",
     baseBranch: "main",
     status: "completed",

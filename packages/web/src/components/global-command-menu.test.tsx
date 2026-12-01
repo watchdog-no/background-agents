@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionListItem } from "@/lib/session-list";
 import type { SessionDiscoveryQuery } from "@/lib/session-discovery";
 import { GlobalCommandMenu } from "./global-command-menu";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 
 expect.extend(matchers);
 
@@ -300,7 +301,7 @@ describe("GlobalCommandMenu", () => {
         repoOwner: "open-inspect",
         repoName: "background-agents",
         harness: "opencode",
-        model: "anthropic/claude-sonnet-4-6",
+        model: TEST_MODELS.default,
         reasoningEffort: null,
         baseBranch: "main",
         status: "active",
@@ -379,7 +380,7 @@ describe("GlobalCommandMenu search-all handoff", () => {
         repoOwner: "open-inspect",
         repoName: "background-agents",
         harness: "opencode",
-        model: "anthropic/claude-sonnet-4-6",
+        model: TEST_MODELS.default,
         reasoningEffort: null,
         baseBranch: "main",
         status: "active",

@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { SELF, env, createExecutionContext } from "cloudflare:test";
 import { runInSessionDO } from "./session-do-access";
@@ -48,7 +49,7 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
       title: "Parent",
       repoOwner: "acme",
       repoName: "web-app",
-      model: opts?.model ?? "anthropic/claude-sonnet-4-6",
+      model: opts?.model ?? TEST_MODELS.default,
       reasoningEffort: opts?.reasoningEffort ?? null,
       baseBranch: null,
       status: "active",
@@ -703,7 +704,7 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
   it("rejects a disabled model override for grandchildren", async () => {
     const { parentName, sandboxToken } = await setupParent();
 
-    await seedEnabledModels(["anthropic/claude-sonnet-4-6"]);
+    await seedEnabledModels([TEST_MODELS.default]);
 
     const childRes = await SELF.fetch(`https://test.local/sessions/${parentName}/children`, {
       method: "POST",
@@ -735,24 +736,24 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
         body: JSON.stringify({
           title: "Grandchild",
           prompt: "Use a disabled model",
-          model: "opencode/kimi-k3",
+          model: TEST_MODELS.reasoning,
         }),
       }
     );
 
     expect(grandchildRes.status).toBe(400);
     await expect(grandchildRes.json()).resolves.toEqual({
-      error: 'Model "opencode/kimi-k3" is not enabled',
+      error: `Model "${TEST_MODELS.reasoning}" is not enabled`,
     });
   });
 
   it("uses an enabled fallback when the inherited parent model was disabled", async () => {
     const { parentName, sandboxToken, store } = await setupParent({
-      model: "openai/gpt-5.5",
-      reasoningEffort: "xhigh",
+      model: TEST_MODELS.reasoning,
+      reasoningEffort: "high",
     });
 
-    await seedEnabledModels(["anthropic/claude-haiku-4-5"]);
+    await seedEnabledModels([TEST_MODELS.default]);
 
     const response = await SELF.fetch(`https://test.local/sessions/${parentName}/children`, {
       method: "POST",
@@ -766,7 +767,7 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
     expect(response.status).toBe(201);
     const child = await response.json<{ sessionId: string }>();
     const storedChild = await store.get(child.sessionId);
-    expect(storedChild?.model).toBe("anthropic/claude-haiku-4-5");
+    expect(storedChild?.model).toBe(TEST_MODELS.default);
     expect(storedChild?.reasoningEffort).toBeNull();
   });
 
@@ -833,7 +834,7 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
         title: `Active Child ${i}`,
         repoOwner: "acme",
         repoName: "web-app",
-        model: "anthropic/claude-sonnet-4-6",
+        model: TEST_MODELS.default,
         reasoningEffort: null,
         baseBranch: null,
         status: "created",
@@ -874,7 +875,7 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
         title: `Child ${i}`,
         repoOwner: "acme",
         repoName: "web-app",
-        model: "anthropic/claude-sonnet-4-6",
+        model: TEST_MODELS.default,
         reasoningEffort: null,
         baseBranch: null,
         status: i < 4 ? "created" : "completed", // 4 active, 11 completed = 15 total
@@ -971,7 +972,7 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
       title: "Child A",
       repoOwner: "acme",
       repoName: "web-app",
-      model: "anthropic/claude-sonnet-4-6",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       baseBranch: null,
       status: "created",
@@ -989,7 +990,7 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
       title: "Child B",
       repoOwner: "acme",
       repoName: "web-app",
-      model: "anthropic/claude-sonnet-4-6",
+      model: TEST_MODELS.default,
       reasoningEffort: null,
       baseBranch: null,
       status: "completed",

@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import * as matchers from "@testing-library/jest-dom/matchers";
 import { MetadataSection as MetadataSectionComponent } from "./metadata-section";
 import { toast } from "sonner";
+import { getModelDisplayName, TEST_MODELS } from "@open-inspect/shared/models";
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
@@ -46,7 +47,7 @@ describe("MetadataSection", () => {
     render(
       <MetadataSection
         createdAt={Date.now()}
-        model="anthropic/claude-opus-4-6"
+        model={TEST_MODELS.reasoning}
         baseBranch="main"
         branchName={branchName}
         repoOwner={repoOwner}
@@ -70,14 +71,14 @@ describe("MetadataSection", () => {
     render(
       <MetadataSection
         createdAt={Date.now()}
-        model="anthropic/claude-opus-4-6"
+        model={TEST_MODELS.reasoning}
         reasoningEffort="high"
         baseBranch="main"
       />
     );
 
     expect(screen.getByText("Model").nextElementSibling).toHaveTextContent(
-      "Claude Opus 4.6 · high"
+      `${getModelDisplayName(TEST_MODELS.reasoning)} · high`
     );
   });
 

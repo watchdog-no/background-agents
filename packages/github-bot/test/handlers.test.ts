@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type {
   Env,
@@ -19,7 +20,7 @@ vi.mock("../src/github-auth", async (importOriginal) => ({
 
 vi.mock("../src/utils/integration-config", () => ({
   getGitHubConfig: vi.fn().mockResolvedValue({
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     harness: "opencode",
     reasoningEffort: null,
     autoReviewOnOpen: true,
@@ -31,7 +32,7 @@ vi.mock("../src/utils/integration-config", () => ({
 }));
 
 const defaultConfig: ResolvedGitHubConfig = {
-  model: "anthropic/claude-haiku-4-5",
+  model: TEST_MODELS.default,
   harness: "opencode",
   reasoningEffort: null,
   autoReviewOnOpen: true,
@@ -77,7 +78,7 @@ function createMockEnv(): Env {
     }
     if (url === "https://internal/model-preferences?strict=true") {
       return Promise.resolve(
-        Response.json({ enabledModels: ["anthropic/claude-haiku-4-5", "openai/gpt-5.6-sol"] })
+        Response.json({ enabledModels: [TEST_MODELS.default, "openai/gpt-5.6-sol"] })
       );
     }
     if (url === "https://internal/sessions") {
@@ -104,7 +105,7 @@ function createMockEnv(): Env {
     GITHUB_KV: { get: vi.fn(), put: vi.fn() },
     CONTROL_PLANE: { fetch: controlPlaneFetch },
     DEPLOYMENT_NAME: "test",
-    DEFAULT_MODEL: "anthropic/claude-haiku-4-5",
+    DEFAULT_MODEL: TEST_MODELS.default,
     GITHUB_BOT_USERNAME: "test-bot[bot]",
     GITHUB_APP_ID: "12345",
     GITHUB_APP_PRIVATE_KEY: "test-key",
@@ -613,13 +614,17 @@ describe.each([
   });
 
   it("applies a reasoning-only flag to the configured model without loading enabled models", async () => {
+    vi.mocked(getGitHubConfig).mockResolvedValue({
+      ...defaultConfig,
+      model: TEST_MODELS.reasoning,
+    });
     const env = createMockEnv();
 
     await run(env, createMockLogger(), "@test-bot[bot] !reasoning high fix it");
 
     expect(modelPreferencesFetched(env)).toBe(false);
     expect(sessionCreateBody(getControlPlaneFetch(env))).toMatchObject({
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.reasoning,
       reasoningEffort: "high",
     });
   });
@@ -635,7 +640,7 @@ describe.each([
 
     expect(modelPreferencesFetched(env)).toBe(false);
     const cpFetch = getControlPlaneFetch(env);
-    expect(sessionCreateBody(cpFetch).model).toBe("anthropic/claude-haiku-4-5");
+    expect(sessionCreateBody(cpFetch).model).toBe(TEST_MODELS.default);
     expect(promptSendBody(cpFetch).content).toContain("!model openai/gpt-5.6-sol");
   });
 
@@ -650,7 +655,7 @@ describe.each([
       name: "unsupported reasoning",
       body: "@test-bot[bot] !reasoning low fix it",
       reason: "invalid_inline_flags",
-      message: "Reasoning effort `low` is not valid for `anthropic/claude-haiku-4-5`.",
+      message: `Reasoning effort \`low\` is not valid for \`${TEST_MODELS.default}\`.`,
     },
     {
       name: "a duplicate flag",
@@ -982,7 +987,7 @@ describe("handlePullRequestOpened", () => {
   it("uses config.model instead of env.DEFAULT_MODEL", async () => {
     vi.mocked(getGitHubConfig).mockResolvedValue({
       ...defaultConfig,
-      model: "anthropic/claude-opus-4-6",
+      model: TEST_MODELS.default,
     });
     const env = createMockEnv();
     const log = createMockLogger();
@@ -991,13 +996,13 @@ describe("handlePullRequestOpened", () => {
 
     const cpFetch = getControlPlaneFetch(env);
     const sessionBody = sessionCreateBody(cpFetch);
-    expect(sessionBody.model).toBe("anthropic/claude-opus-4-6");
+    expect(sessionBody.model).toBe(TEST_MODELS.default);
   });
 
   it("passes reasoningEffort from config to session creation", async () => {
     vi.mocked(getGitHubConfig).mockResolvedValue({
       ...defaultConfig,
-      model: "anthropic/claude-opus-4-6",
+      model: TEST_MODELS.reasoning,
       reasoningEffort: "high",
     });
     const env = createMockEnv();
@@ -1685,8 +1690,8 @@ describe("integration config", () => {
   it("uses config.model in session creation", async () => {
     vi.mocked(getGitHubConfig).mockResolvedValue({
       ...defaultConfig,
-      model: "anthropic/claude-opus-4-6",
-      reasoningEffort: "low",
+      model: TEST_MODELS.reasoning,
+      reasoningEffort: "high",
     });
     const env = createMockEnv();
     const log = createMockLogger();
@@ -1695,8 +1700,8 @@ describe("integration config", () => {
 
     const cpFetch = getControlPlaneFetch(env);
     const sessionBody = sessionCreateBody(cpFetch);
-    expect(sessionBody.model).toBe("anthropic/claude-opus-4-6");
-    expect(sessionBody.reasoningEffort).toBe("low");
+    expect(sessionBody.model).toBe(TEST_MODELS.reasoning);
+    expect(sessionBody.reasoningEffort).toBe("high");
   });
 
   it("always sends a harness, defaulting to the built-in one when unconfigured", async () => {
@@ -1712,7 +1717,7 @@ describe("integration config", () => {
   it("sends the configured harness for every session-creating trigger", async () => {
     vi.mocked(getGitHubConfig).mockResolvedValue({
       ...defaultConfig,
-      model: "anthropic/claude-opus-4-6",
+      model: TEST_MODELS.default,
       harness: "claude",
     });
     const env = createMockEnv();
@@ -1847,7 +1852,7 @@ describe("integration config", () => {
     // Fail-closed defaults (enabledRepos: [], autoReviewOnOpen: false) cause the
     // handler to return early — no session created, no webhook processed.
     vi.mocked(getGitHubConfig).mockResolvedValue({
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       harness: "opencode",
       reasoningEffort: null,
       autoReviewOnOpen: false,
@@ -1876,7 +1881,7 @@ describe("integration config", () => {
     vi.mocked(getGitHubConfig).mockResolvedValue({
       ...defaultConfig,
       enabledRepos: null,
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
     });
     const env = createMockEnv();
     const log = createMockLogger();

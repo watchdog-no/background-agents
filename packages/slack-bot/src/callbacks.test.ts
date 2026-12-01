@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { computeHmacHex } from "@open-inspect/shared/auth";
@@ -40,7 +41,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     DEPLOYMENT_NAME: "test",
     CONTROL_PLANE_URL: "https://control-plane.test",
     WEB_APP_URL: "https://app.test",
-    DEFAULT_MODEL: "anthropic/claude-haiku-4-5",
+    DEFAULT_MODEL: TEST_MODELS.default,
     CLASSIFICATION_MODEL: "anthropic/claude-haiku-4-5",
     SLACK_BOT_TOKEN: "xoxb-test",
     SLACK_SIGNING_SECRET: "signing-secret",
@@ -89,7 +90,7 @@ async function makeToolCallPayload(
       channel: "C123",
       threadTs: "111.222",
       repoFullName: "acme/app",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
     },
     ...overrides,
   };
@@ -348,7 +349,7 @@ describe("POST /callbacks/activity", () => {
         channel: "C123",
         threadTs: "111.222",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
       },
       ...overrides,
     };
@@ -460,7 +461,7 @@ describe("POST /callbacks/activity", () => {
         channel: "C123",
         threadTs: "111.222",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
       },
     });
 
@@ -514,7 +515,7 @@ describe("POST /callbacks/thread_closed", () => {
         sessionId: "session-1",
         repoId: "acme/app",
         repoFullName: "acme/app",
-        model: "openai/gpt-5.4",
+        model: TEST_MODELS.default,
         createdAt: 1,
         teamId: "team-a",
       });
@@ -747,7 +748,7 @@ describe("POST /callbacks/complete", () => {
         channel: "C123",
         threadTs: "111.222",
         repoFullName: "acme/app",
-        model: "anthropic/claude-haiku-4-5",
+        model: TEST_MODELS.default,
       },
       ...overrides,
     };
@@ -785,7 +786,7 @@ describe("POST /callbacks/complete", () => {
           channel: "C123",
           threadTs: "111.222",
           repoFullName: "acme/app",
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           extraNested: "preserve-me-too",
         },
       })
@@ -863,7 +864,7 @@ describe("POST /callbacks/complete", () => {
           channel: "C123",
           threadTs: "111.222",
           repoFullName: "acme/app",
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           automationId: "automation-1",
         },
       })
@@ -912,7 +913,7 @@ describe("POST /callbacks/automation-complete", () => {
       messageId: "msg-9",
       success: true,
       repoFullName: "acme/app",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       ...overrides,
     };
   }

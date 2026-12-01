@@ -5,10 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { FirstPromptDelivery } from "@/lib/first-prompt-delivery";
 import { DEFAULT_ATTACHMENT_ONLY_MESSAGE } from "./use-session-attachments";
 import { useFirstPromptLaunch } from "./use-first-prompt-launch";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 
 const input: Parameters<typeof useFirstPromptLaunch>[0] = {
   prompt: "  Fix the bug  ",
-  model: "openai/gpt-5.4",
+  model: TEST_MODELS.default,
   reasoningEffort: "high",
   hasAttachments: false,
   blocked: false,
@@ -192,7 +193,7 @@ describe("useFirstPromptLaunch", () => {
       request: {
         ...input,
         prompt: "New draft",
-        model: "openai/gpt-5.5",
+        model: TEST_MODELS.reasoning,
         reasoningEffort: "low",
         hasAttachments: false,
       },

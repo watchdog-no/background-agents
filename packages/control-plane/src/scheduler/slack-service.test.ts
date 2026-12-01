@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computeHmacHex, verifyCallbackSignature } from "@open-inspect/shared/auth";
 import type { AutomationRunRow } from "../db/automation-store";
@@ -10,7 +11,7 @@ const mockStore = { getInvocationById: vi.fn(), getById: vi.fn() };
 const mockSessionStoreGet = vi.fn();
 const mockTeamChannelBindingGet = vi.fn();
 const getGlobal = vi.fn();
-const sampleSlackAutomation = { model: "anthropic/claude-sonnet-4-6", reasoning_effort: null };
+const sampleSlackAutomation = { model: TEST_MODELS.default, reasoning_effort: null };
 
 function sampleRunRow(overrides: Partial<AutomationRunRow> = {}): AutomationRunRow {
   return {

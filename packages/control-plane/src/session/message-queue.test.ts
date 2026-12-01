@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it, vi } from "vitest";
 import { createTestBackgroundTasks } from "../background-tasks.test-support";
 import { fingerprintWebPrompt, SessionMessageQueue } from "./message-queue";
@@ -61,7 +62,7 @@ function createSession(overrides: Partial<SessionRow> = {}): SessionRow {
     current_sha: null,
     agent_session_id: null,
     harness: "opencode",
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     reasoning_effort: null,
     status: "active",
     status_revision: 1,
@@ -131,7 +132,7 @@ function deferred<T>() {
 it("creates a canonical SHA-256 web prompt fingerprint", async () => {
   const fingerprint = await fingerprintWebPrompt("part-1", {
     content: "hello",
-    model: "anthropic/claude-haiku-4-5",
+    model: TEST_MODELS.default,
     attachments: [{ name: "ignored-name.png", attachmentId: "up-1" }],
   });
 
@@ -139,7 +140,7 @@ it("creates a canonical SHA-256 web prompt fingerprint", async () => {
   await expect(
     fingerprintWebPrompt("part-1", {
       content: "hello",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       attachments: [{ name: "different-name.png", attachmentId: "up-1" }],
     })
   ).resolves.toBe(fingerprint);
@@ -528,7 +529,7 @@ describe("SessionMessageQueue", () => {
   it("rechecks native deployment admission before both insertion and dispatch", async () => {
     const h = buildQueue();
     h.repository.getSession.mockReturnValue(
-      createSession({ harness: "codex", model: "openai/gpt-6.1-sol" })
+      createSession({ harness: "codex", model: TEST_MODELS.codex })
     );
     h.getProviderAuthenticationError.mockResolvedValue("This model has been disabled.");
     await expect(
@@ -1198,7 +1199,7 @@ describe("SessionMessageQueue", () => {
         client_request_id: "request-1",
         request_fingerprint: await fingerprintWebPrompt("part-1", {
           content: "same",
-          model: "anthropic/claude-haiku-4-5",
+          model: TEST_MODELS.default,
           reasoningEffort: "high",
           attachments: [{ name: "shot.png", attachmentId: "up-1" }],
         }),
@@ -1208,7 +1209,7 @@ describe("SessionMessageQueue", () => {
     await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
       clientRequestId: "request-1",
       content: "same",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       reasoningEffort: "high",
       attachments: [{ name: "shot.png", attachmentId: "up-1" }],
     });
@@ -1644,7 +1645,7 @@ describe("SessionMessageQueue", () => {
     const sandboxWs = { readyState: 1 } as WebSocket;
     h.repository.getNextPendingMessage
       .mockReturnValueOnce(createMessage({ id: "blocked", model: "xai/grok-4.5" }))
-      .mockReturnValueOnce(createMessage({ id: "eligible", model: "anthropic/claude-haiku-4-5" }));
+      .mockReturnValueOnce(createMessage({ id: "eligible", model: TEST_MODELS.default }));
     h.getProviderAuthenticationError.mockImplementation(async (model) =>
       model === "xai/grok-4.5" ? "No xAI authentication is configured" : null
     );
@@ -2982,7 +2983,7 @@ describe("SessionMessageQueue", () => {
     it("does not store the identity of a request deduplicated during the strict-auth await", async () => {
       const h = buildQueue();
       h.repository.getSession.mockReturnValue(
-        createSession({ harness: "codex", model: "openai/gpt-6.1-sol" })
+        createSession({ harness: "codex", model: TEST_MODELS.codex })
       );
       const fingerprint = await fingerprintWebPrompt("part-1", staleRetry);
       h.getProviderAuthenticationError.mockImplementationOnce(async () => {
@@ -3010,7 +3011,7 @@ describe("SessionMessageQueue", () => {
     it("keeps an account linked while an admitted request awaited the strict-auth check", async () => {
       const h = buildQueue();
       h.repository.getSession.mockReturnValue(
-        createSession({ harness: "codex", model: "openai/gpt-6.1-sol" })
+        createSession({ harness: "codex", model: TEST_MODELS.codex })
       );
       h.getProviderAuthenticationError.mockImplementationOnce(async () => {
         // A concurrent request links the participant to an account during this await.

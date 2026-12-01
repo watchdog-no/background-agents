@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import type { SessionListRepository } from "@open-inspect/shared/types/repositories";
 import type { SessionStatus } from "@open-inspect/shared/types/sessions";
@@ -53,7 +54,7 @@ export async function seedMemorySession(id: string, options: MemorySessionOption
     repoName: repositories[0]?.repoName ?? null,
     repositories,
     environmentId,
-    model: "anthropic/claude-sonnet-4-6",
+    model: TEST_MODELS.default,
     reasoningEffort: null,
     baseBranch: repositories[0]?.baseBranch ?? null,
     status: options.status ?? "active",
