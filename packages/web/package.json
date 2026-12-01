@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@open-inspect/shared": "file:../shared",
-    "@pierre/diffs": "1.7.0",
+    "@pierre/diffs": "1.7.1",
     "@radix-ui/react-alert-dialog": "^1.2.1",
     "@radix-ui/react-checkbox": "^1.4.1",
     "@radix-ui/react-dialog": "^1.1.15",
@@ -48,7 +48,7 @@
     "react-dom": "^19.3.0",
     "react-markdown": "^10.1.0",
     "react-resizable-panels": "^4.24.1",
-    "recharts": "^3.11.0",
+    "recharts": "^3.11.1",
     "rehype-highlight": "^7.0.2",
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.1",
@@ -76,7 +76,7 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0",
-    "wrangler": "^4.166.0"
+    "wrangler": "^4.168.0"
   },
   "engines": {
     "node": ">=24.0.0"
