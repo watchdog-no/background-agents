@@ -106,6 +106,7 @@ import { ScmCredentialsService } from "./scm-credentials-service";
 import { ParticipantService } from "./participant-service";
 import { resolveCurrentGitHubAccessToken } from "./identity";
 import { CallbackNotificationService } from "./callback-notification-service";
+import { completeGitHubReviewStatus } from "./github-review-status";
 import { UserEnvResolver } from "./user-env-resolver";
 import { resolveSessionRepoId } from "./repo-id-resolution";
 import { createScheduler } from "../scheduler/factory";
@@ -422,6 +423,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     },
     env,
     completeAutomationRun: (completion) => scheduler.runComplete(completion),
+    completeGitHubReviewStatus: (params) => completeGitHubReviewStatus(env, db, log, params),
     log,
     getSessionId: () => resolvePublicSessionId(sessionCoreRepository.getSession(), durableObjectId),
   });

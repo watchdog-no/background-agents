@@ -20,6 +20,12 @@ export interface Env {
   /** Display name shown in user-visible bot messages and HTTP User-Agent headers. */
   APP_NAME?: string;
 
+  /**
+   * Base URL of the web app. Review commit statuses link to the review's session page; unset, the
+   * bot writes no review status.
+   */
+  WEB_APP_URL?: string;
+
   /** Default model ID for new sessions. */
   DEFAULT_MODEL: string;
 

@@ -1,6 +1,7 @@
 import {
   createSessionResponseSchema,
   sendPromptResponseSchema,
+  type GitHubReviewCallbackContext,
 } from "@open-inspect/shared/types/session-api";
 import type { HarnessId } from "@open-inspect/shared/harnesses";
 import { z } from "zod";
@@ -101,10 +102,19 @@ export async function sendPrompt(
   env: Env,
   traceId: string,
   sessionId: string,
-  params: { content: string; authorId: string }
+  params: {
+    content: string;
+    authorId: string;
+    /** The review's commit status, for the control plane to replace when the prompt ends. */
+    callbackContext?: GitHubReviewCallbackContext;
+  }
 ): Promise<string> {
   const url = `https://internal/sessions/${sessionId}/prompt`;
-  const bodyText = JSON.stringify({ content: params.content, source: "github" });
+  const bodyText = JSON.stringify({
+    content: params.content,
+    source: "github",
+    ...(params.callbackContext ? { callbackContext: params.callbackContext } : {}),
+  });
   const response = await signedControlPlaneFetch(env, {
     method: "POST",
     url,

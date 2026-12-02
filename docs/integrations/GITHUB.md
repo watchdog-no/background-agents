@@ -71,6 +71,33 @@ follow-up after a draft becomes ready, mention the bot in a PR comment.
 The agent can submit a general review comment, approve the PR, request changes, or add inline review
 comments when useful.
 
+### Review Status
+
+A review request or auto-review also writes an `open-inspect/review` commit status on the PR's head
+commit, linked to the review's session:
+
+| State     | When                                                                                     |
+| --------- | ---------------------------------------------------------------------------------------- |
+| `pending` | The review's session exists and its prompt is about to be sent                           |
+| `success` | The review's turn completed, whatever the review concluded                               |
+| `failure` | The turn did not finish (sandbox lost, timed out, cancelled) or the prompt never arrived |
+
+The GitHub bot writes `pending` with the main App's token and hands the head commit to the control
+plane with the review prompt; the control plane replaces it when the prompt ends. `success` means
+the agent's turn ended, not that a review was published. The status is fixed at the head commit the
+review was triggered on: a later push leaves the new head without one until its own review.
+
+When a newer review of the same PR replaces an earlier one on the same head, the earlier review's
+completion leaves the newer review's status alone. GitHub statuses have no compare-and-swap, so two
+reviews of the same head that race within moments can still leave a transient wrong state, which the
+surviving review's completion corrects.
+
+The status needs the App's **Commit statuses: Read & write** permission and the GitHub bot's
+`WEB_APP_URL` (the Cloudflare deploy sets it). Without either, reviews run without a status; a
+missing permission costs one refused write per review and is never retried. Branch protection can
+require the `open-inspect/review` context. `@mention` sessions and GitHub Event automations write no
+review status.
+
 When a review request or auto-review starts a new review session, Open-Inspect attempts to cancel
 the previous review session for that PR. Cancellation is best effort, so both reviews can run for a
 while: the older session may finish a turn it had already started, and if the cancel fails the new

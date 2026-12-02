@@ -12,9 +12,11 @@ For day-to-day usage, see the user-facing
 [GitHub integration guide](../../docs/integrations/GITHUB.md).
 
 The bot is a **webhook-to-session translator** — it verifies webhooks, posts an acknowledgment
-reaction, creates a session via the control plane, and sends a prompt. The agent in the sandbox
-handles all GitHub interaction (posting reviews, comments, pushing code) directly using the `gh`
-CLI.
+reaction, creates a session via the control plane, and sends a prompt. For a review request or
+auto-review it also writes a `pending` `open-inspect/review` commit status on the PR head, which the
+control plane replaces when the review prompt ends (see
+[Review Status](../../docs/integrations/GITHUB.md#review-status)). The agent in the sandbox handles
+all GitHub interaction (posting reviews, comments, pushing code) directly using the `gh` CLI.
 
 Webhook deliveries are deduplicated with Cloudflare KV using `X-GitHub-Delivery`, so GitHub retries
 and manual redeliveries do not create duplicate sessions.
@@ -81,6 +83,7 @@ set it to `true` and deploy again to add the `CONTROL_PLANE` binding.
 | `AUTOFIX_QUEUE`              | Queue                 | Durable handoff for pull request feedback eligible for Autofix                      |
 | `CONTROL_PLANE`              | Service binding       | Fetcher to the control plane worker                                                 |
 | `DEPLOYMENT_NAME`            | Plain text            | Deployment identifier for logging                                                   |
+| `WEB_APP_URL`                | Plain text (optional) | Web app base URL that review statuses link to; unset writes no review status        |
 | `DEFAULT_MODEL`              | Plain text            | Model ID for new sessions (e.g., `anthropic/claude-haiku-5-5`)                      |
 | `GITHUB_BOT_USERNAME`        | Plain text            | Bot's GitHub login (e.g., `my-app[bot]`) for @mention detection and loop prevention |
 | `GITHUB_REVIEWER_USERNAME`   | Plain text (optional) | Reviewer App login (e.g., `my-reviewer[bot]`); unset uses the main App              |
@@ -96,7 +99,8 @@ set it to `true` and deploy again to add the `CONTROL_PLANE` binding.
 The GitHub bot uses the same repository permissions configured for the main GitHub App setup. In
 particular, it requires:
 
-**Permissions**: `Pull requests: Read & write`, `Issues: Read & write`
+**Permissions**: `Pull requests: Read & write`, `Issues: Read & write`, and optionally
+`Commit statuses: Read & write` for the review status
 
 The control plane does not need Issues permission to label session-created pull requests; the
 required `Pull requests: Read & write` permission authorizes those label operations. See the

@@ -12,6 +12,7 @@ import {
 } from "./github-auth";
 import { resolveSessionTarget } from "./session-target";
 import { supersedeInFlightReview } from "./review-supersession";
+import { failReviewStart, startReviewStatus } from "./review-status";
 import { createSession, PromptDeliveryError, sendPrompt } from "./session-client";
 import { getGitHubConfig, type ResolvedGitHubConfig } from "./utils/integration-config";
 import { resolveModelSelection } from "./model-selection";
@@ -161,6 +162,8 @@ export async function startSession(
     reactionPath: string;
     /** `!model` / `!reasoning` flags parsed from the triggering comment, if any. */
     inlineFlags?: ParseInlinePromptFlagsResult;
+    /** A review's pull request head: the commit its `open-inspect/review` status is written on. */
+    headSha?: string;
     buildPrompt: (config: ResolvedGitHubConfig) => string;
   }
 ): Promise<HandlerResult> {
@@ -303,6 +306,24 @@ export async function startSession(
       });
 
       const isReview = action === "review" || action === "auto_review";
+      // Written before supersession cancels the previous review, so that review's completion
+      // finds this one's status on a shared head and leaves it alone.
+      const statusTarget =
+        isReview && params.headSha
+          ? {
+              ghToken,
+              userAgent,
+              repositoryId: repo.id,
+              repoOwner: owner,
+              repoName,
+              repositoryPath,
+              headSha: params.headSha,
+              sessionId,
+            }
+          : undefined;
+      const callbackContext = statusTarget
+        ? await startReviewStatus(env, log, statusTarget, meta)
+        : undefined;
       if (isReview) {
         // Best effort: a review must still run when the previous one cannot be
         // cancelled, or when supersession itself is unavailable.
@@ -333,8 +354,16 @@ export async function startSession(
         messageId = await sendPrompt(env, traceId, sessionId, {
           content: prompt,
           authorId: `github:${sender.id}`,
+          callbackContext,
         });
       } catch (err) {
+        // A prompt that never arrived has no completion to replace its pending status, so close
+        // it out here. failReviewStart leaves a newer review's status on a shared head alone, and
+        // a status this prompt's own completion already replaced. When the error hid a prompt the
+        // control plane did accept, its completion replaces this failure in turn.
+        if (statusTarget && callbackContext) {
+          await failReviewStart(env, log, statusTarget, meta);
+        }
         if (
           isReview &&
           err instanceof PromptDeliveryError &&

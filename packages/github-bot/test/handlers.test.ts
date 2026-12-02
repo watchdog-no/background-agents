@@ -16,6 +16,8 @@ vi.mock("../src/github-auth", async (importOriginal) => ({
   generateInstallationToken: vi.fn().mockResolvedValue("test-installation-token"),
   postReaction: vi.fn().mockResolvedValue(true),
   checkSenderPermission: vi.fn().mockResolvedValue({ hasPermission: true }),
+  postCommitStatus: vi.fn().mockResolvedValue(201),
+  readLatestCommitStatus: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock("../src/utils/integration-config", () => ({
@@ -50,7 +52,13 @@ import {
   isReviewRequestedForBot,
   reviewRequestLogins,
 } from "../src/handlers";
-import { generateInstallationToken, postReaction, checkSenderPermission } from "../src/github-auth";
+import {
+  generateInstallationToken,
+  postReaction,
+  checkSenderPermission,
+  postCommitStatus,
+  readLatestCommitStatus,
+} from "../src/github-auth";
 import { reviewCommentPayloadSchema } from "../src/payload-schemas";
 import { getGitHubConfig } from "../src/utils/integration-config";
 
@@ -221,6 +229,8 @@ beforeEach(() => {
   vi.mocked(generateInstallationToken).mockResolvedValue("test-installation-token");
   vi.mocked(postReaction).mockResolvedValue(true);
   vi.mocked(checkSenderPermission).mockResolvedValue({ hasPermission: true });
+  vi.mocked(postCommitStatus).mockResolvedValue(201);
+  vi.mocked(readLatestCommitStatus).mockResolvedValue(null);
   vi.mocked(getGitHubConfig).mockResolvedValue({ ...defaultConfig });
 });
 
@@ -2499,5 +2509,212 @@ describe("default environment targets", () => {
 
     const sessionBody = sessionCreateBody(getControlPlaneFetch(env));
     expect(sessionBody.environmentId).toBe("env_abc");
+  });
+});
+
+describe("review commit status", () => {
+  const HEAD_SHA = "0123456789abcdef0123456789abcdef01234567";
+  const SESSION_URL = "https://app.example.com/session/session-123";
+  const reviewPayload: ReviewRequestedPayload = {
+    ...reviewRequestedPayload,
+    pull_request: {
+      ...reviewRequestedPayload.pull_request,
+      head: { ...reviewRequestedPayload.pull_request.head, sha: HEAD_SHA },
+    },
+  };
+
+  function envWithWebApp(): Env {
+    return { ...createMockEnv(), WEB_APP_URL: "https://app.example.com/" };
+  }
+
+  it("writes pending before superseding and hands its commit to the prompt", async () => {
+    const env = envWithWebApp();
+    const cpFetch = getControlPlaneFetch(env);
+    let supersededBeforePending: boolean | undefined;
+    vi.mocked(postCommitStatus).mockImplementation(async () => {
+      supersededBeforePending = cpFetch.mock.calls.some(([url]) => url === SUPERSEDE_URL);
+      return 201;
+    });
+
+    await handleReviewRequested(env, createMockLogger(), reviewPayload, "trace-status");
+
+    expect(postCommitStatus).toHaveBeenCalledWith(
+      "test-installation-token",
+      {
+        repositoryPath: "acme/widgets",
+        sha: HEAD_SHA,
+        state: "pending",
+        context: "open-inspect/review",
+        description: "Review in progress",
+        targetUrl: SESSION_URL,
+      },
+      "Open-Inspect"
+    );
+    expect(supersededBeforePending).toBe(false);
+    const promptBody = findCallBody(cpFetch, /\/sessions\/session-123\/prompt$/);
+    expect(promptBody.callbackContext).toEqual({
+      source: "github_review",
+      repositoryId: 99,
+      repoOwner: "acme",
+      repoName: "widgets",
+      headSha: HEAD_SHA,
+    });
+  });
+
+  it("writes the status for an auto-review too", async () => {
+    const env = envWithWebApp();
+    const payload: PullRequestOpenedPayload = {
+      ...pullRequestOpenedPayload,
+      pull_request: {
+        ...pullRequestOpenedPayload.pull_request,
+        head: { ...pullRequestOpenedPayload.pull_request.head, sha: HEAD_SHA },
+      },
+    };
+
+    await handlePullRequestOpened(env, createMockLogger(), payload, "trace-auto");
+
+    expect(postCommitStatus).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ state: "pending", sha: HEAD_SHA }),
+      expect.any(String)
+    );
+  });
+
+  it("prompts without a callback when the pending write is refused", async () => {
+    const env = envWithWebApp();
+    vi.mocked(postCommitStatus).mockResolvedValue(403);
+
+    await expect(
+      handleReviewRequested(env, createMockLogger(), reviewPayload, "trace-no-permission")
+    ).resolves.toMatchObject({ outcome: "processed" });
+
+    const promptBody = findCallBody(getControlPlaneFetch(env), /\/sessions\/session-123\/prompt$/);
+    expect(promptBody).not.toHaveProperty("callbackContext");
+  });
+
+  it("writes no status without a web app URL", async () => {
+    await handleReviewRequested(createMockEnv(), createMockLogger(), reviewPayload, "trace-off");
+
+    expect(postCommitStatus).not.toHaveBeenCalled();
+  });
+
+  it("writes no status for a mention", async () => {
+    await handleIssueComment(envWithWebApp(), createMockLogger(), issueCommentPayload, "trace-m");
+
+    expect(postCommitStatus).not.toHaveBeenCalled();
+  });
+
+  it("fails its own status when the prompt is refused", async () => {
+    const env = envWithWebApp();
+    mockControlPlaneResponse(env, /\/sessions\/.+\/prompt$/, () =>
+      Response.json({ error: "sandbox", code: "SANDBOX_RECOVERY_REQUIRED" }, { status: 409 })
+    );
+    vi.mocked(readLatestCommitStatus).mockResolvedValue({
+      state: "pending",
+      targetUrl: SESSION_URL,
+    });
+
+    await expect(
+      handleReviewRequested(env, createMockLogger(), reviewPayload, "trace-refused")
+    ).rejects.toThrow("Prompt delivery failed: 409");
+
+    expect(postCommitStatus).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ state: "failure", description: "Review did not start" }),
+      expect.any(String)
+    );
+  });
+
+  it("leaves a newer review's status alone when the prompt is refused", async () => {
+    const env = envWithWebApp();
+    mockControlPlaneResponse(env, /\/sessions\/.+\/prompt$/, () =>
+      Response.json({ error: "sandbox", code: "SANDBOX_RECOVERY_REQUIRED" }, { status: 409 })
+    );
+    vi.mocked(readLatestCommitStatus).mockResolvedValue({
+      state: "pending",
+      targetUrl: "https://app.example.com/session/session-newer",
+    });
+
+    await expect(
+      handleReviewRequested(env, createMockLogger(), reviewPayload, "trace-newer")
+    ).rejects.toThrow();
+
+    expect(postCommitStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a newer review's status on the same head when displaced", async () => {
+    const env = envWithWebApp();
+    mockControlPlaneResponse(env, /\/sessions\/.+\/prompt$/, () =>
+      Response.json({ error: "replaced", code: "review_superseded" }, { status: 409 })
+    );
+    vi.mocked(readLatestCommitStatus).mockResolvedValue({
+      state: "pending",
+      targetUrl: "https://app.example.com/session/session-newer",
+    });
+
+    await expect(
+      handleReviewRequested(env, createMockLogger(), reviewPayload, "trace-displaced")
+    ).resolves.toEqual({ outcome: "skipped", skip_reason: "review_superseded" });
+
+    expect(postCommitStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails its own status when displaced by a review of another head", async () => {
+    const env = envWithWebApp();
+    mockControlPlaneResponse(env, /\/sessions\/.+\/prompt$/, () =>
+      Response.json({ error: "replaced", code: "review_superseded" }, { status: 409 })
+    );
+    vi.mocked(readLatestCommitStatus).mockResolvedValue({
+      state: "pending",
+      targetUrl: SESSION_URL,
+    });
+
+    await expect(
+      handleReviewRequested(env, createMockLogger(), reviewPayload, "trace-other-head")
+    ).resolves.toEqual({ outcome: "skipped", skip_reason: "review_superseded" });
+
+    expect(postCommitStatus).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ state: "failure", description: "Review did not start" }),
+      expect.any(String)
+    );
+  });
+
+  it("fails its own status when the prompt request errors before an answer", async () => {
+    const env = envWithWebApp();
+    mockControlPlaneResponse(env, /\/sessions\/.+\/prompt$/, () => {
+      throw new Error("network down");
+    });
+    vi.mocked(readLatestCommitStatus).mockResolvedValue({
+      state: "pending",
+      targetUrl: SESSION_URL,
+    });
+
+    await expect(
+      handleReviewRequested(env, createMockLogger(), reviewPayload, "trace-network")
+    ).rejects.toThrow("network down");
+
+    expect(postCommitStatus).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ state: "failure" }),
+      expect.any(String)
+    );
+  });
+
+  it("keeps a status the prompt's own completion already replaced", async () => {
+    const env = envWithWebApp();
+    mockControlPlaneResponse(env, /\/sessions\/.+\/prompt$/, () => {
+      throw new Error("response lost");
+    });
+    vi.mocked(readLatestCommitStatus).mockResolvedValue({
+      state: "success",
+      targetUrl: SESSION_URL,
+    });
+
+    await expect(
+      handleReviewRequested(env, createMockLogger(), reviewPayload, "trace-late")
+    ).rejects.toThrow("response lost");
+
+    expect(postCommitStatus).toHaveBeenCalledTimes(1);
   });
 });

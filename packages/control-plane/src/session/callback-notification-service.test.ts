@@ -64,6 +64,7 @@ function createTestHarness(overrides?: {
   env?: Partial<CallbackServiceEnv>;
   getSessionId?: () => string;
   completeAutomationRun?: CallbackServiceDeps["completeAutomationRun"];
+  completeGitHubReviewStatus?: CallbackServiceDeps["completeGitHubReviewStatus"];
 }) {
   const log = createMockLogger();
   const repository = createMockRepository();
@@ -97,6 +98,7 @@ function createTestHarness(overrides?: {
     log,
     getSessionId: overrides?.getSessionId ?? (() => "session-123"),
     completeAutomationRun: overrides?.completeAutomationRun,
+    completeGitHubReviewStatus: overrides?.completeGitHubReviewStatus,
     sleep,
   };
 
@@ -1720,6 +1722,71 @@ describe("CallbackNotificationService", () => {
         });
         expect(fetchMock).toHaveBeenCalledTimes(2);
       });
+    });
+  });
+
+  describe("notifyComplete — GitHub review status", () => {
+    const GITHUB_REVIEW_CONTEXT = {
+      source: "github_review",
+      repositoryId: 42,
+      repoOwner: "acme",
+      repoName: "app",
+      headSha: "a".repeat(40),
+    };
+
+    it("hands the review's outcome to the status writer, never to a bot", async () => {
+      const completeGitHubReviewStatus = vi.fn(async () => "written");
+      const h = createTestHarness({ completeGitHubReviewStatus });
+      h.repository.getMessageCallbackContext.mockReturnValue({
+        callback_context: JSON.stringify(GITHUB_REVIEW_CONTEXT),
+        source: "github",
+      });
+
+      await h.service.notifyComplete("msg-1", false, "Execution was cancelled");
+
+      expect(completeGitHubReviewStatus).toHaveBeenCalledWith({
+        sessionId: "session-123",
+        messageId: "msg-1",
+        context: GITHUB_REVIEW_CONTEXT,
+        success: false,
+        error: "Execution was cancelled",
+      });
+      expect(h.slackBot.fetch).not.toHaveBeenCalled();
+      expect(h.linearBot.fetch).not.toHaveBeenCalled();
+      expect(h.log.info).toHaveBeenCalledWith(
+        "callback.complete_delivery",
+        expect.objectContaining({ source: "github_review", outcome: "success" })
+      );
+    });
+
+    it("rejects a malformed review context without writing", async () => {
+      const completeGitHubReviewStatus = vi.fn(async () => "written");
+      const h = createTestHarness({ completeGitHubReviewStatus });
+      h.repository.getMessageCallbackContext.mockReturnValue({
+        callback_context: JSON.stringify({ ...GITHUB_REVIEW_CONTEXT, headSha: "main" }),
+        source: "github",
+      });
+
+      await h.service.notifyComplete("msg-1", true);
+
+      expect(completeGitHubReviewStatus).not.toHaveBeenCalled();
+      expect(h.slackBot.fetch).not.toHaveBeenCalled();
+      expect(h.log.info).toHaveBeenCalledWith(
+        "callback.complete_delivery",
+        expect.objectContaining({ reject_reason: "invalid_callback_context" })
+      );
+    });
+
+    it("sends no tool-call progress for a review", async () => {
+      const h = createTestHarness();
+      h.repository.getMessageCallbackContext.mockReturnValue({
+        callback_context: JSON.stringify(GITHUB_REVIEW_CONTEXT),
+        source: "github",
+      });
+
+      await h.service.notifyToolCall("msg-1", { type: "tool_call", tool: "bash", callId: "c1" });
+
+      expect(h.slackBot.fetch).not.toHaveBeenCalled();
     });
   });
 

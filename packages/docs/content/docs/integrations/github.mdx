@@ -78,6 +78,8 @@ flowchart TB
 
 **What it posts.** A general review comment, an approval, a request for changes, or inline review comments, depending on what the agent finds.
 
+**Review status.** A review request or auto-review also reports its progress as an `open-inspect/review` commit status on the PR's head commit. It is `pending` while the review runs, `success` once the review's turn completes (whatever the review concluded), and `failure` when the turn does not finish: the sandbox is lost, the turn times out or is cancelled, or the review never starts. The status links to the review's session, and branch protection can require it. It needs the GitHub App's **Commit statuses: Read & write** permission; without it, reviews run without a status. Mentions do not write one.
+
 **Replacing an earlier review.** When a review request or auto-review starts a new review of a PR, OpenInspect attempts to cancel that PR's previous review. Cancellation is best effort, so both reviews can run for a while: the earlier one may finish a turn it had already started, and if the cancel fails the new review still runs and the cancel is retried on the PR's next review. Mentions are independent and are never cancelled by a review.
 
 ## @mention actions

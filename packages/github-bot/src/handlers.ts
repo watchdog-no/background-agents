@@ -87,6 +87,7 @@ export async function handleReviewRequested(
     title: `GitHub: Review PR #${pr.number}`,
     action: "review",
     reactionPath: `issues/${pr.number}`,
+    headSha: pr.head.sha,
     buildPrompt: (config) =>
       buildCodeReviewPrompt({
         owner: repo.owner.login,
@@ -124,6 +125,7 @@ export async function handlePullRequestOpened(
     title: `GitHub: Review PR #${pr.number}`,
     action: "auto_review",
     reactionPath: `issues/${pr.number}`,
+    headSha: pr.head.sha,
     buildPrompt: (config) =>
       buildCodeReviewPrompt({
         owner: repo.owner.login,

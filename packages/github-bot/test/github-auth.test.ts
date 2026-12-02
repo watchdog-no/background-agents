@@ -5,6 +5,7 @@ import {
   postReaction,
   postIssueComment,
   checkSenderPermission,
+  readLatestCommitStatus,
   GITHUB_API_REQUEST_TIMEOUT_MS,
 } from "../src/github-auth";
 
@@ -397,5 +398,55 @@ describe("checkSenderPermission", () => {
 
     await expect(resultPromise).resolves.toEqual({ hasPermission: false, error: true });
     expect(timeoutSpy).toHaveBeenCalledWith(GITHUB_API_REQUEST_TIMEOUT_MS);
+  });
+});
+
+describe("readLatestCommitStatus", () => {
+  const originalFetch = globalThis.fetch;
+  const params = { repositoryPath: "acme/widgets", sha: "abc", context: "open-inspect/review" };
+  const page = (n: number) =>
+    `https://api.github.com/repos/acme/widgets/commits/abc/statuses?per_page=100&page=${n}`;
+
+  beforeEach(() => {
+    globalThis.fetch = vi.fn();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it("reads past a full page of other contexts' statuses", async () => {
+    const others = Array.from({ length: 100 }, (_, i) => ({
+      context: `ci/${i}`,
+      state: "success",
+      target_url: null,
+    }));
+    vi.mocked(globalThis.fetch).mockImplementation(async (input) =>
+      String(input) === page(1)
+        ? Response.json(others)
+        : Response.json([
+            { context: "open-inspect/review", state: "pending", target_url: "https://x/session/s" },
+          ])
+    );
+
+    await expect(readLatestCommitStatus("token", params)).resolves.toEqual({
+      state: "pending",
+      targetUrl: "https://x/session/s",
+    });
+    expect(globalThis.fetch).toHaveBeenCalledWith(page(2), expect.anything());
+  });
+
+  it("returns null once a short page ends the listing", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(Response.json([]));
+
+    await expect(readLatestCommitStatus("token", params)).resolves.toBeNull();
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns undefined when a page cannot be read", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 502 }));
+
+    await expect(readLatestCommitStatus("token", params)).resolves.toBeUndefined();
   });
 });

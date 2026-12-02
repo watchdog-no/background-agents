@@ -924,6 +924,7 @@ export function planWorkers(s, resources) {
         services: serviceBinding(s, "CONTROL_PLANE", n.controlPlane),
         queues: { producers: [{ binding: "AUTOFIX_QUEUE", queue: n.queues.githubAutofix }] },
         vars: {
+          WEB_APP_URL: u.webAppUrl,
           DEPLOYMENT_NAME: s.deploymentName,
           APP_NAME: s.appName,
           DEFAULT_MODEL: s.githubBotDefaultModel,

@@ -331,7 +331,8 @@ GitHub OAuth sign-in, but its client pair is optional when Google is the only si
      session-created pull requests)_
    - Metadata: **Read-only**
    - If enabling the GitHub bot, also grant Actions: **Read-only** _(workflow-run automations)_,
-     Checks: **Read-only** _(check-suite automations)_, and Issues: **Read & Write**.
+     Checks: **Read-only** _(check-suite automations)_, Issues: **Read & Write**, and Commit
+     statuses: **Read & Write** _(review status on reviewed PRs)_.
    - If PR-event automations will post a commit status, also grant Commit statuses: **Read &
      Write**. Adding it to an existing App takes effect only after each installation's owner
      approves the permission request.
