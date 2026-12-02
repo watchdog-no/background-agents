@@ -7,6 +7,7 @@ import { AnalyticsHeader } from "@/components/analytics/analytics-header";
 import { AnalyticsOverviewTab } from "@/components/analytics/analytics-overview-tab";
 import { AnalyticsPeopleTab } from "@/components/analytics/analytics-people-tab";
 import { AnalyticsPullRequestsTab } from "@/components/analytics/analytics-pull-requests-tab";
+import { AnalyticsReliabilityTab } from "@/components/analytics/analytics-reliability-tab";
 import { AnalyticsUsageTab } from "@/components/analytics/analytics-usage-tab";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -121,6 +122,9 @@ function AnalyticsContent() {
               </TabsContent>
               <TabsContent value="people">
                 <AnalyticsPeopleTab dashboard={dashboard} filterKey={filterKey} />
+              </TabsContent>
+              <TabsContent value="reliability">
+                <AnalyticsReliabilityTab dashboard={dashboard} />
               </TabsContent>
             </div>
           ) : loading ? (

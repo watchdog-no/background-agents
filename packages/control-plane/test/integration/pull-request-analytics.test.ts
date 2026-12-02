@@ -64,6 +64,8 @@ async function seedSession(input: {
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
     dailyCosts: [],
+    dailyTurnOutcomes: [],
+    failedTurns: [],
   });
 }
 

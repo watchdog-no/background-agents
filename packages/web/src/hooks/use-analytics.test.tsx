@@ -65,6 +65,13 @@ const snapshot = {
   },
   runs: [],
   spend: { daily: [], sources: [] },
+  reliability: {
+    daily: [],
+    sources: [],
+    reasons: [],
+    recent: [],
+    automationRuns: { runs: 0, failed: 0 },
+  },
 } satisfies AnalyticsDashboardResponse;
 
 describe("useAnalyticsDashboard", () => {

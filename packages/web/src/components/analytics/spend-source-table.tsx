@@ -5,20 +5,18 @@ import type {
   AnalyticsSpendSourceEntry,
 } from "@open-inspect/shared/types/analytics";
 import {
+  findReliabilitySource,
   formatAnalyticsCost,
   formatAnalyticsCount,
+  formatAnalyticsErrorRate,
   formatAnalyticsRatio,
+  getSourceRowKey,
   getSpendChange,
   getSpendSourceLabel,
+  getTurnErrorRate,
 } from "@/lib/analytics";
 import { AnalyticsTable, type AnalyticsTableColumn } from "./analytics-table";
 import { SourceSwatch } from "./spend-per-day-chart";
-
-function spendSourceKey(entry: AnalyticsSpendSourceEntry): string {
-  return entry.source === "automation"
-    ? `automation:${entry.automationId ?? "deleted"}`
-    : entry.source;
-}
 
 function formatSpendChange(change: number | null): string {
   if (change === null) return "New";
@@ -33,6 +31,10 @@ export function AnalyticsSpendSourceTable({
 }) {
   const entries = dashboard.spend.sources.filter((entry) => entry.cost > 0);
   const total = entries.reduce((sum, entry) => sum + entry.cost, 0);
+  const errorRate = (entry: AnalyticsSpendSourceEntry) => {
+    const reliability = findReliabilitySource(dashboard, entry);
+    return reliability ? getTurnErrorRate(reliability) : null;
+  };
   const columns: AnalyticsTableColumn<AnalyticsSpendSourceEntry>[] = [
     {
       id: "source",
@@ -76,6 +78,14 @@ export function AnalyticsSpendSourceTable({
       cell: (entry) => formatAnalyticsCost(entry.cost / entry.runs),
     },
     {
+      id: "errorRate",
+      header: "Error rate",
+      align: "right",
+      hideBelow: "lg",
+      sortValue: (entry) => errorRate(entry),
+      cell: (entry) => formatAnalyticsErrorRate(errorRate(entry)),
+    },
+    {
       id: "change",
       header: "vs previous",
       align: "right",
@@ -89,7 +99,7 @@ export function AnalyticsSpendSourceTable({
       label="Spend by source"
       rows={entries}
       columns={columns}
-      rowKey={spendSourceKey}
+      rowKey={getSourceRowKey}
       initialSort={{ columnId: "cost", direction: "desc" }}
       emptyMessage="No spend recorded for this range."
     />

@@ -10,6 +10,8 @@ export interface AnalyticsRankedRow {
   value: number;
   display: string;
   secondary?: ReactNode;
+  /** A line of context under the bar. */
+  caption?: ReactNode;
 }
 
 /**
@@ -67,6 +69,11 @@ export function AnalyticsRankedBars({
                   }}
                 />
               </span>
+              {row.caption ? (
+                <span className="mt-1 block truncate text-xs text-muted-foreground">
+                  {row.caption}
+                </span>
+              ) : null}
             </>
           );
           return (

@@ -1,5 +1,7 @@
 import type {
   AnalyticsDailySpendPoint,
+  AnalyticsSourceRowKey,
+  AnalyticsSpendSource,
   AnalyticsSpendResponse,
   AnalyticsSpendSourceEntry,
 } from "@open-inspect/shared/types/analytics";
@@ -11,7 +13,7 @@ import { analyticsVisibilityPredicate, type SessionReadScope } from "./session-v
 import type { SqlDatabase, SqlResult, SqlStatement } from "./sql-database";
 import { MS_PER_DAY, utcDateFromDayIndex } from "./utc-day";
 
-const spendSourceSchema = z.enum(ANALYTICS_SPEND_SOURCES);
+export const spendSourceSchema = z.enum(ANALYTICS_SPEND_SOURCES);
 
 const dailyRowSchema = z.object({
   day_index: z.number(),
@@ -29,25 +31,39 @@ const sourceRowSchema = z.object({
 });
 
 /** The root decides the source; a sub-session whose root row is gone falls back to its own. */
-const SPEND_FROM = `session_usage_daily d
+export const USAGE_FROM = `session_usage_daily d
   JOIN sessions s ON s.id = d.session_id
   LEFT JOIN sessions r ON r.id = s.root_session_id`;
 
-const ROOT_SPAWN_SOURCE = "COALESCE(r.spawn_source, s.spawn_source)";
+export const ROOT_SPAWN_SOURCE = "COALESCE(r.spawn_source, s.spawn_source)";
 
-const SPEND_SOURCE_EXPRESSION = `CASE
+export const SPEND_SOURCE_EXPRESSION = `CASE
   WHEN ${ROOT_SPAWN_SOURCE} = 'github-bot'
     THEN CASE WHEN COALESCE(r.github_review, s.github_review) = 1
       THEN 'github-review' ELSE 'github-mention' END
   ELSE ${ROOT_SPAWN_SOURCE}
 END`;
 
+/** The automation a cost belongs to, when its root session was started by one. */
+export const ROOT_AUTOMATION_ID = `CASE WHEN ${ROOT_SPAWN_SOURCE} = 'automation'
+  THEN COALESCE(r.automation_id, s.automation_id) END`;
+
 /** The UTC days a window touches, and the equally long run of days before them. */
-function getSpendWindowDays(filters: Pick<AnalyticsFilters, "startAt" | "endAt">) {
+export function getSpendWindowDays(filters: Pick<AnalyticsFilters, "startAt" | "endAt">) {
   const firstDay = Math.floor(filters.startAt / MS_PER_DAY);
   const lastDay = Math.floor((filters.endAt - 1) / MS_PER_DAY);
   const dayCount = lastDay - firstDay + 1;
   return { firstDay, lastDay, previousFirstDay: firstDay - dayCount };
+}
+
+export function decodeSourceRowKey(row: {
+  source: AnalyticsSpendSource;
+  automation_id: string | null;
+  automation_name: string | null;
+}): AnalyticsSourceRowKey {
+  return row.source === "automation"
+    ? { source: row.source, automationId: row.automation_id, automationName: row.automation_name }
+    : { source: row.source };
 }
 
 export class SpendAnalyticsStore {
@@ -57,6 +73,7 @@ export class SpendAnalyticsStore {
     private readonly mode: TeamsEnforcementMode
   ) {}
 
+  /** Days without cost are skipped: a day of only free turns is no spend and no run. */
   prepare(filters: AnalyticsFilters): [SqlStatement, SqlStatement] {
     const { firstDay, lastDay, previousFirstDay } = getSpendWindowDays(filters);
     const scope = scopePredicate(filters.scope, "s.spawn_source");
@@ -66,8 +83,8 @@ export class SpendAnalyticsStore {
     const daily = this.db
       .prepare(
         `SELECT d.day_index, ${SPEND_SOURCE_EXPRESSION} AS source, SUM(d.cost_usd) AS cost
-         FROM ${SPEND_FROM}
-         WHERE d.day_index BETWEEN ? AND ? ${filtersSql}
+         FROM ${USAGE_FROM}
+         WHERE d.day_index BETWEEN ? AND ? AND d.cost_usd > 0 ${filtersSql}
          GROUP BY d.day_index, source
          ORDER BY d.day_index ASC, source ASC`
       )
@@ -77,13 +94,12 @@ export class SpendAnalyticsStore {
       .prepare(
         `WITH attributed AS (
            SELECT ${SPEND_SOURCE_EXPRESSION} AS source,
-                  CASE WHEN ${ROOT_SPAWN_SOURCE} = 'automation'
-                    THEN COALESCE(r.automation_id, s.automation_id) END AS automation_id,
+                  ${ROOT_AUTOMATION_ID} AS automation_id,
                   COALESCE(s.root_session_id, s.id) AS run_id,
                   d.day_index,
                   d.cost_usd
-           FROM ${SPEND_FROM}
-           WHERE d.day_index BETWEEN ? AND ? ${filtersSql}
+           FROM ${USAGE_FROM}
+           WHERE d.day_index BETWEEN ? AND ? AND d.cost_usd > 0 ${filtersSql}
          )
          SELECT attributed.source,
                 attributed.automation_id,
@@ -129,17 +145,11 @@ export class SpendAnalyticsStore {
   }
 
   private decodeSources(result: SqlResult | undefined): AnalyticsSpendSourceEntry[] {
-    return parseRows(result?.results, sourceRowSchema, "analytics spend source row").map((row) => {
-      const totals = { runs: row.runs, cost: row.cost, previousCost: row.previous_cost };
-      if (row.source === "automation") {
-        return {
-          ...totals,
-          source: row.source,
-          automationId: row.automation_id,
-          automationName: row.automation_name,
-        };
-      }
-      return { ...totals, source: row.source };
-    });
+    return parseRows(result?.results, sourceRowSchema, "analytics spend source row").map((row) => ({
+      runs: row.runs,
+      cost: row.cost,
+      previousCost: row.previous_cost,
+      ...decodeSourceRowKey(row),
+    }));
   }
 }

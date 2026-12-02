@@ -131,6 +131,8 @@ async function seedFixture(): Promise<void> {
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
       dailyCosts: [],
+      dailyTurnOutcomes: [],
+      failedTurns: [],
     });
   }
   await env.DB.prepare(

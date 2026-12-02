@@ -181,21 +181,85 @@ interface AnalyticsSpendTotals {
   previousCost: number;
 }
 
+/** A source, or for automations, one automation. */
+export type AnalyticsSourceRowKey =
+  | { source: Exclude<AnalyticsSpendSource, "automation"> }
+  | {
+      source: "automation";
+      /** Null when the automation no longer exists. */
+      automationId: string | null;
+      automationName: string | null;
+    };
+
 /** One row per source, except automations, which get one row per automation. */
-export type AnalyticsSpendSourceEntry = AnalyticsSpendTotals &
-  (
-    | { source: Exclude<AnalyticsSpendSource, "automation"> }
-    | {
-        source: "automation";
-        /** Null when the automation no longer exists. */
-        automationId: string | null;
-        automationName: string | null;
-      }
-  );
+export type AnalyticsSpendSourceEntry = AnalyticsSpendTotals & AnalyticsSourceRowKey;
 
 export interface AnalyticsSpendResponse {
   daily: AnalyticsDailySpendPoint[];
   sources: AnalyticsSpendSourceEntry[];
+}
+
+// ─── Reliability ─────────────────────────────────────────────────────────────
+//
+// A turn is one prompt's run to completion; it fails when it ends with an
+// error, including a stop or cancellation. Turns are booked on the UTC day
+// they finished and attributed to a source as spend is.
+
+export interface AnalyticsTurnOutcomes {
+  turns: number;
+  failedTurns: number;
+}
+
+export interface AnalyticsDailyTurnOutcomePoint {
+  date: string;
+  /** Finished turns that day by source; sources without turns are absent. */
+  sources: Partial<Record<AnalyticsSpendSource, AnalyticsTurnOutcomes>>;
+}
+
+interface AnalyticsReliabilityTotals extends AnalyticsTurnOutcomes {
+  /** What the failed turns cost. */
+  failedCost: number;
+  /** Turns in the equally long window just before this one. */
+  previous: AnalyticsTurnOutcomes;
+}
+
+/** Keyed like spend sources: one row per source, except automations, one per automation. */
+export type AnalyticsReliabilitySourceEntry = AnalyticsReliabilityTotals & AnalyticsSourceRowKey;
+
+/** Failed turns sharing the first line of their error. */
+export interface AnalyticsFailureReasonEntry {
+  reason: string;
+  failures: number;
+  cost: number;
+  /** The source with the most of these failures. */
+  topSource: AnalyticsSpendSource;
+  lastFailedAt: number;
+}
+
+export interface AnalyticsRecentFailure {
+  messageId: string;
+  failedAt: number;
+  source: AnalyticsSpendSource;
+  sessionId: string;
+  sessionTitle: string | null;
+  reason: string;
+  cost: number;
+}
+
+/** Automation runs that finished in the window, counting only runs with a session. */
+export interface AnalyticsAutomationRunOutcomes {
+  runs: number;
+  failed: number;
+}
+
+export interface AnalyticsReliabilityResponse {
+  daily: AnalyticsDailyTurnOutcomePoint[];
+  sources: AnalyticsReliabilitySourceEntry[];
+  /** The most frequent reasons, most failures first. */
+  reasons: AnalyticsFailureReasonEntry[];
+  /** The latest failed turns, newest first. */
+  recent: AnalyticsRecentFailure[];
+  automationRuns: AnalyticsAutomationRunOutcomes;
 }
 
 // ─── Pull-request analytics ──────────────────────────────────────────────────
@@ -276,7 +340,10 @@ export interface AnalyticsPullRequestsResponse {
 export interface AnalyticsDashboardResponse {
   /** Request time used to anchor the window and open-PR age calculations. */
   generatedAt: number;
-  /** Half-open interval [startAt, endAt) shared by every windowed metric. */
+  /**
+   * Half-open interval [startAt, endAt). Session and pull-request metrics use it exactly;
+   * per-day usage (`spend`, `reliability`) covers every whole UTC day it touches.
+   */
   window: {
     days: AnalyticsDays;
     scope: AnalyticsScope;
@@ -297,4 +364,5 @@ export interface AnalyticsDashboardResponse {
   pullRequests: AnalyticsPullRequestsResponse;
   runs: SessionRun[];
   spend: AnalyticsSpendResponse;
+  reliability: AnalyticsReliabilityResponse;
 }

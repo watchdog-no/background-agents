@@ -16,7 +16,7 @@ relatedCode:
   - packages/control-plane/src/routes/analytics.ts
 ---
 
-The Analytics page in the sidebar shows usage across sessions, repositories, and users for a chosen window, plus outcomes for the pull requests those sessions opened. It has five tabs: **Overview**, **Usage**, **Cost**, **Pull requests**, and **People**.
+The Analytics page in the sidebar shows usage across sessions, repositories, and users for a chosen window, plus outcomes for the pull requests those sessions opened. It has six tabs: **Overview**, **Usage**, **Cost**, **Pull requests**, **People**, and **Reliability**.
 
 ## Who can view it
 
@@ -80,7 +80,7 @@ The numbers across the top:
 
 **Spend per day** charts cost on the UTC day it was incurred, stacked by source. Unlike **Spend**, which counts sessions created in the window, a long session's cost is spread over the days it ran. Cost recorded before per-day tracking was added is booked on its session's creation day.
 
-**By source** lists what started the work: User / app, Slack, Linear, **Code review** (GitHub bot review requests), **PR @mention** (GitHub bot comment mentions), and each automation on its own row. A sub-session's cost counts toward the source of the root session that spawned it, so choose the All scope to include sub-session spend. For each source the table shows runs (root sessions that incurred cost in the window), spend, share of the total, spend per run, and the change from the equally long period just before the window.
+**By source** lists what started the work: User / app, Slack, Linear, **Code review** (GitHub bot review requests), **PR @mention** (GitHub bot comment mentions), and each automation on its own row. A sub-session's cost counts toward the source of the root session that spawned it, so choose the All scope to include sub-session spend. For each source the table shows runs (root sessions that incurred cost in the window), spend, share of the total, spend per run, the turn error rate (defined under [Reliability](#reliability)), and the change in spend from the equally long period just before the window.
 
 **By model**, **By provider**, and **By harness** list sessions, cost, and cost per session for each, sorted by cost. The provider table also shows how many sessions ran **On subscription**; the harness table shows the completion rate. Narrow screens hide secondary columns such as PRs and cache hit ratio.
 
@@ -125,6 +125,26 @@ A sortable table of usage per person. Click any column heading to sort; click ag
 | **Last active**    | Relative time of the person's most recent session activity.                                                                        |
 
 **People by source** is the same breakdown as **Where sessions start** on the Usage tab.
+
+## Reliability
+
+A turn is one prompt sent to a session. It fails when it ends with an error instead of completing, including when it is stopped or cancelled (even while still queued), the sandbox stops responding, or the session's spend limit is reached. Turns are counted on the UTC day they finished and attributed to a source the same way as spend on the Cost tab.
+
+| Number                     | Value                                                                                                                                  |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **Turn error rate**        | Failed turns divided by finished turns.                                                                                                |
+| **Spend on failed turns**  | What the failed turns cost, and its share of the spend charted in **Spend per day** on the Cost tab.                                   |
+| **Automation runs failed** | Failed automation runs divided by finished runs. Runs that never started a session, such as denied repository access, are not counted. |
+
+**Error rate per day** charts each source's turn error rate on each day it finished turns.
+
+**Top failure reasons** groups failed turns by the first line of their error and shows how many failed, what they cost, the source with the most of them, and when one last happened.
+
+**By source** shows each source's turns, failed turns, error rate, spend lost to failures, and the change in error rate, in percentage points, from the equally long period just before the window. Automations get a row each.
+
+**Recent failures** lists the latest failed turns, up to 10, each linked to its session.
+
+Turn counts for a session start the next time the session records activity after reliability tracking was added, usually when a turn finishes. Its earlier turns are filled in at that point too.
 
 ## How cost is derived
 

@@ -17,6 +17,8 @@ import {
   type MessageRow,
 } from "./types";
 import type { MessageListCursor } from "./message-cursor";
+import type { SessionDailyTurnOutcome, SessionFailedTurn } from "../db/session-index";
+import { MS_PER_DAY } from "../db/utc-day";
 
 type ExecutionCompleteEvent = Extract<SandboxEvent, { type: "execution_complete" }>;
 
@@ -47,6 +49,34 @@ const messageProcessingAuthorAccountRowSchema = messageRowSchema.pick({
   author_canonical_user_id: true,
 });
 const sessionBudgetExhaustedRowSchema = sessionRowSchema.pick({ budget_exhausted: true });
+const dailyTurnOutcomeRowSchema = z.object({
+  day_index: z.number().int(),
+  turns: z.number().int(),
+  failed_turns: z.number().int(),
+  failed_cost_usd: z.number(),
+});
+const failedTurnRowSchema = z.object({
+  id: z.string(),
+  completed_at: z.number(),
+  error_message: z.string().nullable(),
+  reported_cost_usd: z.number(),
+});
+
+/** Long enough for a provider's error line, short enough to group and display. */
+const MAX_TURN_FAILURE_REASON_LENGTH = 200;
+const UNKNOWN_TURN_FAILURE_REASON = "Unknown error";
+
+/** A failed turn's error, reduced to the first line that says something, for grouping. */
+export function getTurnFailureReason(error: string | null): string {
+  const line = error
+    ?.split("\n")
+    .map((part) => part.trim())
+    .find((part) => part.length > 0);
+  if (!line) return UNKNOWN_TURN_FAILURE_REASON;
+  return line.length > MAX_TURN_FAILURE_REASON_LENGTH
+    ? `${line.slice(0, MAX_TURN_FAILURE_REASON_LENGTH - 1)}…`
+    : line;
+}
 
 export interface RecordedMessageCompletion {
   messageId: string;
@@ -141,6 +171,45 @@ export class MessageRepository {
        WHERE started_at IS NOT NULL AND completed_at IS NOT NULL`
     );
     return (result.one() as { duration_ms: number }).duration_ms;
+  }
+
+  /** Finished turns per UTC day they finished on, with the failed ones and what those cost. */
+  listDailyTurnOutcomes(): SessionDailyTurnOutcome[] {
+    const rows = this.sql
+      .exec(
+        `SELECT completed_at / ${MS_PER_DAY} AS day_index,
+                COUNT(*) AS turns,
+                SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_turns,
+                SUM(CASE WHEN status = 'failed' THEN reported_cost_usd ELSE 0 END) AS failed_cost_usd
+         FROM messages
+         WHERE status IN ('completed', 'failed') AND completed_at IS NOT NULL
+         GROUP BY day_index
+         ORDER BY day_index`
+      )
+      .toArray();
+    return parseStorageRows(rows, dailyTurnOutcomeRowSchema).map((row) => ({
+      dayIndex: row.day_index,
+      turns: row.turns,
+      failedTurns: row.failed_turns,
+      failedCostUsd: row.failed_cost_usd,
+    }));
+  }
+
+  listFailedTurns(): SessionFailedTurn[] {
+    const rows = this.sql
+      .exec(
+        `SELECT id, completed_at, error_message, reported_cost_usd
+         FROM messages
+         WHERE status = 'failed' AND completed_at IS NOT NULL
+         ORDER BY completed_at, id`
+      )
+      .toArray();
+    return parseStorageRows(rows, failedTurnRowSchema).map((row) => ({
+      messageId: row.id,
+      failedAt: row.completed_at,
+      reason: getTurnFailureReason(row.error_message),
+      costUsd: row.reported_cost_usd,
+    }));
   }
 
   getMessageCount(): number {

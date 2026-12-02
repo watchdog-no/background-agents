@@ -54,17 +54,55 @@ import { z } from "zod";
 
 const CHILD_ADMISSION_LEASE_TTL_MS = 5 * 60 * 1000;
 
-const DAILY_COST_PARAMETERS_PER_ROW = 2;
-const SESSION_ID_BINDS_PER_DAILY_COST_STATEMENT = 2;
-const DAILY_COST_ROWS_PER_STATEMENT = Math.floor(
-  (MAX_D1_QUERY_PARAMETERS - SESSION_ID_BINDS_PER_DAILY_COST_STATEMENT) /
-    DAILY_COST_PARAMETERS_PER_ROW
-);
+/** Each per-session insert binds the session id twice: as the rows' session_id, and in its guard. */
+const SESSION_ID_BINDS_PER_SESSION_ROW_INSERT = 2;
 
 /** A session's cost on one UTC day; `dayIndex` is epoch milliseconds / `MS_PER_DAY`. */
 export interface SessionDailyCost {
   dayIndex: number;
   costUsd: number;
+}
+
+/** Turns that finished on one UTC day, and those of them that failed. */
+export interface SessionDailyTurnOutcome {
+  dayIndex: number;
+  turns: number;
+  failedTurns: number;
+  failedCostUsd: number;
+}
+
+export interface SessionFailedTurn {
+  messageId: string;
+  failedAt: number;
+  reason: string;
+  costUsd: number;
+}
+
+type SessionDailyUsage = SessionDailyCost & Omit<SessionDailyTurnOutcome, "dayIndex">;
+
+/** One row per day with cost or finished turns; days missing from one side are zero there. */
+export function mergeSessionDailyUsage(
+  costs: readonly SessionDailyCost[],
+  turns: readonly SessionDailyTurnOutcome[]
+): SessionDailyUsage[] {
+  const days = new Map<number, SessionDailyUsage>();
+  const day = (dayIndex: number) => {
+    let usage = days.get(dayIndex);
+    if (!usage) {
+      usage = { dayIndex, costUsd: 0, turns: 0, failedTurns: 0, failedCostUsd: 0 };
+      days.set(dayIndex, usage);
+    }
+    return usage;
+  };
+  for (const cost of costs) day(cost.dayIndex).costUsd = cost.costUsd;
+  for (const outcome of turns) {
+    Object.assign(day(outcome.dayIndex), {
+      turns: outcome.turns,
+      failedTurns: outcome.failedTurns,
+      failedCostUsd: outcome.failedCostUsd,
+    });
+  }
+  return [...days.values()].sort((a, b) => a.dayIndex - b.dayIndex);
 }
 
 export interface ChildAdmissionLease {
@@ -803,6 +841,8 @@ export class SessionIndexStore {
       cacheReadTokens: number;
       cacheWriteTokens: number;
       dailyCosts: readonly SessionDailyCost[];
+      dailyTurnOutcomes: readonly SessionDailyTurnOutcome[];
+      failedTurns: readonly SessionFailedTurn[];
     }
   ): Promise<boolean> {
     const [result] = await this.db.batch([
@@ -826,27 +866,61 @@ export class SessionIndexStore {
           id
         ),
       this.db.prepare("DELETE FROM session_usage_daily WHERE session_id = ?").bind(id),
-      ...this.prepareDailyCostInserts(id, metrics.dailyCosts),
+      ...this.prepareSessionRowInserts(
+        id,
+        "session_usage_daily",
+        ["day_index", "cost_usd", "turns", "failed_turns", "failed_cost_usd"],
+        mergeSessionDailyUsage(metrics.dailyCosts, metrics.dailyTurnOutcomes).map((day) => [
+          day.dayIndex,
+          day.costUsd,
+          day.turns,
+          day.failedTurns,
+          day.failedCostUsd,
+        ])
+      ),
+      this.db.prepare("DELETE FROM session_failed_turns WHERE session_id = ?").bind(id),
+      ...this.prepareSessionRowInserts(
+        id,
+        "session_failed_turns",
+        ["message_id", "failed_at", "reason", "cost_usd"],
+        metrics.failedTurns.map((turn) => [
+          turn.messageId,
+          turn.failedAt,
+          turn.reason,
+          turn.costUsd,
+        ])
+      ),
     ]);
     return (result.meta?.changes ?? 0) > 0;
   }
 
-  private prepareDailyCostInserts(
+  /**
+   * Inserts a session's rows in as few statements as D1's parameter limit allows. The guard skips
+   * them when the session row is gone, so a late projection cannot leave orphans behind.
+   */
+  private prepareSessionRowInserts(
     id: string,
-    dailyCosts: readonly SessionDailyCost[]
+    table: "session_usage_daily" | "session_failed_turns",
+    columns: readonly string[],
+    rows: readonly (readonly (string | number)[])[]
   ): SqlStatement[] {
+    const rowsPerStatement = Math.floor(
+      (MAX_D1_QUERY_PARAMETERS - SESSION_ID_BINDS_PER_SESSION_ROW_INSERT) / columns.length
+    );
+    const placeholders = `(${columns.map(() => "?").join(", ")})`;
+    const values = columns.map((_, index) => `row.column${index + 1}`).join(", ");
     const statements: SqlStatement[] = [];
-    for (let start = 0; start < dailyCosts.length; start += DAILY_COST_ROWS_PER_STATEMENT) {
-      const chunk = dailyCosts.slice(start, start + DAILY_COST_ROWS_PER_STATEMENT);
+    for (let start = 0; start < rows.length; start += rowsPerStatement) {
+      const chunk = rows.slice(start, start + rowsPerStatement);
       statements.push(
         this.db
           .prepare(
-            `INSERT INTO session_usage_daily (session_id, day_index, cost_usd)
-             SELECT ?, day.column1, day.column2
-             FROM (VALUES ${chunk.map(() => "(?, ?)").join(", ")}) day
+            `INSERT INTO ${table} (session_id, ${columns.join(", ")})
+             SELECT ?, ${values}
+             FROM (VALUES ${chunk.map(() => placeholders).join(", ")}) row
              WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ?)`
           )
-          .bind(id, ...chunk.flatMap((day) => [day.dayIndex, day.costUsd]), id)
+          .bind(id, ...chunk.flat(), id)
       );
     }
     return statements;

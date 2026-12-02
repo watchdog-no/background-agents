@@ -11,7 +11,7 @@ expect.extend(matchers);
 afterEach(cleanup);
 
 describe("AnalyticsSpendSourceTable", () => {
-  it("lists sources by spend with share, cost per run and change from the previous window", () => {
+  it("lists sources by spend with share, cost per run, error rate and change from the previous window", () => {
     const dashboard = analyticsDashboard();
     render(
       <AnalyticsSpendSourceTable
@@ -38,8 +38,9 @@ describe("AnalyticsSpendSourceTable", () => {
       within(rows[index])
         .getAllByRole("cell")
         .map((cell) => cell.textContent);
-    expect(cells(0)).toEqual(["User / app", "4", "$109.00", "96%", "$27.25", "+9%"]);
-    expect(cells(1).at(-1)).toBe("New");
-    expect(cells(2).at(-1)).toBe("-50%");
+    expect(cells(0)).toEqual(["User / app", "4", "$109.00", "96%", "$27.25", "3.3%", "+9%"]);
+    // Code review finished no turns, so it has no error rate.
+    expect(cells(1).slice(-2)).toEqual(["—", "New"]);
+    expect(cells(2).slice(-2)).toEqual(["50%", "-50%"]);
   });
 });

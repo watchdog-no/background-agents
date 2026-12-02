@@ -239,6 +239,13 @@ export class SessionStatusService {
     const nextStatus: SessionStatus =
       pendingOrProcessing > 0 ? "active" : success ? "completed" : "failed";
     await this.transition(nextStatus);
+    // A settled status projects metrics on its own. A queue that keeps the session active
+    // does not, and a queued prompt that can never dispatch (a budget stop) would otherwise
+    // keep this turn's outcome out of the index indefinitely.
+    if (!isTurnSettled(nextStatus)) {
+      const session = this.repository.getSession();
+      if (session) this.syncSessionMetrics(this.getPublicSessionId(session));
+    }
   }
 
   /** Leaves a session that was cancelled or archived meanwhile as it is. */
@@ -427,6 +434,8 @@ export class SessionStatusService {
       cacheReadTokens: tokens.cacheReadTokens ?? 0,
       cacheWriteTokens: tokens.cacheWriteTokens ?? 0,
       dailyCosts: this.repository.listDailyCosts(),
+      dailyTurnOutcomes: this.messageRepository.listDailyTurnOutcomes(),
+      failedTurns: this.messageRepository.listFailedTurns(),
     });
   }
 }

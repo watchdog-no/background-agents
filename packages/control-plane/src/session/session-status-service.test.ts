@@ -53,3 +53,52 @@ describe("SessionStatusService.beginTransition", () => {
     expect(h.statusProjection.project).not.toHaveBeenCalled();
   });
 });
+
+describe("SessionStatusService.reconcileAfterExecution", () => {
+  it("projects a finished turn's metrics even when a queued prompt keeps the session active", async () => {
+    const backgroundTasks = createTestBackgroundTasks();
+    const failedTurn = { messageId: "m-1", failedAt: 10, reason: "Stopped", costUsd: 0.5 };
+    const updateMetrics = vi.fn(async () => true);
+    const service = new SessionStatusService(
+      backgroundTasks,
+      createLogger("control-plane"),
+      {
+        getSession: () => createMockSession({ status: "active" }),
+        updateSessionStatus: vi.fn(),
+        listDailyCosts: () => [],
+      } as unknown as SessionCoreRepository,
+      {
+        getPendingOrProcessingCount: () => 1,
+        getMessageCount: () => 2,
+        getActiveDurationMs: () => 0,
+        listDailyTurnOutcomes: () => [],
+        listFailedTurns: () => [failedTurn],
+      } as unknown as MessageRepository,
+      { listArtifacts: () => [] } as unknown as ArtifactRepository,
+      {
+        getSessionTotals: () => ({
+          rowCount: 0,
+          inputTokens: null,
+          outputTokens: null,
+          reasoningTokens: null,
+          cacheReadTokens: null,
+          cacheWriteTokens: null,
+          totalTokens: null,
+        }),
+      },
+      { broadcast: vi.fn(), sendToSandbox: vi.fn() } as SessionMessenger,
+      { finalizeChildAdmission: vi.fn(), updateMetrics },
+      { project: vi.fn(async () => true) },
+      { fetch: vi.fn() } as SessionRuntimeClient
+    );
+
+    await service.reconcileAfterExecution(false);
+    await backgroundTasks.settle();
+
+    expect(updateMetrics).toHaveBeenCalledTimes(1);
+    expect(updateMetrics).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ failedTurns: [failedTurn] })
+    );
+  });
+});

@@ -10,8 +10,11 @@ import {
   type AnalyticsPullRequestFunnel,
   type AnalyticsScope,
   type AnalyticsSessionOriginEntry,
+  type AnalyticsReliabilitySourceEntry,
+  type AnalyticsSourceRowKey,
   type AnalyticsSpendSource,
   type AnalyticsSpendSourceEntry,
+  type AnalyticsTurnOutcomes,
 } from "@open-inspect/shared/types/analytics";
 import type { SpawnSource } from "@open-inspect/shared/types/sessions";
 
@@ -76,7 +79,14 @@ export const ANALYTICS_SPEND_SOURCE_COLORS: Record<AnalyticsSpendSource, string>
   agent: "var(--chart-7)",
 };
 
-export const ANALYTICS_TABS = ["overview", "usage", "cost", "pull-requests", "people"] as const;
+export const ANALYTICS_TABS = [
+  "overview",
+  "usage",
+  "cost",
+  "pull-requests",
+  "people",
+  "reliability",
+] as const;
 export type AnalyticsTab = (typeof ANALYTICS_TABS)[number];
 
 export const ANALYTICS_TAB_LABELS: Record<AnalyticsTab, string> = {
@@ -85,6 +95,7 @@ export const ANALYTICS_TAB_LABELS: Record<AnalyticsTab, string> = {
   cost: "Cost",
   "pull-requests": "Pull requests",
   people: "People",
+  reliability: "Reliability",
 };
 
 /** Sessions without a recorded user share this key in breakdowns and the timeseries. */
@@ -445,6 +456,15 @@ export function getMonthlySpendRunRate(dashboard: AnalyticsDashboardResponse): n
   return completeDays.length > 0 ? (spend / completeDays.length) * RUN_RATE_PERIOD_DAYS : 0;
 }
 
+/** Spend booked on the window's days, the same basis as the per-day turn rows. */
+export function getWindowSpend(dashboard: AnalyticsDashboardResponse): number {
+  return dashboard.spend.daily.reduce(
+    (sum, point) =>
+      sum + Object.values(point.sources).reduce((daySum, cost) => daySum + (cost ?? 0), 0),
+    0
+  );
+}
+
 export function getDaySpend(day: DailySpend): number {
   return ANALYTICS_SPEND_SOURCES.reduce((sum, source) => sum + day[source], 0);
 }
@@ -453,7 +473,64 @@ export function getSpendChange(entry: Pick<AnalyticsSpendSourceEntry, "cost" | "
   return entry.previousCost > 0 ? (entry.cost - entry.previousCost) / entry.previousCost : null;
 }
 
-export function getSpendSourceLabel(entry: AnalyticsSpendSourceEntry): string {
+export function getSourceRowKey(entry: AnalyticsSourceRowKey): string {
+  return entry.source === "automation"
+    ? `automation:${entry.automationId ?? "deleted"}`
+    : entry.source;
+}
+
+export function getSpendSourceLabel(entry: AnalyticsSourceRowKey): string {
   if (entry.source !== "automation") return ANALYTICS_SPEND_SOURCE_LABELS[entry.source];
   return entry.automationName ?? "Deleted automation";
+}
+
+/** Failed turns over turns; null when there were no turns to fail. */
+export function getTurnErrorRate(outcomes: AnalyticsTurnOutcomes): number | null {
+  return outcomes.turns > 0 ? outcomes.failedTurns / outcomes.turns : null;
+}
+
+/** "3.6%" below 10% and "12%" above: small error rates need the decimal to compare. */
+export function formatAnalyticsErrorRate(value: number | null): string {
+  if (value === null) return "—";
+  const percent = value * 100;
+  return percent > 0 && percent < 10 ? `${percent.toFixed(1)}%` : `${Math.round(percent)}%`;
+}
+
+export type DailyErrorRate = { date: string } & Partial<Record<AnalyticsSpendSource, number>>;
+
+/** Each window day's error rate per source; a source without turns that day has no point. */
+export function getDailyErrorRateBySource(dashboard: AnalyticsDashboardResponse): DailyErrorRate[] {
+  const byDate = new Map(dashboard.reliability.daily.map((point) => [point.date, point.sources]));
+  return getAnalyticsWindowDates(dashboard.window).map((date) => {
+    const day: DailyErrorRate = { date };
+    for (const [source, outcomes] of Object.entries(byDate.get(date) ?? {})) {
+      const rate = outcomes ? getTurnErrorRate(outcomes) : null;
+      if (rate !== null) day[source as AnalyticsSpendSource] = rate;
+    }
+    return day;
+  });
+}
+
+export interface ReliabilityTotals extends AnalyticsTurnOutcomes {
+  failedCost: number;
+}
+
+export function getReliabilityTotals(dashboard: AnalyticsDashboardResponse): ReliabilityTotals {
+  return dashboard.reliability.sources.reduce(
+    (totals, entry) => ({
+      turns: totals.turns + entry.turns,
+      failedTurns: totals.failedTurns + entry.failedTurns,
+      failedCost: totals.failedCost + entry.failedCost,
+    }),
+    { turns: 0, failedTurns: 0, failedCost: 0 }
+  );
+}
+
+/** The reliability row for the same source (or automation) as a spend row. */
+export function findReliabilitySource(
+  dashboard: AnalyticsDashboardResponse,
+  entry: AnalyticsSourceRowKey
+): AnalyticsReliabilitySourceEntry | undefined {
+  const key = getSourceRowKey(entry);
+  return dashboard.reliability.sources.find((candidate) => getSourceRowKey(candidate) === key);
 }

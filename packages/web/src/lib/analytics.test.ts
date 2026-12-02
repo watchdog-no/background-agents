@@ -5,6 +5,7 @@ import {
   formatAnalyticsCost,
   formatAnalyticsDate,
   formatAnalyticsDuration,
+  formatAnalyticsErrorRate,
   formatAnalyticsLongDate,
   formatAnalyticsLongDuration,
   formatAnalyticsRatio,
@@ -20,6 +21,7 @@ import {
   getDailyPullRequestCounts,
   getDailySessionCounts,
   getDailySessionCountsByUser,
+  getDailyErrorRateBySource,
   getDailySpendBySource,
   getMonthlySpendRunRate,
   getSpendChange,
@@ -202,9 +204,6 @@ describe("analytics utilities", () => {
         source: "automation",
         automationId: automationName ? "a" : null,
         automationName,
-        runs: 1,
-        cost: 1,
-        previousCost: 0,
       })
     ).toBe(expected);
   });
@@ -263,5 +262,22 @@ describe("analytics utilities", () => {
     expect(formatRepositoryName("group/sub/web", "group/sub")).toBe("web");
     expect(formatRepositoryName("No repository", "acme")).toBe("No repository");
     expect(formatRepositoryName("acme/web", null)).toBe("acme/web");
+  });
+});
+
+describe("reliability", () => {
+  it("formats small error rates with a decimal and large ones without", () => {
+    expect(formatAnalyticsErrorRate(null)).toBe("—");
+    expect(formatAnalyticsErrorRate(0)).toBe("0%");
+    expect(formatAnalyticsErrorRate(0.036)).toBe("3.6%");
+    expect(formatAnalyticsErrorRate(0.125)).toBe("13%");
+  });
+
+  it("gives each window day a rate only for the sources that finished turns that day", () => {
+    const days = getDailyErrorRateBySource(analyticsDashboard());
+    expect(days).toHaveLength(8);
+    expect(days[0]).toEqual({ date: "2026-09-17", user: 0.05 });
+    expect(days[1]).toEqual({ date: "2026-09-18", user: 0, automation: 0.5 });
+    expect(days[2]).toEqual({ date: "2026-09-19" });
   });
 });

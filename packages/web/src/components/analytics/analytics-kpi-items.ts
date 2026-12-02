@@ -14,7 +14,11 @@ import {
   getCostPerMergedPullRequest,
   getDailyPullRequestCounts,
   getDailySessionCounts,
+  formatAnalyticsErrorRate,
   getMonthlySpendRunRate,
+  getReliabilityTotals,
+  getTurnErrorRate,
+  getWindowSpend,
   getPullRequestAcceptanceRate,
   getSubscriptionShare,
   RUN_RATE_DAYS,
@@ -131,6 +135,33 @@ export function getCostKpis(dashboard: AnalyticsDashboardResponse): AnalyticsKpi
     });
   }
   return items;
+}
+
+export function getReliabilityKpis(dashboard: AnalyticsDashboardResponse): AnalyticsKpiItem[] {
+  const totals = getReliabilityTotals(dashboard);
+  const runs = dashboard.reliability.automationRuns;
+  // Failed-turn cost is booked per day, so divide by spend booked on the same days.
+  const spend = getWindowSpend(dashboard);
+  return [
+    {
+      label: "Turn error rate",
+      value: formatAnalyticsErrorRate(getTurnErrorRate(totals)),
+      detail: `${formatAnalyticsCount(totals.failedTurns)} of ${formatAnalyticsCount(totals.turns)} turns failed`,
+    },
+    {
+      label: "Spend on failed turns",
+      value: formatAnalyticsCost(totals.failedCost),
+      detail:
+        spend > 0
+          ? `${formatAnalyticsErrorRate(totals.failedCost / spend)} of spend ended in an error`
+          : "No spend in range",
+    },
+    {
+      label: "Automation runs failed",
+      value: formatAnalyticsErrorRate(runs.runs > 0 ? runs.failed / runs.runs : null),
+      detail: `${formatAnalyticsCount(runs.failed)} of ${formatAnalyticsCount(runs.runs)} finished runs`,
+    },
+  ];
 }
 
 export function getPullRequestKpis(dashboard: AnalyticsDashboardResponse): AnalyticsKpiItem[] {

@@ -183,6 +183,67 @@ export function analyticsDashboard(
         },
       ],
     },
+    reliability: {
+      daily: [
+        {
+          date: "2026-09-17",
+          sources: { user: { turns: 20, failedTurns: 1 } },
+        },
+        {
+          date: "2026-09-18",
+          sources: {
+            user: { turns: 10, failedTurns: 0 },
+            automation: { turns: 4, failedTurns: 2 },
+          },
+        },
+      ],
+      sources: [
+        {
+          source: "user",
+          turns: 30,
+          failedTurns: 1,
+          failedCost: 0.5,
+          previous: { turns: 10, failedTurns: 2 },
+        },
+        {
+          source: "automation",
+          automationId: "nightly",
+          automationName: "Nightly bump",
+          turns: 4,
+          failedTurns: 2,
+          failedCost: 0.75,
+          previous: { turns: 0, failedTurns: 0 },
+        },
+      ],
+      reasons: [
+        {
+          reason: "The sandbox stopped responding.",
+          failures: 2,
+          cost: 0.75,
+          topSource: "automation",
+          lastFailedAt: FIXTURE_NOW - 2 * 3_600_000,
+        },
+        {
+          reason: "Rate limited (429)",
+          failures: 1,
+          cost: 0.5,
+          topSource: "user",
+          lastFailedAt: FIXTURE_NOW - 6 * DAY_MS,
+        },
+      ],
+      recent: [
+        {
+          messageId: "message-stopped",
+          failedAt: FIXTURE_NOW - 2 * 3_600_000,
+          source: "automation",
+          sessionId: "session-nightly",
+          sessionTitle: "Nightly dependency bump",
+          reason: "The sandbox stopped responding.",
+          cost: 0.5,
+        },
+      ],
+      automationRuns: { runs: 8, failed: 1 },
+    },
     ...overrides,
   };
 }

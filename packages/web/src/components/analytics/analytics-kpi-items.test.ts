@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { analyticsDashboard, breakdownEntry } from "@/lib/analytics.test-fixture";
-import { getCostKpis, getHeadlineKpiGroups, getPullRequestKpis } from "./analytics-kpi-items";
+import {
+  getCostKpis,
+  getHeadlineKpiGroups,
+  getPullRequestKpis,
+  getReliabilityKpis,
+} from "./analytics-kpi-items";
 
 describe("getHeadlineKpiGroups", () => {
   it("captions session numbers with the scope and pull request numbers with every source", () => {
@@ -119,6 +124,45 @@ describe("getPullRequestKpis", () => {
       ["Avg time to merge", "30h"],
       ["Open now", "3"],
       ["Cost per merged PR", "$1.50"],
+    ]);
+  });
+});
+
+describe("getReliabilityKpis", () => {
+  it("summarizes turn errors, what failed turns cost and automation run failures", () => {
+    expect(
+      getReliabilityKpis(analyticsDashboard()).map((item) => [item.label, item.value, item.detail])
+    ).toEqual([
+      ["Turn error rate", "8.8%", "3 of 34 turns failed"],
+      ["Spend on failed turns", "$1.25", "1.1% of spend ended in an error"],
+      ["Automation runs failed", "13%", "1 of 8 finished runs"],
+    ]);
+  });
+
+  it("divides failed-turn cost by spend booked on the same days, not by spend of sessions created in range", () => {
+    const dashboard = analyticsDashboard();
+    const [, failedSpend] = getReliabilityKpis({
+      ...dashboard,
+      summary: { ...dashboard.summary, totalCost: 0 },
+    });
+    expect(failedSpend.detail).toBe("1.1% of spend ended in an error");
+  });
+
+  it("shows no rate when nothing ran", () => {
+    const dashboard = analyticsDashboard();
+    const items = getReliabilityKpis({
+      ...dashboard,
+      spend: { daily: [], sources: [] },
+      reliability: {
+        ...dashboard.reliability,
+        sources: [],
+        automationRuns: { runs: 0, failed: 0 },
+      },
+    });
+    expect(items.map((item) => [item.value, item.detail])).toEqual([
+      ["—", "0 of 0 turns failed"],
+      ["$0", "No spend in range"],
+      ["—", "0 of 0 finished runs"],
     ]);
   });
 });
