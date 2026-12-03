@@ -31,8 +31,9 @@ SERVER = {
 }
 
 
-async def test_managed_reset_preserves_conversation_and_resets_cost_baseline(tmp_path):
-    f = Harness(tmp_path, turns=[[_result(0.25)], [_result(0.40)]], mcp_servers=(SERVER,))
+async def test_managed_reset_preserves_conversation_and_running_cost(tmp_path):
+    # The resumed child restores its running total: 0.25 + 0.40.
+    f = Harness(tmp_path, turns=[[_result(0.25)], [_result(0.65)]], mcp_servers=(SERVER,))
     await f.harness.open()
     await f.harness.create_session()
     await f.harness.prepare_managed_mcp({"example"})
@@ -46,7 +47,7 @@ async def test_managed_reset_preserves_conversation_and_resets_cost_baseline(tmp
     assert f.client is not old
     assert f.client.options["resume"] == session_id
     assert first.message_cost_usd == 0.25
-    assert second.message_cost_usd == 0.40
+    assert second.message_cost_usd == pytest.approx(0.40)
     await f.harness.close_managed_mcp()
 
 

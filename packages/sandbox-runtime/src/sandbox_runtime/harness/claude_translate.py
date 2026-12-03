@@ -100,11 +100,42 @@ class ClaudeUsage:
             cache_write=count("cache_creation_input_tokens"),
         )
 
+    @classmethod
+    def from_model_usage(cls, model_usage: Mapping[str, Any] | None) -> ClaudeUsage | None:
+        """The running total across every model, or None when the result has no per-model usage.
+
+        ``modelUsage`` counts the main loop, Agent subagents and internal calls such as
+        compaction. ``usage`` counts the main loop only.
+        """
+        if not isinstance(model_usage, Mapping) or not model_usage:
+            return None
+        total = cls()
+        for entry in model_usage.values():
+            if not isinstance(entry, Mapping):
+                return None
+            total += cls.from_sdk(
+                {
+                    "input_tokens": entry.get("inputTokens"),
+                    "output_tokens": entry.get("outputTokens"),
+                    "cache_read_input_tokens": entry.get("cacheReadInputTokens"),
+                    "cache_creation_input_tokens": entry.get("cacheCreationInputTokens"),
+                }
+            )
+        return total
+
     def __add__(self, other: ClaudeUsage) -> ClaudeUsage:
         def add(a: int | None, b: int | None) -> int | None:
             return b if a is None else a if b is None else a + b
 
         return ClaudeUsage(*map(add, astuple(self), astuple(other)))
+
+    def since(self, baseline: ClaudeUsage) -> ClaudeUsage:
+        """How much this running total grew from ``baseline``; a count that shrank grew by 0."""
+
+        def growth(now: int | None, then: int | None) -> int | None:
+            return None if now is None else max(now - (then or 0), 0)
+
+        return ClaudeUsage(*map(growth, astuple(self), astuple(baseline)))
 
     def tokens(self) -> dict[str, Any] | None:
         """The bridge ``tokens`` shape, or None when no count is known."""
@@ -137,6 +168,9 @@ class ClaudeTurnState:
     # cost survives conversation resets, which zero the running total.
     injected_cost: float = 0.0
     injected_usage: ClaudeUsage = ClaudeUsage()
+    # The running token total the next result's usage is counted from, like
+    # cost_baseline. None: unknown, so that result falls back to its own usage.
+    usage_baseline: ClaudeUsage | None = ClaudeUsage()
 
     def turn_text(self) -> str:
         return "\n\n".join(entry.text for entry in self.texts if entry.text)
@@ -160,6 +194,20 @@ def _injected_origin(origin: MessageOrigin | None) -> MessageOrigin | None:
     return origin
 
 
+def _result_usage(
+    message: ResultMessage, baseline: ClaudeUsage | None
+) -> tuple[ClaudeUsage, ClaudeUsage | None]:
+    """A result's token usage, and the running total the next result counts from.
+
+    The growth of ``model_usage`` includes Agent subagents. Without a running total
+    on either side, fall back to ``usage``, which covers the main loop only.
+    """
+    total = ClaudeUsage.from_model_usage(message.model_usage)
+    if total is None or baseline is None:
+        return ClaudeUsage.from_sdk(message.usage), total
+    return total.since(baseline), total
+
+
 def _canonical_tool_name(name: str) -> str:
     """The runtime-neutral tool id a ``tool_call`` event carries."""
     if name == SUBAGENT_TOOL_NAME:
@@ -175,6 +223,7 @@ class ClaudeTranslator:
     def __init__(self) -> None:
         self.session_id: str | None = None
         self.cost_baseline: float | None = 0.0
+        self.usage_baseline: ClaudeUsage | None = ClaudeUsage()
         self.init_info: dict[str, Any] | None = None
         # A conversation reset's next result carries the new resumable id.
         self._session_rotated = False
@@ -207,6 +256,8 @@ class ClaudeTranslator:
             # The next result, injected or not, supplies the new resumable session id.
             self.cost_baseline = 0.0
             state.cost_baseline = 0.0
+            self.usage_baseline = ClaudeUsage()
+            state.usage_baseline = ClaudeUsage()
             self._session_rotated = True
             self.reset_tracking()
             self._observed_native_id = message.session_id
@@ -233,7 +284,8 @@ class ClaudeTranslator:
         if self._belongs_to_injected_turn(state, message, translation.records):
             if isinstance(message, ResultMessage):
                 # Account before suppressing, so the prompt in flight is charged.
-                state.injected_usage += ClaudeUsage.from_sdk(message.usage)
+                result_usage, state.usage_baseline = _result_usage(message, state.usage_baseline)
+                state.injected_usage += result_usage
                 if message.total_cost_usd is not None:
                     if state.cost_baseline is not None:
                         state.injected_cost += max(
@@ -464,8 +516,8 @@ class ClaudeTranslator:
                             "type": "warning",
                             "scope": "provider",
                             "message": (
-                                "The Claude agent reported no cost for the previous turn, so this "
-                                "turn's cost cannot be separated from it; it is recorded as 0."
+                                "The Claude agent's running cost before this turn is unknown, so "
+                                "this turn's cost cannot be separated from it; it is recorded as 0."
                             ),
                         },
                     )
@@ -481,7 +533,8 @@ class ClaudeTranslator:
                 "messageCostUsd": message_cost,
                 "reason": message.subtype,
             }
-            tokens = (state.injected_usage + ClaudeUsage.from_sdk(message.usage)).tokens()
+            result_usage, self.usage_baseline = _result_usage(message, state.usage_baseline)
+            tokens = (state.injected_usage + result_usage).tokens()
             if tokens:
                 finish["tokens"] = tokens
             events.append(finish)

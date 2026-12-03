@@ -803,7 +803,7 @@ class TestCostBaseline:
 
     @pytest.mark.asyncio
     async def test_two_turns_then_restart_then_a_third(self, tmp_path: Path) -> None:
-        h = Harness(tmp_path, turns=[[_result(0.10)], [_result(0.35)], [_result(0.05)]])
+        h = Harness(tmp_path, turns=[[_result(0.10)], [_result(0.35)], [_result(0.40)]])
         await h.harness.open()
         await h.harness.create_session()
         _, first = await _run(h.harness, HarnessPrompt(message_id="m1", text="a"))
@@ -812,7 +812,7 @@ class TestCostBaseline:
         assert second.message_cost_usd == pytest.approx(0.25)
         assert len(h.clients) == 1
 
-        # A transport drop forces a reconnect: the new child restarts its total.
+        # A transport drop forces a reconnect: the resumed child restores its total.
         h.harness._needs_reconnect = True
         _, third = await _run(h.harness, HarnessPrompt(message_id="m3", text="c"))
         assert third.message_cost_usd == pytest.approx(0.05)
@@ -874,9 +874,190 @@ class TestCostBaseline:
         assert first.message_cost_usd == pytest.approx(0.10)
         assert second.message_cost_usd == 0.0
         assert third.message_cost_usd == 0.0
-        assert any("previous turn" in e.get("message", "") for e in events)
+        assert any("before this turn is unknown" in e.get("message", "") for e in events)
         _, fourth = await _run(h.harness, HarnessPrompt(message_id="m4", text="d"))
         assert fourth.success is False  # no scripted turn left; baseline is re-anchored at 0.40
+
+
+def _model_usage(**models: tuple[int, int, int, int]) -> dict[str, dict[str, int]]:
+    """A result's running per-model totals: input, output, cache read, cache write."""
+    return {
+        model: {
+            "inputTokens": counts[0],
+            "outputTokens": counts[1],
+            "cacheReadInputTokens": counts[2],
+            "cacheCreationInputTokens": counts[3],
+            "webSearchRequests": 0,
+        }
+        for model, counts in models.items()
+    }
+
+
+def _finish_tokens(events: list[dict[str, Any]]) -> dict[str, Any] | None:
+    return next(e for e in events if e["type"] == "step_finish").get("tokens")
+
+
+class TestTokenUsage:
+    """Tokens come from the growth of model_usage, which counts subagents; usage does not."""
+
+    @pytest.mark.asyncio
+    async def test_subagent_tokens_are_counted_once_per_turn(self, tmp_path: Path) -> None:
+        # `usage` holds the main loop only. The subagent ran on another model.
+        first = _result(
+            0.5,
+            usage={"input_tokens": 10, "output_tokens": 5},
+            model_usage=_model_usage(main=(10, 5, 100, 20), subagent=(40, 8, 300, 0)),
+        )
+        second = _result(
+            0.9,
+            usage={"input_tokens": 3, "output_tokens": 2},
+            model_usage=_model_usage(
+                main=(13, 7, 150, 20), subagent=(40, 8, 300, 0), helper=(6, 1, 0, 0)
+            ),
+        )
+        h = Harness(tmp_path, turns=[[first], [second]])
+        await h.harness.open()
+        await h.harness.create_session()
+        events, _ = await _run(h.harness, HarnessPrompt(message_id="m1", text="a"))
+        assert _finish_tokens(events) == {
+            "input": 50,
+            "output": 13,
+            "cache": {"read": 400, "write": 20},
+        }
+        events, _ = await _run(h.harness, HarnessPrompt(message_id="m2", text="b"))
+        assert _finish_tokens(events) == {
+            "input": 9,
+            "output": 3,
+            "cache": {"read": 50, "write": 0},
+        }
+
+    @pytest.mark.asyncio
+    async def test_injected_turn_tokens_land_on_the_prompt_once(self, tmp_path: Path) -> None:
+        turn = [
+            UserMessage(content="task finished", origin={"kind": "task-notification"}),
+            _result(
+                0.1,
+                origin={"kind": "task-notification"},
+                usage={"input_tokens": 1},
+                model_usage=_model_usage(main=(30, 4, 0, 0)),
+            ),
+            AssistantMessage(content=[TextBlock("answer")], model="m", message_id="msg_1"),
+            _result(
+                0.3,
+                origin={"kind": "human"},
+                usage={"output_tokens": 1},
+                model_usage=_model_usage(main=(50, 9, 10, 0)),
+            ),
+        ]
+        h = Harness(tmp_path, turns=[turn])
+        await h.harness.open()
+        await h.harness.create_session()
+        events, _ = await _run(h.harness)
+        assert _finish_tokens(events) == {
+            "input": 50,
+            "output": 9,
+            "cache": {"read": 10, "write": 0},
+        }
+
+    @pytest.mark.asyncio
+    async def test_conversation_reset_restarts_the_count(self, tmp_path: Path) -> None:
+        turns = [
+            [_result(0.5, model_usage=_model_usage(main=(100, 10, 0, 0)))],
+            [
+                ConversationResetMessage(new_conversation_id="c2", uuid="u", session_id="s"),
+                _result(0.2, model_usage=_model_usage(main=(7, 2, 0, 0))),
+            ],
+        ]
+        h = Harness(tmp_path, turns=turns)
+        await h.harness.open()
+        await h.harness.create_session()
+        await _run(h.harness, HarnessPrompt(message_id="m1", text="a"))
+        events, _ = await _run(h.harness, HarnessPrompt(message_id="m2", text="b"))
+        assert _finish_tokens(events) == {"input": 7, "output": 2, "cache": {"read": 0, "write": 0}}
+
+    @pytest.mark.asyncio
+    async def test_reconnect_keeps_counting_from_the_restored_total(self, tmp_path: Path) -> None:
+        # The resumed child restores its running totals from the transcript.
+        turns = [
+            [_result(0.1, model_usage=_model_usage(main=(100, 10, 0, 0)))],
+            [_result(0.15, model_usage=_model_usage(main=(108, 13, 0, 0)))],
+        ]
+        h = Harness(tmp_path, turns=turns)
+        await h.harness.open()
+        await h.harness.create_session()
+        await _run(h.harness, HarnessPrompt(message_id="m1", text="a"))
+        h.harness._needs_reconnect = True
+        events, _ = await _run(h.harness, HarnessPrompt(message_id="m2", text="b"))
+        assert len(h.clients) == 2
+        assert _finish_tokens(events) == {"input": 8, "output": 3, "cache": {"read": 0, "write": 0}}
+
+    @pytest.mark.asyncio
+    async def test_restored_session_counts_from_its_first_result(self, tmp_path: Path) -> None:
+        # After a sandbox restart the child restores totals this process never saw.
+        turns = [
+            [
+                _result(
+                    0.9,
+                    usage={"input_tokens": 2},
+                    model_usage=_model_usage(main=(500, 50, 0, 0)),
+                )
+            ],
+            [
+                _result(
+                    1.0,
+                    usage={"input_tokens": 1},
+                    model_usage=_model_usage(main=(510, 53, 0, 0)),
+                )
+            ],
+        ]
+        h = Harness(tmp_path, turns=turns, transcript_exists=lambda sid, _d, _c: sid == "old")
+        await h.harness.open()
+        assert await h.harness.resume_session("old") is True
+        events, first = await _run(h.harness, HarnessPrompt(message_id="m1", text="a"))
+        assert first.message_cost_usd == 0.0
+        assert any("before this turn is unknown" in e.get("message", "") for e in events)
+        assert _finish_tokens(events) == {"input": 2}
+        events, second = await _run(h.harness, HarnessPrompt(message_id="m2", text="b"))
+        assert second.message_cost_usd == pytest.approx(0.1)
+        assert _finish_tokens(events) == {
+            "input": 10,
+            "output": 3,
+            "cache": {"read": 0, "write": 0},
+        }
+
+    @pytest.mark.asyncio
+    async def test_falls_back_to_usage_until_there_is_a_running_total(self, tmp_path: Path) -> None:
+        turns = [
+            # No per-model usage: the main loop's usage is all there is.
+            [_result(0.1, usage={"input_tokens": 4})],
+            # Nothing to count this total from yet, so its own usage again.
+            [
+                _result(
+                    0.2,
+                    usage={"input_tokens": 5},
+                    model_usage=_model_usage(main=(60, 6, 0, 0)),
+                )
+            ],
+            [
+                _result(
+                    0.3,
+                    usage={"input_tokens": 1},
+                    model_usage=_model_usage(main=(70, 9, 0, 0)),
+                )
+            ],
+        ]
+        h = Harness(tmp_path, turns=turns)
+        await h.harness.open()
+        await h.harness.create_session()
+        tokens = []
+        for message_id in ("m1", "m2", "m3"):
+            events, _ = await _run(h.harness, HarnessPrompt(message_id=message_id, text="x"))
+            tokens.append(_finish_tokens(events))
+        assert tokens == [
+            {"input": 4},
+            {"input": 5},
+            {"input": 10, "output": 3, "cache": {"read": 0, "write": 0}},
+        ]
 
 
 class TestReconnectPolicy:
