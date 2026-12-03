@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "E2B sandbox template build for Open-Inspect coding agent"
 requires-python = ">=3.12"
 dependencies = [
-    "e2b>=2.29.1",
+    "e2b>=2.67.1",
 ]
 
 [tool.uv]
