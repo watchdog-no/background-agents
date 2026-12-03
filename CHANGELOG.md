@@ -2,6 +2,12 @@
 
 New features, integrations, and notable improvements to Open-Inspect — newest first.
 
+## December 3, 2026
+
+**agent-browser 0.45.0 in sandboxes.** Sandboxes move from agent-browser 0.37.0 to 0.45.0, which no
+longer reports "✓ Done" for a dropdown choice that never took effect or for a command given no
+target.
+
 ## November 30, 2026
 
 **Run the web app on your AWS instance.** Setting `web` in the AWS Terraform environment runs the
