@@ -74,7 +74,7 @@ async function connect(
       ),
     });
   } catch (error) {
-    return mcpErrorResponse(error);
+    return mcpErrorResponse(error, params.serverId);
   }
 }
 async function callback(request: Request, env: Env, _params: object, ctx: UserRouteContext) {
@@ -110,7 +110,7 @@ async function disconnect(
     await services(ctx, env).store.disconnect(ctx.principal.userId, params.serverId);
     return Response.json({ ok: true });
   } catch (error) {
-    return mcpErrorResponse(error);
+    return mcpErrorResponse(error, params.serverId);
   }
 }
 export const mcpConnectionRoutes = new Hono<ControlPlaneHonoEnv>();

@@ -128,7 +128,7 @@ async function proxy(
       admitted_message_id: captured?.messageId,
       code: error instanceof McpError ? error.code : "mcp_unavailable",
     });
-    return mcpErrorResponse(error);
+    return mcpErrorResponse(error, params.serverId);
   }
 }
 async function close(request: Request, env: Env, params: { id: string }, ctx: RequestContext) {

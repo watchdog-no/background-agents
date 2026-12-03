@@ -41,3 +41,16 @@ export function mcpDestinationInRegistrableDomain(value: string, anchor: URL): U
   }
   return url;
 }
+
+/**
+ * Whether two URLs name the same endpoint. WHATWG parsing gives `https://host` the path `/`, which
+ * is also what goes over the wire, so a bare origin equals its trailing-slash form. Compared
+ * otherwise as parsed: the path, query, and a non-root trailing slash must still match.
+ */
+export function sameUrl(a: string, b: string): boolean {
+  try {
+    return new URL(a).href === new URL(b).href;
+  } catch {
+    return false;
+  }
+}

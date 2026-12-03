@@ -4,6 +4,12 @@ New features, integrations, and notable improvements to Open-Inspect — newest 
 
 ## December 3, 2026
 
+**Simplified MCP server setup.** A remote MCP server that uses each user's OAuth connection now
+needs only its URL. OpenInspect reads the OAuth issuer and resource from the server's own metadata
+when you save, shows the issuer read-only, and rejects the save with an explanation if the metadata
+is missing or names a different resource. See
+[MCP servers](packages/docs/content/docs/configure/mcp-servers.mdx).
+
 **agent-browser 0.45.0 in sandboxes.** Sandboxes move from agent-browser 0.37.0 to 0.45.0, which no
 longer reports "✓ Done" for a dropdown choice that never took effect or for a command given no
 target.

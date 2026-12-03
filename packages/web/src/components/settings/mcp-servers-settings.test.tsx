@@ -15,6 +15,7 @@ expect.extend(matchers);
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   updateMcpServer: vi.fn(),
+  createMcpServer: vi.fn(),
   browserApiFetch: vi.fn(),
   allowedPermissions: null as Set<string> | null,
 }));
@@ -28,7 +29,7 @@ vi.mock("@/hooks/use-repos", () => ({
 vi.mock("@/hooks/use-mcp-servers", async (importOriginal) => ({
   ...(await importOriginal<typeof McpServersModule>()),
   useMcpServers: () => ({ servers, loading: false, mutate: mocks.mutate }),
-  createMcpServer: vi.fn(),
+  createMcpServer: mocks.createMcpServer,
   updateMcpServer: mocks.updateMcpServer,
 }));
 vi.mock("@/hooks/use-current-user-authorization", () => ({
@@ -382,11 +383,7 @@ describe("McpServersSettings", () => {
     {
       mode: "user_oauth",
       option: /Each user/,
-      auth: {
-        authMode: "user_oauth",
-        managedRouting: true,
-        oauth: { issuer: "https://issuer.example.com", resource: "https://c.example.com" },
-      },
+      auth: { authMode: "user_oauth", managedRouting: true },
     },
   ])(
     "keeps no saved header after choosing $mode and switching the type away and back",
@@ -398,12 +395,6 @@ describe("McpServersSettings", () => {
       await user.click(screen.getByRole("button", { name: /Server C/ }));
       await user.click(screen.getByRole("combobox", { name: "Authentication" }));
       await user.click(screen.getByRole("option", { name: option }));
-      if (auth.oauth) {
-        await user.type(
-          screen.getByPlaceholderText("https://gateway.example.com/mcp"),
-          auth.oauth.issuer
-        );
-      }
       await user.click(screen.getByRole("button", { name: "Local" }));
       await user.click(screen.getByRole("button", { name: "Remote" }));
       await user.click(screen.getByRole("button", { name: "Save Changes" }));
@@ -579,10 +570,6 @@ describe("McpServersSettings", () => {
     expect(screen.queryByPlaceholderText("Header-Name")).not.toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Route through Open Inspect" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Route through Open Inspect" })).toBeDisabled();
-    await user.type(
-      screen.getByPlaceholderText("https://gateway.example.com/mcp"),
-      "https://issuer.example.com"
-    );
     await user.click(screen.getByRole("button", { name: "Save Changes" }));
     expect(mocks.updateMcpServer).toHaveBeenCalledWith(
       "server-a",
@@ -590,8 +577,50 @@ describe("McpServersSettings", () => {
         authMode: "user_oauth",
         managedRouting: true,
         headers: {},
-        oauth: { issuer: "https://issuer.example.com", resource: "https://a.example.com" },
       })
     );
+    // The control plane discovers the issuer and resource, so the form sends neither.
+    expect(mocks.updateMcpServer.mock.calls.at(-1)![1]).not.toHaveProperty("oauth");
+  });
+
+  it("asks only for the URL and shows the discovered issuer read-only", async () => {
+    const user = userEvent.setup();
+    render(<McpServersSettings />);
+
+    await user.click(screen.getByRole("button", { name: /Enabled OAuth/ }));
+
+    expect(screen.queryByText("OAuth issuer", { selector: "label" })).not.toBeInTheDocument();
+    expect(screen.queryByText("OAuth resource")).not.toBeInTheDocument();
+    expect(
+      screen.queryByPlaceholderText("https://gateway.example.com/mcp")
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("https://issuer.example.com")).toBeInTheDocument();
+  });
+
+  it("creates a personal OAuth server from the URL alone", async () => {
+    mocks.createMcpServer.mockResolvedValue({ ...servers[0], id: "new" });
+    const user = userEvent.setup();
+    render(<McpServersSettings />);
+    await user.click(screen.getByRole("button", { name: /Add Server/ }));
+    await user.type(screen.getByPlaceholderText("e.g. playwright, context7"), "qase");
+    await user.click(screen.getByRole("button", { name: "Remote" }));
+    await user.type(
+      screen.getByPlaceholderText("https://mcp.example.com/sse"),
+      "https://mcp.qase.io/mcp"
+    );
+    await user.click(screen.getByRole("combobox", { name: "Authentication" }));
+    await user.click(screen.getByRole("option", { name: /Each user/ }));
+    expect(screen.getByText(/discovered from the server URL/)).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Add Server" }).at(-1)!);
+
+    await waitFor(() => expect(mocks.createMcpServer).toHaveBeenCalled());
+    const sent = mocks.createMcpServer.mock.calls.at(-1)![0];
+    expect(sent).toMatchObject({
+      type: "remote",
+      url: "https://mcp.qase.io/mcp",
+      authMode: "user_oauth",
+      managedRouting: true,
+    });
+    expect(sent).not.toHaveProperty("oauth");
   });
 });

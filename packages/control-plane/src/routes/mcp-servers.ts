@@ -15,6 +15,7 @@ import type { Env } from "../types";
 import { createLogger } from "../logger";
 import { requireRepoSecretsEncryptionKey, requireTokenEncryptionKey } from "../env-validation";
 import { McpConnectionStore } from "../db/mcp-connections";
+import { createOAuthProfileResolver } from "../mcp/discovery";
 import { mcpErrorResponse } from "../mcp/errors";
 import { admit, dispatch } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
@@ -101,7 +102,7 @@ async function handleCreateMcpServer(
 
   const encryptionKey = requireRepoSecretsEncryptionKey(env);
   try {
-    const store = new McpServerStore(ctx.db, encryptionKey);
+    const store = new McpServerStore(ctx.db, encryptionKey, createOAuthProfileResolver());
     const server = await store.create(parsed, metadataOptions(ctx));
     logger.info("MCP server created", {
       event: "mcp_server.created",
@@ -137,7 +138,7 @@ async function handleUpdateMcpServer(
 
   const encryptionKey = requireRepoSecretsEncryptionKey(env);
   try {
-    const store = new McpServerStore(ctx.db, encryptionKey);
+    const store = new McpServerStore(ctx.db, encryptionKey, createOAuthProfileResolver());
     const { revision, ...patch } = parsed;
     const updated = await store.update(id, patch, revision, metadataOptions(ctx));
     if (!updated) return error("MCP server not found", 404);

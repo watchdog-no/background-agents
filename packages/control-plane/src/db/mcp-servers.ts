@@ -27,6 +27,18 @@ export class McpServerValidationError extends Error {
   }
 }
 
+/**
+ * Resolves the issuer/resource pin for a user-OAuth server from the server's own metadata. Given an
+ * explicit profile, it checks that profile against the metadata and returns it. Rejects with
+ * `McpServerValidationError` when the server cannot be discovered or the profile does not match.
+ */
+export type McpOAuthProfileResolver = (
+  url: string,
+  supplied: McpOAuthProfile | null,
+  /** The pin being saved again, which the resolver keeps while the server still advertises it. */
+  current?: McpOAuthProfile | null
+) => Promise<McpOAuthProfile>;
+
 export class McpServerConflictError extends Error {}
 
 /** An update must retain stored credentials that cannot be decrypted. */
@@ -194,7 +206,9 @@ function validateAuth(
   managed: boolean,
   url: string | undefined,
   oauth: McpOAuthProfile | null,
-  hasHeaders: boolean
+  hasHeaders: boolean,
+  /** The profile is about to be discovered, so its absence is not yet an error. */
+  discoverable = false
 ): void {
   if (type === "local") {
     if (mode === "user_oauth" || managed || oauth)
@@ -203,10 +217,8 @@ function validateAuth(
   }
   if (mode !== "service_credentials" && hasHeaders)
     throw new McpServerValidationError("Only service authentication accepts static headers");
-  if (mode === "user_oauth" && (!managed || !oauth))
-    throw new McpServerValidationError(
-      "User OAuth requires managed routing and an issuer/resource profile"
-    );
+  if (mode === "user_oauth" && (!managed || (!oauth && !discoverable)))
+    throw new McpServerValidationError("User OAuth requires managed routing and an OAuth profile");
   if (mode !== "user_oauth" && oauth)
     throw new McpServerValidationError("OAuth profile requires user_oauth mode");
   if (managed) {
@@ -233,9 +245,15 @@ export interface McpServerMetadataOptions {
 }
 
 export class McpServerStore {
+  /**
+   * With `resolveOAuthProfile`, a user-OAuth server is saved with the issuer and resource its
+   * metadata advertises, and an explicit `oauth` profile must agree with that metadata. Without
+   * it, the profile is stored as given.
+   */
   constructor(
     private readonly db: SqlDatabase,
-    private readonly encryptionKey: string
+    private readonly encryptionKey: string,
+    private readonly resolveOAuthProfile?: McpOAuthProfileResolver
   ) {}
 
   /** Empty dicts are stored as plaintext "{}" so rowToMetadata() can detect "no credentials". */
@@ -346,15 +364,16 @@ export class McpServerStore {
     const authMode =
       config.type === "remote" ? (config.authMode ?? DEFAULT_MCP_AUTH_MODE) : DEFAULT_MCP_AUTH_MODE;
     const managedRouting = config.type === "remote" && (config.managedRouting ?? false);
-    const oauth = config.type === "remote" ? (config.oauth ?? null) : null;
-    validateAuth(
-      config.type,
-      authMode,
-      managedRouting,
-      config.type === "remote" ? config.url : undefined,
-      oauth,
-      config.type === "remote" && Object.keys(config.headers ?? {}).length > 0
-    );
+    let oauth = config.type === "remote" ? (config.oauth ?? null) : null;
+    const hasHeaders = config.type === "remote" && Object.keys(config.headers ?? {}).length > 0;
+    const discover =
+      config.type === "remote" && authMode === "user_oauth" && !!this.resolveOAuthProfile;
+    const url = config.type === "remote" ? config.url : undefined;
+    validateAuth(config.type, authMode, managedRouting, url, oauth, hasHeaders, discover);
+    if (discover) {
+      oauth = await this.resolveOAuthProfile!(url!, oauth);
+      validateAuth(config.type, authMode, managedRouting, url, oauth, hasHeaders);
+    }
     const encryptedEnv = await this.encryptEnv(
       config.type === "remote" ? (config.headers ?? {}) : (config.env ?? {})
     );
@@ -470,19 +489,25 @@ export class McpServerStore {
       mergedType === "local" ? DEFAULT_MCP_AUTH_MODE : (patch.authMode ?? oldAuth.authMode);
     const managedRouting =
       mergedType === "remote" && (patch.managedRouting ?? oldAuth.managedRouting);
-    const oauth =
+    let oauth =
       mergedType === "local" ? null : patch.oauth !== undefined ? patch.oauth : oldAuth.oauth;
     const oldRepoScopes = normalizeRepoScopes(parseRepoScopes(row.repo_scope));
     const repoScopes =
       patch.repoScopes === undefined ? oldRepoScopes : normalizeRepoScopes(patch.repoScopes);
-    validateAuth(
-      mergedType,
-      authMode,
-      managedRouting,
-      mergedUrl,
-      oauth,
-      hasStoredCredentials(encryptedEnv)
-    );
+    const hasHeaders = hasStoredCredentials(encryptedEnv);
+    // A saved pin stays until something it depends on is saved again: a URL sent with the update
+    // (the admin form always sends it), an `oauth` field (null asks for discovery), or no pin yet. Saving rediscovers it,
+    // so a server whose metadata moved can be re-pinned; a change bumps auth_revision below.
+    const discover =
+      mergedType === "remote" &&
+      authMode === "user_oauth" &&
+      !!this.resolveOAuthProfile &&
+      (patch.url !== undefined || patch.oauth !== undefined || !oldAuth.oauth);
+    validateAuth(mergedType, authMode, managedRouting, mergedUrl, oauth, hasHeaders, discover);
+    if (discover) {
+      oauth = await this.resolveOAuthProfile!(mergedUrl!, patch.oauth ?? null, oldAuth.oauth);
+      validateAuth(mergedType, authMode, managedRouting, mergedUrl, oauth, hasHeaders);
+    }
     const authChanged =
       authMode !== oldAuth.authMode ||
       (mergedType === "remote" ? mergedUrl : null) !== row.url ||

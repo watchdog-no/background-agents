@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mcpDestination, mcpDestinationInRegistrableDomain } from "./destination";
+import { mcpDestination, mcpDestinationInRegistrableDomain, sameUrl } from "./destination";
 
 describe("mcpDestination", () => {
   it("accepts a public HTTPS endpoint", () => {
@@ -71,5 +71,26 @@ describe("mcpDestinationInRegistrableDomain", () => {
     expect(mcpDestinationInRegistrableDomain("https://www.a.github.io/x", tenant).origin).toBe(
       "https://www.a.github.io"
     );
+  });
+});
+
+describe("sameUrl", () => {
+  it.each([
+    ["https://mcp.example.com", "https://mcp.example.com/"],
+    ["https://MCP.example.com:443", "https://mcp.example.com/"],
+    ["https://mcp.example.com/mcp?a=1", "https://mcp.example.com/mcp?a=1"],
+  ])("treats %s and %s as one endpoint", (a, b) => {
+    expect(sameUrl(a, b)).toBe(true);
+    expect(sameUrl(b, a)).toBe(true);
+  });
+
+  it.each([
+    ["https://mcp.example.com/mcp", "https://mcp.example.com/mcp/"],
+    ["https://mcp.example.com", "https://mcp.example.com/mcp"],
+    ["https://mcp.example.com/?a=1", "https://mcp.example.com/"],
+    ["https://mcp.example.com", "http://mcp.example.com"],
+    ["https://mcp.example.com", "not a url"],
+  ])("keeps %s and %s apart", (a, b) => {
+    expect(sameUrl(a, b)).toBe(false);
   });
 });

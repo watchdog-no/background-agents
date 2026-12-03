@@ -1,8 +1,14 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { env, SELF } from "cloudflare:test";
 import type { BuiltInRoleKey } from "@open-inspect/shared/rbac";
 import { encryptToken, generateEncryptionKey } from "../../src/auth/crypto";
-import { McpServerConflictError, McpServerStore } from "../../src/db/mcp-servers";
+import {
+  McpServerConflictError,
+  McpServerStore,
+  McpServerValidationError,
+} from "../../src/db/mcp-servers";
+import { McpConnectionStore } from "../../src/db/mcp-connections";
+import { McpOAuthService } from "../../src/mcp/oauth";
 import type { SqlDatabase } from "../../src/db/sql-database";
 import { cleanD1Tables } from "./cleanup";
 import { serviceFetch, type ServiceRequestInit } from "./helpers";
@@ -796,6 +802,228 @@ describe("MCP Servers API", () => {
         method: "DELETE",
       });
       expect(response.status).toBe(404);
+    });
+  });
+
+  describe("user OAuth discovery", () => {
+    const store = new McpServerStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY!);
+    const FIXTURE_URL = "https://mcp.fixture.test/mcp";
+    const PINNED = { issuer: "https://mcp.fixture.test", resource: FIXTURE_URL };
+
+    interface OAuthServer extends McpServerMetadata {
+      authMode: string;
+      authRevision: number;
+      managedRouting: boolean;
+      oauth: { issuer: string; resource: string } | null;
+    }
+
+    function post(body: Record<string, unknown>) {
+      return serviceFetch("https://test.local/mcp-servers", {
+        method: "POST",
+        body: JSON.stringify({
+          name: "fixture",
+          type: "remote",
+          url: FIXTURE_URL,
+          authMode: "user_oauth",
+          managedRouting: true,
+          ...body,
+        }),
+      });
+    }
+
+    it("pins the issuer and resource from the server URL alone", async () => {
+      const response = await post({});
+      expect(response.status).toBe(201);
+      const server = await response.json<OAuthServer>();
+      expect(server.oauth).toEqual(PINNED);
+      expect(server.authRevision).toBe(1);
+    });
+
+    it("lets the pinned profile pass the connect-time checks", async () => {
+      const server = await (await post({})).json<OAuthServer>();
+      const connections = new McpConnectionStore(env.DB, env.TOKEN_ENCRYPTION_KEY!);
+      const client = await new McpOAuthService(connections).client(
+        server as unknown as Parameters<McpOAuthService["client"]>[0],
+        "https://app.test.local/api/mcp-connections/oauth/callback"
+      );
+      expect(client).toMatchObject({ issuer: PINNED.issuer, resource: PINNED.resource });
+    });
+
+    it("accepts an explicit issuer with a root slash and pins the advertised form", async () => {
+      const response = await post({ oauth: { ...PINNED, issuer: `${PINNED.issuer}/` } });
+      expect(response.status).toBe(201);
+      expect((await response.json<OAuthServer>()).oauth).toEqual(PINNED);
+    });
+
+    it("accepts an explicit profile that matches the metadata", async () => {
+      const response = await post({ oauth: PINNED });
+      expect(response.status).toBe(201);
+      expect((await response.json<OAuthServer>()).oauth).toEqual(PINNED);
+    });
+
+    it.each([
+      [
+        "an issuer the server does not advertise",
+        { ...PINNED, issuer: "https://other.fixture.test" },
+      ],
+      ["a resource other than the advertised one", { ...PINNED, resource: `${FIXTURE_URL}/` }],
+    ])("rejects an explicit profile with %s", async (_name, oauth) => {
+      const response = await post({ oauth });
+      expect(response.status).toBe(400);
+      expect((await response.json<{ error: string }>()).error).toMatch(/OAuth (issuer|resource)/);
+      expect(await store.list()).toEqual([]);
+    });
+
+    it("rejects a URL the server publishes no metadata for", async () => {
+      const response = await post({ url: "https://mcp.fixture.test/other" });
+      expect(response.status).toBe(400);
+      expect((await response.json<{ error: string }>()).error).toContain(
+        "does not publish OAuth protected-resource metadata"
+      );
+      expect(await store.list()).toEqual([]);
+    });
+
+    it("discovers the profile when an existing server switches to user OAuth", async () => {
+      const created = await (
+        await post({ authMode: "service_credentials", managedRouting: false })
+      ).json<OAuthServer>();
+      expect(created.oauth).toBeNull();
+
+      const response = await serviceFetch(`https://test.local/mcp-servers/${created.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ authMode: "user_oauth", managedRouting: true }),
+      });
+
+      expect(response.status).toBe(200);
+      const updated = await response.json<OAuthServer>();
+      expect(updated.oauth).toEqual(PINNED);
+      expect(updated.authRevision).toBe(created.authRevision + 1);
+    });
+
+    it("keeps the pin, without a new grant, when a save leaves the profile unchanged", async () => {
+      const created = await (await post({})).json<OAuthServer>();
+      const response = await serviceFetch(`https://test.local/mcp-servers/${created.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ url: FIXTURE_URL, oauth: null, name: "renamed" }),
+      });
+      // A null profile in user_oauth mode means "discover it", as when it is omitted.
+      expect(response.status).toBe(200);
+      const updated = await response.json<OAuthServer>();
+      expect(updated.name).toBe("renamed");
+      expect(updated.oauth).toEqual(PINNED);
+      expect(updated.authRevision).toBe(created.authRevision);
+    });
+
+    it("rediscovers the pin for an update that sends only a null profile", async () => {
+      const created = await (await post({})).json<OAuthServer>();
+      const response = await serviceFetch(`https://test.local/mcp-servers/${created.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ oauth: null }),
+      });
+      expect(response.status).toBe(200);
+      const updated = await response.json<OAuthServer>();
+      expect(updated.oauth).toEqual(PINNED);
+      expect(updated.authRevision).toBe(created.authRevision);
+    });
+
+    it("refuses to move a saved server to a URL without metadata", async () => {
+      const created = await (await post({})).json<OAuthServer>();
+      const response = await serviceFetch(`https://test.local/mcp-servers/${created.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ url: "https://mcp.fixture.test/other" }),
+      });
+      expect(response.status).toBe(400);
+      const stored = await store.get(created.id);
+      expect(stored?.url).toBe(FIXTURE_URL);
+      expect(stored?.authRevision).toBe(created.authRevision);
+    });
+
+    describe("store", () => {
+      const resolved = {
+        issuer: "https://issuer.example.com",
+        resource: "https://mcp.example.com/mcp",
+      };
+      const input = {
+        name: "stubbed",
+        type: "remote" as const,
+        url: resolved.resource,
+        enabled: true,
+        managedRouting: true,
+        authMode: "user_oauth" as const,
+      };
+
+      it("rediscovers the pin when the URL changes and revokes grants with auth_revision", async () => {
+        const resolve = vi.fn(async (url: string) => ({
+          issuer: url.includes("new") ? "https://new-issuer.example.com" : resolved.issuer,
+          resource: url,
+        }));
+        const registry = new McpServerStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY!, resolve);
+        const created = await registry.create(input);
+        expect(resolve).toHaveBeenCalledWith(resolved.resource, null);
+
+        const moved = await registry.update(created.id, { url: "https://new.example.com/mcp" });
+        expect(resolve).toHaveBeenLastCalledWith("https://new.example.com/mcp", null, resolved);
+        expect(moved?.oauth).toEqual({
+          issuer: "https://new-issuer.example.com",
+          resource: "https://new.example.com/mcp",
+        });
+        expect(moved?.authRevision).toBe(created.authRevision! + 1);
+      });
+
+      it("hands the saved pin to the resolver, so a re-save can keep it", async () => {
+        const resolve = vi.fn(async (_url: string, _supplied: unknown, current?: unknown) =>
+          current ? (current as typeof resolved) : resolved
+        );
+        const registry = new McpServerStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY!, resolve);
+        const created = await registry.create(input);
+
+        const saved = await registry.update(created.id, { url: input.url });
+        expect(resolve).toHaveBeenLastCalledWith(input.url, null, resolved);
+        expect(saved?.authRevision).toBe(created.authRevision);
+      });
+
+      it("does not contact the server for a save that leaves the URL and profile alone", async () => {
+        const resolve = vi.fn(async () => resolved);
+        const registry = new McpServerStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY!, resolve);
+        const created = await registry.create(input);
+        resolve.mockClear();
+
+        const renamed = await registry.update(created.id, { name: "renamed", enabled: false });
+        expect(resolve).not.toHaveBeenCalled();
+        expect(renamed?.oauth).toEqual(resolved);
+        expect(renamed?.authRevision).toBe(created.authRevision);
+      });
+
+      it("discovers for an explicit null profile, which an omitted one does not", async () => {
+        const resolve = vi.fn(async () => resolved);
+        const registry = new McpServerStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY!, resolve);
+        const created = await registry.create(input);
+        resolve.mockClear();
+
+        await registry.update(created.id, { enabled: false });
+        expect(resolve).not.toHaveBeenCalled();
+
+        const saved = await registry.update(created.id, { oauth: null });
+        expect(resolve).toHaveBeenCalledWith(input.url, null, resolved);
+        expect(saved?.oauth).toEqual(resolved);
+      });
+
+      it("rejects a resolver failure as a validation error and stores nothing", async () => {
+        const registry = new McpServerStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY!, async () => {
+          throw new McpServerValidationError("no metadata");
+        });
+        await expect(registry.create(input)).rejects.toThrow(McpServerValidationError);
+        expect(await store.list()).toEqual([]);
+      });
+
+      it("still requires managed routing before it contacts the server", async () => {
+        const resolve = vi.fn(async () => resolved);
+        const registry = new McpServerStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY!, resolve);
+        await expect(registry.create({ ...input, managedRouting: false })).rejects.toThrow(
+          "User OAuth requires managed routing"
+        );
+        expect(resolve).not.toHaveBeenCalled();
+      });
     });
   });
 });

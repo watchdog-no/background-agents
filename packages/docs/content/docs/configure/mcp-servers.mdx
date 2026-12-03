@@ -80,7 +80,11 @@ A remote server uses one of three authentication modes, chosen under **Authentic
 
 A routed server must speak Streamable HTTP at a public HTTPS URL: no IP address, single-label or `localhost`, `.local`, or `.internal` hostname, credentials in the URL, fragment, or port other than 443. The hostname is checked as written; OpenInspect does not check the addresses it resolves to. Routed requests have per-sandbox rate and size limits; see [Limits](/reference/limits#mcp-servers).
 
-For **Each user's OAuth connection**, also enter the **OAuth issuer**. Leave **OAuth resource** blank: it defaults to the server URL, and connecting fails for any other value. When you change an existing server's URL, clear **OAuth resource** or set it to the new URL. The server must publish OAuth metadata that names that issuer and resource exactly, keep its token and registration endpoints on the issuer's origin and its authorization endpoint on the issuer's registrable domain (for example `foo.test` for an issuer at `api.foo.test`), and support dynamic client registration for a public client with S256 PKCE.
+For **Each user's OAuth connection**, enter only the server URL. When you save, OpenInspect reads the server's OAuth protected-resource metadata ([RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)) from `/.well-known/oauth-protected-resource` and pins the issuer and resource it advertises; the form then shows the issuer read-only. The save fails with an explanation if the server publishes no metadata, the metadata is invalid, or the resource it names is not the server URL. If the metadata lists several authorization servers, OpenInspect pins the first one on a public HTTPS address. Saving the server again with its URL (the form always sends it; an API update must include `url`) reads the metadata again. The saved issuer is kept while the server still advertises it, and an address spelled differently but equivalent (`https://host` and `https://host/`) keeps its saved form. If the pinned issuer or resource does change, existing connections need to reconnect. OpenInspect checks the pin when it registers its OAuth client with the server, on the first connect after a save and then again only if the pin or the redirect address changes; later connects reuse that registration. A server whose metadata changed after the pin was set therefore fails when it next registers, instead of the pin following the change; save the server again to accept the new metadata.
+
+The server must also keep its token and registration endpoints on the issuer's origin and its authorization endpoint on the issuer's registrable domain (for example `foo.test` for an issuer at `api.foo.test`), and support dynamic client registration for a public client with S256 PKCE.
+
+Through the API, `oauth` (`{ "issuer", "resource" }`) is optional for `user_oauth`. If you send it, it must match the metadata (`https://host` and `https://host/` count as the same address, and the advertised spelling is what is stored), and it is the way to pick a different issuer when the server advertises several.
 
 ## Saved credentials
 
@@ -120,7 +124,7 @@ In a session, the server acts as the person whose prompt is running. Only prompt
 
 Personal servers work only in OpenCode and Claude Agent sessions whose sandbox image is at runtime generation 80 or later. In a Codex session, or on an older image or snapshot, they are left out of the agent's configuration, and each prompt records an `mcp` warning naming them, shown in the session and in Slack completions. Other MCP servers remain available.
 
-Changing a server's URL, authentication, OAuth issuer or resource, routing, headers, or repository scope marks existing connections **Reconnect required**, and routed calls from sessions that are already running stop working. Renaming a server does not. To use the changed server, start a new session; if it still uses **Each user's OAuth connection**, reconnect first. After a switch to shared credentials or no authentication, no reconnection is needed, and **Reconnect** is unavailable.
+Changing a server's URL, authentication, pinned OAuth issuer or resource, routing, headers, or repository scope marks existing connections **Reconnect required**, and routed calls from sessions that are already running stop working. Renaming a server does not. To use the changed server, start a new session; if it still uses **Each user's OAuth connection**, reconnect first. After a switch to shared credentials or no authentication, no reconnection is needed, and **Reconnect** is unavailable.
 
 While a person has a live connection, their account cannot be merged into another or deleted; see [Merging duplicate accounts](/administration/workspace-access#merging-duplicate-accounts).
 
@@ -183,12 +187,13 @@ See [lifecycle scripts](/configure/lifecycle-scripts) and [prebuilt images](/con
 </Accordion>
   <Accordion title="Connecting an account fails">
     If clicking **Connect** shows "Connection unavailable. Try again or contact your
-    administrator.", the server's OAuth metadata does not name the configured issuer and resource
-    exactly, the server does not support dynamic client registration with PKCE, or the web app is
-    not served over HTTPS. Check the **OAuth issuer** against the server's metadata, leave **OAuth
-    resource** blank, and confirm the server supports public-client OAuth. If returning from the
-    service shows "Connection was not completed. Please try connecting again.", the approval was
-    declined or expired, or the token exchange failed; connect again.
+    administrator.", the server's OAuth metadata no longer matches the issuer and resource pinned
+    when the server was saved, the server does not support dynamic client registration with PKCE,
+    or the web app is not served over HTTPS. Open the server in **MCP Servers** and save it again
+    to read its metadata afresh, and confirm the server supports public-client OAuth. The control
+    plane logs a warning with the error code and the server id for each refused connect. If
+    returning from the service shows "Connection was not completed. Please try connecting again.",
+    the approval was declined or expired, or the token exchange failed; connect again.
 
 </Accordion>
   <Accordion title="A local server is slow to start or its package could not be installed">
@@ -215,8 +220,11 @@ See [lifecycle scripts](/configure/lifecycle-scripts) and [prebuilt images](/con
     Cause: the name is empty, a remote server has no URL, a local server has no command, or
     "Selected repositories only" has no repository ticked. A routed server is also refused with
     "Managed MCP requires public HTTPS endpoints" when its URL, issuer, or resource is not a public
-    HTTPS address. Fix: fill in the missing field, switch to "All repositories", or use a public
-    HTTPS URL.
+    HTTPS address. A server that uses **Each user's OAuth connection** is also refused when OpenInspect
+    cannot discover its OAuth metadata, for example "does not publish OAuth protected-resource
+    metadata", or when the metadata names a different resource than the URL. Fix: fill in the
+    missing field, switch to "All repositories", use a public HTTPS URL, or enter the URL the
+    server advertises.
 
 </Accordion>
 </Accordions>

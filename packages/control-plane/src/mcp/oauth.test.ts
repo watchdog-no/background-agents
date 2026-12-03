@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { McpServerMetadata } from "@open-inspect/shared/types/integrations";
 import type { McpConnectionStore } from "../db/mcp-connections";
 import { McpOAuthService } from "./oauth";
@@ -18,7 +18,11 @@ const server = {
   oauth: { issuer: ORIGIN, resource: RESOURCE },
 } as unknown as McpServerMetadata;
 
-function setup(protectedPaths: Record<string, number | undefined>) {
+function setup(
+  protectedPaths: Record<string, number | undefined>,
+  authorizationServers: string[] = [ORIGIN],
+  advertisedResource: string = RESOURCE
+) {
   const requested: string[] = [];
   const store = {
     getClient: async () => null,
@@ -32,8 +36,8 @@ function setup(protectedPaths: Record<string, number | undefined>) {
       if (status === undefined) return new Response("not found", { status: 404 });
       if (status !== 200) return new Response("error", { status });
       return Response.json({
-        resource: `${RESOURCE}${url.search}`,
-        authorization_servers: [ORIGIN],
+        resource: `${advertisedResource}${url.search}`,
+        authorization_servers: authorizationServers,
       });
     }
     if (url.pathname === "/.well-known/oauth-authorization-server") {
@@ -100,5 +104,70 @@ describe("McpOAuthService protected resource discovery", () => {
       oauth: { issuer: ORIGIN, resource: `${ORIGIN}/other` },
     } as unknown as McpServerMetadata;
     await expect(service.client(other, REDIRECT)).rejects.toMatchObject({ code: "mcp_denied" });
+  });
+
+  it("fails closed when the metadata stops advertising the pinned issuer", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const other = "https://other-issuer.example.com";
+    const { service } = setup({ [`${ROOT_PATH}/v4/mcp`]: 200 }, [other]);
+    await expect(service.client(server, REDIRECT)).rejects.toMatchObject({ code: "mcp_denied" });
+    expect(JSON.parse(String(warn.mock.calls.at(-1)![0]))).toMatchObject({
+      event: "mcp_oauth.protected_resource_mismatch",
+      server_id: "srv",
+      pinned_issuer: `${ORIGIN}/`,
+      advertised_authorization_servers: [`${other}/`],
+    });
+    warn.mockRestore();
+  });
+
+  it("never logs a URL query, which can carry a secret", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const scoped = `${RESOURCE}?connection=secret-value`;
+    const { service } = setup(
+      { [`${ROOT_PATH}/v4/mcp`]: 200 },
+      ["https://other-issuer.example.com/?token=secret-value"],
+      RESOURCE
+    );
+    const pinned = {
+      ...server,
+      url: scoped,
+      oauth: { issuer: `${ORIGIN}/?token=secret-value`, resource: scoped },
+    } as unknown as McpServerMetadata;
+    await expect(service.client(pinned, REDIRECT)).rejects.toMatchObject({ code: "mcp_denied" });
+    const logged = String(warn.mock.calls.at(-1)![0]);
+    expect(logged).toContain("mcp_oauth.protected_resource_mismatch");
+    expect(logged).not.toContain("secret-value");
+    warn.mockRestore();
+  });
+
+  it("treats an issuer with and without the root slash as the same endpoint", async () => {
+    // The authorization-server document says `ORIGIN`; the protected resource lists it with a slash.
+    const { service } = setup({ [`${ROOT_PATH}/v4/mcp`]: 200 }, [`${ORIGIN}/`]);
+    await expect(service.client(server, REDIRECT)).resolves.toMatchObject({ client_id: "client" });
+    const slashed = {
+      ...server,
+      oauth: { issuer: `${ORIGIN}/`, resource: RESOURCE },
+    } as unknown as McpServerMetadata;
+    const bare = setup({ [`${ROOT_PATH}/v4/mcp`]: 200 }, [ORIGIN]);
+    await expect(bare.service.client(slashed, REDIRECT)).resolves.toMatchObject({
+      issuer: `${ORIGIN}/`,
+    });
+  });
+
+  it("treats a bare-origin resource and its root-path form as the same resource", async () => {
+    const bareServer = {
+      ...server,
+      url: ORIGIN,
+      oauth: { issuer: ORIGIN, resource: ORIGIN },
+    } as unknown as McpServerMetadata;
+    const { service } = setup({ [ROOT_PATH]: 200 }, [ORIGIN], `${ORIGIN}/`);
+    await expect(service.client(bareServer, REDIRECT)).resolves.toMatchObject({
+      client_id: "client",
+    });
+  });
+
+  it("does not treat a trailing slash on a non-root path as the same resource", async () => {
+    const { service } = setup({ [`${ROOT_PATH}/v4/mcp`]: 200 }, [ORIGIN], `${RESOURCE}/`);
+    await expect(service.client(server, REDIRECT)).rejects.toMatchObject({ code: "mcp_denied" });
   });
 });
