@@ -212,10 +212,18 @@ const ANALYTICS_READ = admit({
   ...SCM_AGNOSTIC_USER_OR_SERVICE_ROUTE,
   authorization: requirePermission("analytics.read"),
 });
+/** The dashboard, which a personal access token granted `analytics.read` may also read. */
+const ANALYTICS_READ_FOR_TOKENS = admit({
+  ...SCM_AGNOSTIC_USER_OR_SERVICE_ROUTE,
+  authorization: requirePermission("analytics.read"),
+  personalAccessTokens: "accept",
+});
 
 export const analyticsRoutes = new Hono<ControlPlaneHonoEnv>();
 
-analyticsRoutes.get("/analytics/dashboard", ANALYTICS_READ, (c) => dispatch(c, handleDashboard));
+analyticsRoutes.get("/analytics/dashboard", ANALYTICS_READ_FOR_TOKENS, (c) =>
+  dispatch(c, handleDashboard)
+);
 analyticsRoutes.get("/analytics/summary", ANALYTICS_READ, (c) => dispatch(c, handleSummary));
 analyticsRoutes.get("/analytics/timeseries", ANALYTICS_READ, (c) => dispatch(c, handleTimeseries));
 analyticsRoutes.get("/analytics/breakdown", ANALYTICS_READ, (c) => dispatch(c, handleBreakdown));

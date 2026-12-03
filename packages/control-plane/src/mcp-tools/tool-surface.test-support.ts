@@ -56,7 +56,7 @@ export function describeToolSurface(server: string, connect: ConnectToolServer):
         "unarchive_session",
         "update_skill_from_git",
       ]);
-      expect(tools).toHaveLength(22);
+      expect(tools).toHaveLength(24);
       // Re-import moves the skill's current revision, which is what later
       // sessions load; a client reads this to decide how hard to prompt.
       const hints = Object.fromEntries(

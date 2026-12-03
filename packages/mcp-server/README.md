@@ -45,6 +45,7 @@ give it the shortest lifetime that works.
 | You want the assistant to…               | Grant                                                                                                                         |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | Investigate sessions and automation runs | `sessions.read`, `automations.read`, `skills.read`                                                                            |
+| Also read cost and reliability analytics | add `analytics.read`                                                                                                          |
 | Also hand work off to sessions and steer | add `sessions.create`, `sessions.collaborate` (which needs `sessions.read`), and `repositories.use` and/or `environments.use` |
 | Also stop, archive, and rename sessions  | add `sessions.lifecycle` (which needs `sessions.read`)                                                                        |
 | Also run existing automations            | add `automations.trigger.own` (or `.any`), `sessions.create`, and the targets' use permission                                 |
@@ -162,6 +163,8 @@ Each tool's description states the grant it needs, so the assistant can tell you
 | `list_skills`                 | `GET /skills`                                      | `skills.read`                                              |
 | `import_skill_from_git`       | `POST /skills/import` (+ preview)                  | `skills.read`, `skills.manage`                             |
 | `update_skill_from_git`       | `POST /skills/:id/reimport` (+ …)                  | `skills.read`, `skills.manage`                             |
+| `get_cost_analytics`          | `GET /analytics/dashboard`                         | `analytics.read`                                           |
+| `get_reliability_analytics`   | `GET /analytics/dashboard`                         | `analytics.read`                                           |
 
 `create_session`, `create_automation`, and `trigger_automation` also need `repositories.use` or
 `environments.use` for their targets, the same checks you face in the web UI. A triggered run uses
@@ -175,6 +178,12 @@ reads one child run by its id.
 `get_session_events`, `get_session_messages`, `list_automations`, and `list_skills` are paged. Pass
 the cursor from a response back to continue. `list_automations` also filters by name (`search`) and
 by target repository (`repo_owner`, `repo_name`, either alone).
+
+`get_cost_analytics` and `get_reliability_analytics` report from the web dashboard's Analytics Cost
+and Reliability tabs: spend per day and by source with a monthly run rate, and turn error rate per
+day and by source with the top failure reasons and latest failed turns. Both take `days` (7, 14, 30,
+or 90) and `scope` (`human`, `agent`, `automation`, or `all`), defaulting as the dashboard does, and
+count only sessions the token's owner can see.
 
 ### Session writes
 

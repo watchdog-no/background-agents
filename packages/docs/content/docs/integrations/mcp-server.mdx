@@ -1,6 +1,6 @@
 ---
 title: MCP server
-description: Let Claude, Claude Code, or another MCP client investigate sessions and automation runs, and optionally start, steer, stop, archive, and rename sessions, create and run automations, or import skills, signing in with OAuth or using a personal access token.
+description: Let Claude, Claude Code, or another MCP client investigate sessions, automation runs, and cost and reliability analytics, and optionally start, steer, stop, archive, and rename sessions, create and run automations, or import skills, signing in with OAuth or using a personal access token.
 audience: user
 owner: integrations
 status: published
@@ -13,12 +13,13 @@ relatedCode:
   - packages/web/src/components/settings/personal-access-tokens-settings.tsx
   - packages/control-plane/src/mcp-tools/tools.ts
   - packages/control-plane/src/mcp-tools/client.ts
+  - packages/control-plane/src/mcp-tools/analytics.ts
   - packages/mcp-server/README.md
   - packages/control-plane/src/authorization/personal-access-token-policy.ts
   - packages/control-plane/src/router.policy.test.ts
 ---
 
-The OpenInspect MCP server lets an MCP client such as Claude or Claude Code read your sessions, their child sessions, and automation runs, and optionally start, steer, stop, archive, and rename sessions, create and run automations, or import skills, without opening the web UI. Your control plane serves it at `/mcp`. A client signs in with OAuth, or uses a [personal access token](/integrations/personal-access-tokens) you give it.
+The OpenInspect MCP server lets an MCP client such as Claude or Claude Code read your sessions, their child sessions, automation runs, and cost and reliability analytics, and optionally start, steer, stop, archive, and rename sessions, create and run automations, or import skills, without opening the web UI. Your control plane serves it at `/mcp`. A client signs in with OAuth, or uses a [personal access token](/integrations/personal-access-tokens) you give it.
 
 ## Connect with OAuth
 
@@ -37,7 +38,7 @@ Add the server's URL to your client and sign in when it asks. **Settings › Acc
 
 The client opens a page on OpenInspect, where you sign in if you aren't already. The page names the app by the host that serves it, such as `claude.ai`, with the name the app gives itself, such as Claude Code, and the place it will return you to. Choose what it may do:
 
-- **Read only**, the default, lets it read your sessions, automations, and skills: what the MCP tools read. It cannot change anything.
+- **Read only**, the default, lets it read your sessions, automations, skills, and analytics: what the MCP tools read. It cannot change anything.
 - **Hand off work** also lets it start sessions and send them prompts, on the repositories and environments you can use.
 - **Choose permissions** picks individual permissions from those your role holds and your workspace allows, including other reads.
 
@@ -107,11 +108,12 @@ Its control plane URL must use `https://`; plain `http://` is accepted only for 
 | `stop_session`, `archive_session`, `unarchive_session`, `rename_session`                                                  | **Read sessions** and **Manage session lifecycle**                                              |
 | `list_automations`, `list_automation_invocations`, `get_automation_run`                                                   | **Read automations**                                                                            |
 | `list_skills`                                                                                                             | **Read skills**                                                                                 |
+| `get_cost_analytics`, `get_reliability_analytics`                                                                         | **Read analytics**                                                                              |
 | `create_automation`                                                                                                       | **Create automations**, **Create sessions**, and use of its targets                             |
 | `trigger_automation`                                                                                                      | **Run your automations** or **Run any automation**, **Create sessions**, and use of its targets |
 | `import_skill_from_git`, `update_skill_from_git`                                                                          | **Manage skills** (administrators), which always comes with **Read skills**                     |
 
-`stop_session` ends only the prompt a session is working on, not the session: prompts queued behind it then run, and the session takes new ones. A session with a prompt in progress or queued cannot be archived, so wait for its queue to drain before archiving it; stopping alone does not clear the queue. `list_session_children` and `get_session_child` read the child sessions an agent started from a session, including a child's final response and its event history.
+`stop_session` ends only the prompt a session is working on, not the session: prompts queued behind it then run, and the session takes new ones. A session with a prompt in progress or queued cannot be archived, so wait for its queue to drain before archiving it; stopping alone does not clear the queue. `list_session_children` and `get_session_child` read the child sessions an agent started from a session, including a child's final response and its event history. `get_cost_analytics` and `get_reliability_analytics` report the totals, per-day series, and by-source tables of the [Analytics](/administration/analytics) Cost and Reliability tabs, for a range of 7, 14, 30, or 90 days and the same Human, Agents, Automations, or All scope, counting only the sessions you can see.
 
 A token without a tool's permission gets an error that names the missing permission, or, where the control plane does not say which one, the permissions the tool needs. A connection made with OAuth is asked to step up instead, when you could grant the permission. The token never exceeds your own role or your workspace's [API policy](/administration/personal-access-tokens), and no tool can call the routes that delete a session, change who can see it, start, prompt, or cancel a child session, open a session's sandbox editor, terminal, or tunnels, delete or pause an automation, delete a skill, or reach secrets or workspace settings. A run started with `trigger_automation` uses only what the token was granted, even where your role allows more.
 

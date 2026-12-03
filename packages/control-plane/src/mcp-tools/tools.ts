@@ -38,6 +38,12 @@ import {
 } from "@open-inspect/shared/types/skills";
 import { promptContentSchema } from "@open-inspect/shared/types/prompts";
 import {
+  ANALYTICS_DAYS,
+  ANALYTICS_SCOPES,
+  DEFAULT_ANALYTICS_DAYS,
+  DEFAULT_ANALYTICS_SCOPE,
+} from "@open-inspect/shared/types/analytics";
+import {
   DEFAULT_CHILD_TRAJECTORY_EVENT_LIMIT,
   type CreateSessionRequest,
   type SendPromptRequest,
@@ -47,6 +53,7 @@ import type { PermissionId } from "@open-inspect/shared/rbac";
 import type { PersonalAccessTokenGrantablePermission } from "@open-inspect/shared/types/personal-access-tokens";
 import { z } from "zod";
 import { MAX_SESSION_TITLE_LENGTH } from "../session/title";
+import { costReport, dashboardSchema, reliabilityReport } from "./analytics";
 import { ControlPlaneError, type ControlPlaneClient } from "./client";
 import {
   automationTargetsSchema,
@@ -282,6 +289,35 @@ const importRef = z
   .min(1)
   .optional()
   .describe("Branch, tag, or commit to read. Defaults to the repository's default branch.");
+
+/** The analytics dashboard's window and scope filters, as the web dashboard offers them. */
+const analyticsFilters = {
+  days: z
+    .literal(ANALYTICS_DAYS)
+    .optional()
+    .describe(
+      `Days the report covers, ending now: ${ANALYTICS_DAYS.join(", ")}. Defaults to ` +
+        `${DEFAULT_ANALYTICS_DAYS}.`
+    ),
+  scope: z
+    .enum(ANALYTICS_SCOPES)
+    .optional()
+    .describe(
+      "Which sessions count: human (started by a person, in the app or from Slack, Linear, or " +
+        "GitHub), agent (spawned by another session), automation, or all. Sub-session spend " +
+        `rolls up to the source that started the work only under all. Defaults to ` +
+        `${DEFAULT_ANALYTICS_SCOPE}.`
+    ),
+};
+
+/** One coherent dashboard snapshot for the filters, read with the token's analytics access. */
+async function readDashboard(client: ControlPlaneClient, args: { days?: number; scope?: string }) {
+  return parseResponse(
+    dashboardSchema,
+    await client.get("/analytics/dashboard", { days: args.days, scope: args.scope }),
+    "analytics dashboard"
+  );
+}
 
 export const TOOLS: ToolDefinition[] = [
   defineTool({
@@ -1134,5 +1170,38 @@ export const TOOLS: ToolDefinition[] = [
         revisionCreated: applied.revisionCreated,
       };
     },
+  }),
+  // Analytics: the web dashboard's Cost and Reliability tabs, over the sessions the owner can see.
+  defineTool({
+    name: "get_cost_analytics",
+    scopes: ["analytics.read"],
+    title: "Read cost analytics",
+    readOnly: true,
+    description:
+      "Read what Open-Inspect sessions cost over a window, from the Analytics Cost tab: " +
+      "total spend and spend per session, a monthly run rate, cache hit ratio, tokens, spend " +
+      "per UTC day by source, and a by-source table (runs, spend, share, spend per run, turn " +
+      "error rate, and change against the equally long window before). A source is what " +
+      "started the work: user, slack-bot, linear-bot, github-review, github-mention, " +
+      "automation (one row per automation), or agent. Amounts are US dollars and rates are " +
+      "fractions. Counts only sessions the token's owner can see.",
+    inputSchema: analyticsFilters,
+    run: async (client, args) => costReport(await readDashboard(client, args)),
+  }),
+  defineTool({
+    name: "get_reliability_analytics",
+    scopes: ["analytics.read"],
+    title: "Read reliability analytics",
+    readOnly: true,
+    description:
+      "Read how often agent turns failed over a window, from the Analytics Reliability tab: " +
+      "turn error rate, spend on failed turns, automation run failure rate, error rate per " +
+      "UTC day by source, the top failure reasons, a by-source table with the change in error " +
+      "rate against the equally long window before, and the latest failed turns with their " +
+      "session ids. A turn is one prompt's run; it fails when it ends in an error, including a " +
+      "stop or cancellation. Read a failed session with get_session_events. Amounts are US " +
+      "dollars and rates are fractions. Counts only sessions the token's owner can see.",
+    inputSchema: analyticsFilters,
+    run: async (client, args) => reliabilityReport(await readDashboard(client, args)),
   }),
 ];

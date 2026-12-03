@@ -28,6 +28,7 @@ export const NO_FURTHER_NEEDS: ToolNeeds = { needed: [], lookUp: [] };
  * OAuth is first asked for.
  */
 export const TOOL_READ_SCOPES: readonly PersonalAccessTokenGrantablePermission[] = [
+  "analytics.read",
   "automations.read",
   "sessions.read",
   "skills.read",

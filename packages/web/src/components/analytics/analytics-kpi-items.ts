@@ -15,6 +15,7 @@ import {
   getDailyPullRequestCounts,
   getDailySessionCounts,
   formatAnalyticsErrorRate,
+  getAutomationRunFailureRate,
   getMonthlySpendRunRate,
   getReliabilityTotals,
   getTurnErrorRate,
@@ -158,7 +159,7 @@ export function getReliabilityKpis(dashboard: AnalyticsDashboardResponse): Analy
     },
     {
       label: "Automation runs failed",
-      value: formatAnalyticsErrorRate(runs.runs > 0 ? runs.failed / runs.runs : null),
+      value: formatAnalyticsErrorRate(getAutomationRunFailureRate(runs)),
       detail: `${formatAnalyticsCount(runs.failed)} of ${formatAnalyticsCount(runs.runs)} finished runs`,
     },
   ];

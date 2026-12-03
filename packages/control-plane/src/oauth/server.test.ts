@@ -82,7 +82,12 @@ describe("OAuth metadata", () => {
 
   it("asks first for reads only, within the policy's ceiling", () => {
     // The reads the MCP tools use, not every read a token could hold.
-    expect(readOnlyScopes(OPEN)).toEqual(["automations.read", "sessions.read", "skills.read"]);
+    expect(readOnlyScopes(OPEN)).toEqual([
+      "analytics.read",
+      "automations.read",
+      "sessions.read",
+      "skills.read",
+    ]);
     expect(
       protectedResourceMetadata(endpoints, {
         ...OPEN,

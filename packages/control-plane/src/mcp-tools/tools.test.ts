@@ -12,7 +12,8 @@ import {
 } from "@open-inspect/shared/types/personal-access-tokens";
 import { z } from "zod";
 import { MAX_SESSION_TITLE_LENGTH } from "../session/title";
-import { ControlPlaneError, type ControlPlaneClient } from "./client";
+import { ControlPlaneError, MISSING_PERMISSION_HINT, type ControlPlaneClient } from "./client";
+import { callTool } from "./registration";
 import { PERMISSION_IDS } from "@open-inspect/shared/rbac";
 import { TOOL_READ_SCOPES } from "./permissions";
 import { TOOLS, type ToolDefinition } from "./tools";
@@ -1011,5 +1012,323 @@ describe("trigger_automation scope lookup", () => {
     const { client, get } = fakeClient({ get: () => automation });
     await expect(trigger.needs(client, {}, ["automations.read"])).resolves.toBeNull();
     expect(get).not.toHaveBeenCalled();
+  });
+});
+
+describe("analytics tools", () => {
+  const DAY = 86_400_000;
+  const endAt = Date.UTC(2026, 8, 24, 12);
+
+  /** A dashboard as the control plane returns it, with the fields these tools never report. */
+  function dashboard(overrides: { privateSessionsCostUsd?: number | null } = {}) {
+    return {
+      generatedAt: endAt,
+      window: { days: 7, scope: "all", startAt: endAt - 7 * DAY, endAt },
+      summary: {
+        totalSessions: 6,
+        activeUsers: 2,
+        totalCost: 107,
+        privateSessionsCostUsd: overrides.privateSessionsCostUsd ?? null,
+        avgCost: 107 / 6,
+        totalPrs: 1,
+        cacheHitRatio: 0.75,
+        statusBreakdown: {},
+        inputTokens: 100,
+        outputTokens: 40,
+        reasoningTokens: 0,
+        cacheReadTokens: 300,
+        cacheWriteTokens: 0,
+      },
+      breakdowns: {
+        provider: { entries: [{ sessions: 4, subscriptionSessions: 1 }, { sessions: 2 }] },
+        user: { entries: [{ key: "user-1", displayName: "Zoe" }] },
+      },
+      pullRequests: { funnel: {} },
+      runs: [{ rootSessionId: "s1" }],
+      spend: {
+        daily: [
+          { date: "2026-09-18", sources: { user: 2, automation: 1 } },
+          { date: "2026-09-22", sources: { user: 3, "github-review": 1 } },
+          // Still accruing: the run rate leaves the day the window ends in out.
+          { date: "2026-09-24", sources: { user: 100 } },
+        ],
+        sources: [
+          { source: "github-review", runs: 1, cost: 1, previousCost: 2 },
+          { source: "user", runs: 4, cost: 105, previousCost: 50 },
+          {
+            source: "automation",
+            automationId: "auto_1",
+            automationName: "Nightly",
+            runs: 1,
+            cost: 1,
+            previousCost: 0,
+          },
+          { source: "agent", runs: 0, cost: 0, previousCost: 3 },
+        ],
+      },
+      reliability: {
+        daily: [
+          {
+            date: "2026-09-18",
+            sources: {
+              user: { turns: 10, failedTurns: 1 },
+              automation: { turns: 4, failedTurns: 1 },
+            },
+          },
+        ],
+        sources: [
+          {
+            source: "user",
+            turns: 20,
+            failedTurns: 2,
+            failedCost: 3,
+            previous: { turns: 10, failedTurns: 2 },
+          },
+          {
+            source: "automation",
+            automationId: "auto_1",
+            automationName: "Nightly",
+            turns: 4,
+            failedTurns: 1,
+            failedCost: 0.5,
+            previous: { turns: 0, failedTurns: 0 },
+          },
+        ],
+        reasons: [
+          {
+            reason: "Sandbox timed out",
+            failures: 2,
+            cost: 2.123456,
+            topSource: "user",
+            lastFailedAt: Date.UTC(2026, 8, 22, 9),
+          },
+        ],
+        recent: [
+          {
+            messageId: "msg_1",
+            failedAt: Date.UTC(2026, 8, 22, 9),
+            source: "user",
+            sessionId: "sess_1",
+            sessionTitle: "Fix the build",
+            reason: "Sandbox timed out",
+            cost: 1,
+          },
+        ],
+        automationRuns: { runs: 4, failed: 1 },
+      },
+    };
+  }
+
+  it("reports the Cost tab's totals, spend per day, and by-source table", async () => {
+    const { client, get } = fakeClient({ get: () => dashboard() });
+
+    const report = (await tool("get_cost_analytics").run(client, {
+      days: 7,
+      scope: "all",
+    })) as Record<string, any>;
+
+    expect(get).toHaveBeenCalledWith("/analytics/dashboard", { days: 7, scope: "all" });
+    expect(report.window).toEqual({
+      days: 7,
+      scope: "all",
+      startAt: "2026-09-17T12:00:00.000Z",
+      endAt: "2026-09-24T12:00:00.000Z",
+    });
+    expect(report.totals).toEqual({
+      spend: 107,
+      sessions: 6,
+      spendPerSession: 17.8333,
+      // Sep 17–23 are complete: (3 + 4) / 7 × 30.
+      runRatePerMonth: 30,
+      runRateBasis: "7-day average of complete UTC days × 30",
+      cacheHitRatio: 0.75,
+      subscriptionSessionShare: 0.1667,
+      inputTokens: 100,
+      outputTokens: 40,
+    });
+    // Every day the window touches, quiet days as zero.
+    expect(report.daily).toHaveLength(8);
+    expect(report.daily[1]).toEqual({
+      date: "2026-09-18",
+      spend: 3,
+      bySource: { user: 2, automation: 1 },
+    });
+    expect(report.daily[2]).toEqual({ date: "2026-09-19", spend: 0, bySource: {} });
+    // Largest spend first, sources without spend left out, as the tab lists them.
+    expect(report.bySource).toEqual([
+      {
+        source: "user",
+        runs: 4,
+        spend: 105,
+        share: 0.9813,
+        spendPerRun: 26.25,
+        previousSpend: 50,
+        changeVsPrevious: 1.1,
+        turnErrorRate: 0.1,
+      },
+      {
+        source: "github-review",
+        runs: 1,
+        spend: 1,
+        share: 0.0093,
+        spendPerRun: 1,
+        previousSpend: 2,
+        changeVsPrevious: -0.5,
+        turnErrorRate: null,
+      },
+      {
+        source: "automation",
+        automationId: "auto_1",
+        automationName: "Nightly",
+        runs: 1,
+        spend: 1,
+        share: 0.0093,
+        spendPerRun: 1,
+        previousSpend: 0,
+        changeVsPrevious: null,
+        turnErrorRate: 0.25,
+      },
+    ]);
+    expect(JSON.stringify(report)).not.toContain("Zoe");
+  });
+
+  it("reports private-session spend only to a viewer the control plane sends it to", async () => {
+    const { client } = fakeClient({ get: () => dashboard({ privateSessionsCostUsd: 12.5 }) });
+    const report = (await tool("get_cost_analytics").run(client, {})) as Record<string, any>;
+    expect(report.totals.privateSessionsSpend).toBe(12.5);
+  });
+
+  it("reports the Reliability tab's KPIs, daily error rate, reasons, sources, and failures", async () => {
+    const { client, get } = fakeClient({ get: () => dashboard() });
+
+    const report = (await tool("get_reliability_analytics").run(client, {
+      days: 14,
+      scope: "automation",
+    })) as Record<string, any>;
+
+    expect(get).toHaveBeenCalledWith("/analytics/dashboard", { days: 14, scope: "automation" });
+    expect(report.totals).toEqual({
+      turns: 24,
+      failedTurns: 3,
+      turnErrorRate: 0.125,
+      failedTurnSpend: 3.5,
+      // Against the 107 booked on the window's days.
+      failedTurnSpendShare: 0.0327,
+      automationRuns: 4,
+      failedAutomationRuns: 1,
+      automationRunFailureRate: 0.25,
+    });
+    expect(report.daily).toHaveLength(8);
+    expect(report.daily[1]).toEqual({
+      date: "2026-09-18",
+      turns: 14,
+      failedTurns: 2,
+      turnErrorRate: 0.1429,
+      bySource: {
+        user: { turns: 10, failedTurns: 1, turnErrorRate: 0.1 },
+        automation: { turns: 4, failedTurns: 1, turnErrorRate: 0.25 },
+      },
+    });
+    expect(report.daily[0]).toEqual({
+      date: "2026-09-17",
+      turns: 0,
+      failedTurns: 0,
+      turnErrorRate: null,
+      bySource: {},
+    });
+    expect(report.topFailureReasons).toEqual([
+      {
+        reason: "Sandbox timed out",
+        failures: 2,
+        spend: 2.1235,
+        topSource: "user",
+        lastFailedAt: "2026-09-22T09:00:00.000Z",
+      },
+    ]);
+    // Highest error rate first, with the change in points against the previous window.
+    expect(report.bySource).toEqual([
+      {
+        source: "automation",
+        automationId: "auto_1",
+        automationName: "Nightly",
+        turns: 4,
+        failedTurns: 1,
+        turnErrorRate: 0.25,
+        failedTurnSpend: 0.5,
+        previousTurnErrorRate: null,
+        errorRateChange: null,
+      },
+      {
+        source: "user",
+        turns: 20,
+        failedTurns: 2,
+        turnErrorRate: 0.1,
+        failedTurnSpend: 3,
+        previousTurnErrorRate: 0.2,
+        errorRateChange: -0.1,
+      },
+    ]);
+    expect(report.recentFailures).toEqual([
+      {
+        failedAt: "2026-09-22T09:00:00.000Z",
+        source: "user",
+        sessionId: "sess_1",
+        sessionTitle: "Fix the build",
+        reason: "Sandbox timed out",
+        spend: 1,
+      },
+    ]);
+  });
+
+  it.each(["get_cost_analytics", "get_reliability_analytics"])(
+    "%s leaves unset filters to the route's defaults and refuses ones it does not offer",
+    async (name) => {
+      const { client, get } = fakeClient({ get: () => dashboard() });
+
+      await tool(name).run(client, {});
+      expect(get).toHaveBeenCalledWith("/analytics/dashboard", {
+        days: undefined,
+        scope: undefined,
+      });
+
+      await expect(tool(name).run(client, { days: 10 })).rejects.toThrow(/days/);
+      await expect(tool(name).run(client, { scope: "bots" })).rejects.toThrow(/scope/);
+      expect(get).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each(["get_cost_analytics", "get_reliability_analytics"])(
+    "%s needs analytics.read, and names it when the token lacks it",
+    async (name) => {
+      const definition = tool(name);
+      const { client } = fakeClient({
+        get: () => {
+          throw new ControlPlaneError(
+            `GET /analytics/dashboard returned 403: {"reason_code":"missing_permission"}\n` +
+              MISSING_PERMISSION_HINT,
+            403,
+            "missing_permission"
+          );
+        },
+      });
+
+      expect(definition.requires).toBe("analytics.read");
+      await expect(definition.needs(client, {}, [])).resolves.toEqual({
+        needed: ["analytics.read"],
+        lookUp: [],
+      });
+      const refused = await callTool(definition, client, {});
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0]?.text).toContain(
+        "This tool needs a token granted analytics.read, which this token lacks"
+      );
+    }
+  );
+
+  it("refuses a dashboard it does not recognize rather than reporting zeros", async () => {
+    const { client } = fakeClient({ get: () => ({ window: {} }) });
+    await expect(tool("get_cost_analytics").run(client, {})).rejects.toThrow(
+      /unrecognized analytics dashboard/
+    );
   });
 });

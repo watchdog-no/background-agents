@@ -11,6 +11,7 @@ import {
   formatAnalyticsCost,
   formatAnalyticsCount,
   formatAnalyticsErrorRate,
+  getErrorRateChange,
   getSourceRowKey,
   getSpendSourceLabel,
   getTurnErrorRate,
@@ -27,13 +28,6 @@ import { SourceSwatch } from "./spend-per-day-chart";
 function formatTimeAgo(timestamp: number): string {
   const relative = formatRelativeTime(timestamp);
   return relative === "now" ? "just now" : `${relative} ago`;
-}
-
-/** Percentage points the error rate moved since the previous window; null without turns in both. */
-function getErrorRateChange(entry: AnalyticsReliabilitySourceEntry): number | null {
-  const current = getTurnErrorRate(entry);
-  const previous = getTurnErrorRate(entry.previous);
-  return current === null || previous === null ? null : current - previous;
 }
 
 function formatErrorRateChange(change: number | null): string {

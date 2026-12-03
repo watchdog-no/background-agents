@@ -299,7 +299,7 @@ describe("OAuth metadata", () => {
       authorization_servers: [ISSUER],
       bearer_methods_supported: ["header"],
       // The reads the MCP tools use, not every read a token could hold.
-      scopes_supported: ["automations.read", "sessions.read", "skills.read"],
+      scopes_supported: ["analytics.read", "automations.read", "sessions.read", "skills.read"],
     });
     // Only reads: writing is asked for by step-up.
     expect(metadata.scopes_supported).not.toContain("sessions.create");

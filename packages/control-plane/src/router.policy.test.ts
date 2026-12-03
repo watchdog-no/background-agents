@@ -972,6 +972,7 @@ describe("personal access token reach", () => {
         .sort()
     ).toEqual(
       [
+        "GET /analytics/dashboard",
         "GET /automations",
         "GET /automations/:id",
         "GET /automations/:id/invocations",

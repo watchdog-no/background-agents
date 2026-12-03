@@ -850,6 +850,7 @@ pins this list, so adding to it is a visible change:
 - reading child sessions: `GET /sessions/:id/children` and `/sessions/:id/children/:childId`
 - reading automations: `GET /automations` and `/automations/:id{,/invocations,/runs/:runId}`
 - reading skills: `GET /skills` and `/skills/:id`
+- reading the analytics dashboard: `GET /analytics/dashboard`
 - creating an automation (`POST /automations`) and triggering one (`POST /automations/:id/trigger`)
 - skill import and re-import, with their previews
 - reading one file of a session diff: `GET /sessions/:id/diff/:revisionId/files/:fileId`

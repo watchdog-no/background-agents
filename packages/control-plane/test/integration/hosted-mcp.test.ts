@@ -8,9 +8,11 @@ import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import type { PermissionId } from "@open-inspect/shared/rbac";
 import { PersonalAccessTokenStore } from "../../src/db/personal-access-tokens";
 import { SessionIndexStore } from "../../src/db/session-index";
+import { MS_PER_DAY } from "../../src/db/utc-day";
 import { HOSTED_MCP_MAX_REQUEST_BODY_BYTES } from "../../src/routes/hosted-mcp";
 import { cleanD1Tables } from "./cleanup";
 import {
@@ -396,6 +398,132 @@ describe("hosted MCP session lifecycle and children", () => {
     });
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toContain("returned 404");
+    await client.close();
+  });
+});
+
+describe("hosted MCP analytics", () => {
+  /** One session of the owner's with spend and a failed turn booked yesterday. */
+  async function seedSpend(sessionId: string, userId: string, visibility: "workspace" | "private") {
+    const createdAt = Date.now() - MS_PER_DAY;
+    const store = new SessionIndexStore(env.DB);
+    await store.create({
+      id: sessionId,
+      ownerTeamId: null,
+      visibility,
+      title: sessionId,
+      repoOwner: "acme",
+      repoName: "web",
+      model: TEST_MODELS.default,
+      reasoningEffort: null,
+      baseBranch: "main",
+      status: "completed",
+      spawnSource: "user",
+      scmLogin: null,
+      userId,
+      createdAt,
+      updatedAt: createdAt,
+    });
+    const dayIndex = Math.floor(createdAt / MS_PER_DAY);
+    await store.updateMetrics(sessionId, {
+      totalCost: 4,
+      activeDurationMs: 1000,
+      messageCount: 4,
+      prCount: 0,
+      inputTokens: 10,
+      outputTokens: 5,
+      reasoningTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      dailyCosts: [{ dayIndex, costUsd: 4 }],
+      dailyTurnOutcomes: [{ dayIndex, turns: 4, failedTurns: 1, failedCostUsd: 1 }],
+      failedTurns: [
+        {
+          messageId: `${sessionId}-m1`,
+          failedAt: createdAt,
+          reason: "Sandbox timed out",
+          costUsd: 1,
+        },
+      ],
+    });
+  }
+
+  it("reports cost and reliability as the token's owner sees them", async () => {
+    await seedSpend("analytics-own", OWNER, "workspace");
+    await seedSpend("analytics-hidden", OTHER, "private");
+    const client = await connect(await issueToken(OWNER, ["analytics.read"]));
+
+    const cost = await client.callTool({
+      name: "get_cost_analytics",
+      arguments: { days: 7, scope: "all" },
+    });
+    expect(cost.isError).toBeFalsy();
+    const costReport = JSON.parse(textOf(cost));
+    expect(costReport.window).toMatchObject({ days: 7, scope: "all" });
+    // Every UTC day the window touches: it ends now and starts seven days earlier.
+    const windowDates = Array.from({ length: 8 }, (_, i) =>
+      new Date(Date.now() - (7 - i) * MS_PER_DAY).toISOString().slice(0, 10)
+    );
+    expect(costReport.daily.map((day: { date: string }) => day.date)).toEqual(windowDates);
+    // The spend lands on the day it was booked; every other day of the window is quiet.
+    const yesterday = windowDates[6];
+    for (const day of costReport.daily) {
+      expect(day, day.date).toEqual(
+        day.date === yesterday
+          ? { date: yesterday, spend: 4, bySource: { user: 4 } }
+          : { date: day.date, spend: 0, bySource: {} }
+      );
+    }
+    // The other user's private session is not counted.
+    expect(costReport.totals).toMatchObject({ spend: 4, sessions: 1 });
+    expect(costReport.bySource).toEqual([
+      expect.objectContaining({ source: "user", runs: 1, spend: 4, share: 1, turnErrorRate: 0.25 }),
+    ]);
+
+    const reliability = await client.callTool({
+      name: "get_reliability_analytics",
+      arguments: { days: 7, scope: "all" },
+    });
+    expect(reliability.isError).toBeFalsy();
+    const reliabilityReport = JSON.parse(textOf(reliability));
+    expect(reliabilityReport.totals).toMatchObject({
+      turns: 4,
+      failedTurns: 1,
+      turnErrorRate: 0.25,
+      failedTurnSpend: 1,
+    });
+    expect(reliabilityReport.daily.map((day: { date: string }) => day.date)).toEqual(windowDates);
+    for (const day of reliabilityReport.daily) {
+      expect(day, day.date).toMatchObject(
+        day.date === yesterday
+          ? { turns: 4, failedTurns: 1, turnErrorRate: 0.25 }
+          : { turns: 0, failedTurns: 0, turnErrorRate: null }
+      );
+    }
+    expect(reliabilityReport.topFailureReasons).toEqual([
+      expect.objectContaining({ reason: "Sandbox timed out", failures: 1 }),
+    ]);
+    expect(reliabilityReport.recentFailures).toEqual([
+      expect.objectContaining({ sessionId: "analytics-own", reason: "Sandbox timed out" }),
+    ]);
+
+    // The default scope counts human sessions, which a user-started session is.
+    const defaults = await client.callTool({ name: "get_cost_analytics", arguments: {} });
+    expect(JSON.parse(textOf(defaults)).window).toMatchObject({ days: 30, scope: "human" });
+    await client.close();
+  });
+
+  it("refuses the analytics tools to a token without analytics.read, naming it", async () => {
+    await seedSpend("analytics-own", OWNER, "workspace");
+    const client = await connect(await issueToken(OWNER, ["sessions.read"]));
+
+    for (const name of ["get_cost_analytics", "get_reliability_analytics"]) {
+      const refused = await client.callTool({ name, arguments: {} });
+      expect(refused.isError, name).toBe(true);
+      expect(textOf(refused), name).toContain("returned 403");
+      expect(textOf(refused), name).toContain("analytics.read");
+      expect(textOf(refused), name).not.toContain("analytics-own");
+    }
     await client.close();
   });
 });
