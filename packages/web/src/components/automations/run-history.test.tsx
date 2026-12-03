@@ -41,6 +41,7 @@ function makeRun(overrides: Partial<AutomationRun> = {}): AutomationRun {
     createdAt: FIRED_AT,
     sessionTitle: "Nightly review",
     artifactSummary: null,
+    sessionCost: null,
     repoOwner: "acme",
     repoName: "web-app",
     repoId: 123,
@@ -338,6 +339,40 @@ describe("RunHistory", () => {
       "href",
       "/session/session-api"
     );
+  });
+
+  it("shows a run's session cost, and nothing without one", () => {
+    const invocations = [
+      makeInvocation({ id: "inv-cost", runs: [makeRun({ sessionCost: 6.9 })] }),
+      makeInvocation({
+        id: "inv-redacted",
+        runs: [makeRun({ id: "run-redacted", sessionId: null, sessionTitle: null })],
+      }),
+    ];
+
+    render(<RunHistory invocations={invocations} total={2} loading={false} hasMore={false} />);
+
+    expect(screen.getAllByText(/^Cost/)).toHaveLength(1);
+    expect(screen.getByText("$6.90")).toBeInTheDocument();
+  });
+
+  it("totals a fan-out firing's readable session costs", () => {
+    const invocation = makeInvocation({
+      id: "inv-fan-out-cost",
+      status: "partial_failed",
+      runs: [
+        makeRun({ id: "run-web", sessionCost: 1.5 }),
+        makeRun({ id: "run-api", status: "failed", repoName: "api", sessionCost: 2.25 }),
+        makeRun({ id: "run-hidden", repoName: "docs", sessionId: null, sessionCost: null }),
+      ],
+    });
+
+    render(<RunHistory invocations={[invocation]} total={1} loading={false} hasMore={false} />);
+
+    expect(screen.getByText("$3.75")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /3 repositories/ }));
+    expect(screen.getByText("$1.50")).toBeInTheDocument();
+    expect(screen.getByText("$2.25")).toBeInTheDocument();
   });
 
   it("shows active fan-out children in the summary counts", () => {

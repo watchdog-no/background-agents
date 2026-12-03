@@ -84,6 +84,7 @@ vi.mock("@/hooks/use-automations", () => ({
       mutate: vi.fn(),
     };
   },
+  useAutomationStats: () => ({ stats: null, loading: false }),
 }));
 vi.mock("@/hooks/use-environments", () => ({
   useEnvironments: () => ({ environments: [] }),

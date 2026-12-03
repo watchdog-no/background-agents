@@ -9,6 +9,7 @@ import {
   listAutomationsResponseSchema,
 } from "@open-inspect/shared";
 import type {
+  AutomationStatsResponse,
   AutomationView,
   ListAutomationsResponse,
   ListAutomationInvocationsResponse,
@@ -117,4 +118,15 @@ export function useAutomationInvocations(id: string | undefined, limit = 20, off
     loading: isLoading,
     mutate,
   };
+}
+
+/** The automation's last days of runs, failures and spend. */
+export function useAutomationStats(id: string | undefined) {
+  const { data: session } = useAuthSession();
+
+  const { data, error, isLoading } = useSWR<AutomationStatsResponse>(
+    session && id ? `${automationApiPath(id)}/stats` : null
+  );
+
+  return { stats: usableFetchData(data, error) ?? null, loading: isLoading };
 }

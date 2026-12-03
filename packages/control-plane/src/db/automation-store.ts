@@ -448,6 +448,8 @@ export function toAutomationRun(row: EnrichedRunRow): AutomationRun {
     createdAt: row.created_at,
     sessionTitle: row.session_title,
     artifactSummary: row.artifact_summary,
+    // Read routes fill it in per viewer: sub-sessions have their own visibility.
+    sessionCost: null,
     repoOwner: row.repo_owner ?? null,
     repoName: row.repo_name ?? null,
     repoId: row.repo_id ?? null,

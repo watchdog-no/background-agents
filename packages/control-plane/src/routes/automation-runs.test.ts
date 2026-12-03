@@ -93,7 +93,13 @@ describe.each([
     });
 
     expect(res.status).toBe(200);
-    const expectedRun = { ...run, sessionId: null, sessionTitle: null, artifactSummary: null };
+    const expectedRun = {
+      ...run,
+      sessionId: null,
+      sessionTitle: null,
+      artifactSummary: null,
+      sessionCost: null,
+    };
     if (path.endsWith("/invocations")) {
       const body = await res.json<ListAutomationInvocationsResponse>();
       expect(body).toEqual({ invocations: [{ ...invocation, runs: [expectedRun] }], total: 1 });

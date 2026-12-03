@@ -154,7 +154,7 @@ Content-Type: application/json
 
 The request must authenticate as an authorized human user. The replacement must be active and able to execute the stored targets; for a team automation they must belong to the active owning team. A successful change records `automation.executor_changed` in the [audit log](/administration/audit-log). This is an API operation, not a documented UI reassignment control.
 
-Reading an automation or its run history does not automatically grant access to generated sessions. When a session is not readable, its ID, title, and artifact summary are redacted from run history. Owner break-glass does not enumerate private session details in run lists; an individual run read can apply audited break-glass. See [Workspace access](/administration/workspace-access#how-automation-access-works) and [Teams](/administration/teams).
+Reading an automation or its run history does not automatically grant access to generated sessions. When a session is not readable, its ID, title, artifact summary, and cost are redacted from run history. Owner break-glass does not enumerate private session details in run lists; an individual run read can apply audited break-glass. See [Workspace access](/administration/workspace-access#how-automation-access-works) and [Teams](/administration/teams).
 
 ## Automation statuses
 
@@ -181,7 +181,22 @@ Each recorded invocation appears as one row in the automation's **Run History**.
 | Skipped         | A previous run was still active, or a scheduled firing was denied execution authorization.                          |
 | Unauthorized    | GitHub event admission found no owning-team grant for the repository (`repo_not_granted`); no session was launched. |
 
-When the linked session is readable, click **View session** on a row to open its output and artifacts. Rows with redacted session details do not grant access to the session.
+When the linked session is readable, click **View session** on a row to open its output and artifacts, and the row shows what the session and the sub-sessions you can read have cost so far. A multi-repository firing shows the total of its readable runs. Rows with redacted session details do not grant access to the session.
+
+## Last 30 days
+
+Above the configuration, the automation page summarizes its last 30 days, counted in whole UTC days as on the [Analytics](/administration/analytics) page:
+
+| Figure        | Meaning                                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Runs          | Runs started in the window, one per repository or target of a firing. Skipped runs are not included.                            |
+| Failed        | The share of those runs that ended **Failed** or **Unauthorized**, with their count.                                            |
+| Skipped       | Runs and firings that were skipped without doing work.                                                                          |
+| Spend         | Cost incurred in the window by the runs' sessions and their sub-sessions, on the day it was incurred, whenever the run started. |
+| Per run       | Spend divided by runs.                                                                                                          |
+| Per merged PR | Spend divided by the pull requests from those sessions that merged in the window, with their count. A dash until one merges.    |
+
+The chart stacks each day's spend by the outcome of the run it belongs to: completed (including runs still in progress) or failed. A session continued by several runs, such as a Slack thread, counts once, as failed if any of its runs failed. Run counts include every run, like Run History; spend and pull requests include only sessions you can read. **Open in Analytics** opens the Cost tab for automation sessions, where each automation has its own row, and appears only for members who can view Analytics.
 
 ## Concurrency
 

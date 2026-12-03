@@ -10,6 +10,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChevronDownIcon, ChevronRightIcon } from "@/components/ui/icons";
+import { formatAnalyticsCost } from "@/lib/analytics";
 import { formatRepoLabel } from "@/lib/repo-label";
 import { useEnvironments } from "@/hooks/use-environments";
 import {
@@ -84,6 +85,28 @@ function RunReason({ run }: { run: AutomationRun }) {
   return null;
 }
 
+/** What a run's session and its sub-sessions cost; nothing without a readable session. */
+function RunCost({ cost }: { cost: number | null }) {
+  if (cost === null) return null;
+  return (
+    <span
+      className="text-xs font-medium tabular-nums text-foreground"
+      title="Session cost, with its sub-sessions"
+    >
+      <span className="sr-only">Cost </span>
+      {formatAnalyticsCost(cost)}
+    </span>
+  );
+}
+
+/** A fan-out firing's cost: its runs' readable session costs, or null when none has one. */
+function invocationCost(invocation: AutomationInvocation): number | null {
+  const costs = invocation.runs.flatMap((run) =>
+    run.sessionCost === null ? [] : [run.sessionCost]
+  );
+  return costs.length > 0 ? costs.reduce((sum, cost) => sum + cost, 0) : null;
+}
+
 /** How many launches a run has taken, once it has relaunched. */
 function RunAttempt({ run }: { run: AutomationRun }) {
   return run.attempt > 1 ? (
@@ -150,6 +173,7 @@ function SingleRunRow({ invocation }: { invocation: AutomationInvocation }) {
           )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <RunCost cost={run.sessionCost} />
           <span className="text-xs text-muted-foreground">{firedAtLabel(invocation)}</span>
           {run.sessionId && (
             <Link
@@ -198,15 +222,18 @@ function TargetRunRow({
         )}
         <RunReason run={run} />
       </div>
-      {run.sessionId && (
-        <Link
-          href={`/session/${run.sessionId}`}
-          aria-label={`View session for ${repoLabel}`}
-          className="text-xs text-accent hover:underline shrink-0 mt-0.5"
-        >
-          View session
-        </Link>
-      )}
+      <div className="flex items-center gap-2 shrink-0 mt-0.5">
+        <RunCost cost={run.sessionCost} />
+        {run.sessionId && (
+          <Link
+            href={`/session/${run.sessionId}`}
+            aria-label={`View session for ${repoLabel}`}
+            className="text-xs text-accent hover:underline"
+          >
+            View session
+          </Link>
+        )}
+      </div>
     </div>
   );
 }
@@ -247,7 +274,10 @@ function FanOutInvocationRow({
           <span className="text-xs text-muted-foreground">{formatRunCounts(invocation.runs)}</span>
           {duration && <span className="text-xs text-muted-foreground">{duration}</span>}
         </div>
-        <span className="text-xs text-muted-foreground shrink-0">{firedAtLabel(invocation)}</span>
+        <span className="flex items-center gap-2 shrink-0">
+          <RunCost cost={invocationCost(invocation)} />
+          <span className="text-xs text-muted-foreground">{firedAtLabel(invocation)}</span>
+        </span>
       </button>
       {expanded && (
         <div className="mt-3 space-y-1 border-t border-border-muted pt-3">

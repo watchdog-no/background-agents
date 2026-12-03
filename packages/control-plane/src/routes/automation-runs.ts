@@ -4,11 +4,15 @@
 
 import { checkSessionAccess } from "@open-inspect/shared";
 import {
+  AUTOMATION_STATS_DAYS,
   MAX_AUTOMATION_INVOCATION_LIST_LIMIT,
   type AutomationRun,
 } from "@open-inspect/shared/types/automations";
 import { auditPrivateSessionBreakGlass } from "../authorization/request-audit";
+import { teamsEnforcementMode } from "../authorization/session-admission";
+import { AutomationStatsStore } from "../db/automation-stats-store";
 import { AutomationStore, toAutomationRun } from "../db/automation-store";
+import { MS_PER_DAY } from "../db/utc-day";
 import { SessionCollaboratorStore } from "../db/session-collaborators";
 import { SessionIndexStore } from "../db/session-index";
 import { Hono } from "hono";
@@ -17,7 +21,7 @@ import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import { type RequestContext, json, error } from "./shared";
 import type { Env } from "../types";
 import { z } from "zod";
-import { admittedAutomation, AUTOMATION_READ } from "./automation-shared";
+import { admittedAutomation, AUTOMATION_PAGE_READ, AUTOMATION_READ } from "./automation-shared";
 import { parseQuery } from "./query";
 
 export const DEFAULT_INVOCATION_LIST_LIMIT = 20;
@@ -79,10 +83,29 @@ async function readableRunSessionIds(
   return readable;
 }
 
-/** Hide a run's linked-session details unless its session is readable. */
-function redactRunSession(run: AutomationRun, readable: ReadonlySet<string>): AutomationRun {
-  if (run.sessionId && readable.has(run.sessionId)) return run;
-  return { ...run, sessionId: null, sessionTitle: null, artifactSummary: null };
+/** The cost of each readable run session, counting only the sub-sessions the viewer may read. */
+function readableRunSessionCosts(
+  ctx: RequestContext,
+  env: Env,
+  readable: ReadonlySet<string>
+): Promise<ReadonlyMap<string, number>> {
+  return new AutomationStatsStore(
+    ctx.db,
+    admittedAutomation(ctx).viewer,
+    teamsEnforcementMode(ctx, env)
+  ).getRunSessionCosts([...readable]);
+}
+
+/** Hide a run's linked-session details unless its session is readable; add its readable cost. */
+function redactRunSession(
+  run: AutomationRun,
+  readable: ReadonlySet<string>,
+  costs: ReadonlyMap<string, number>
+): AutomationRun {
+  if (run.sessionId && readable.has(run.sessionId)) {
+    return { ...run, sessionCost: costs.get(run.sessionId) ?? null };
+  }
+  return { ...run, sessionId: null, sessionTitle: null, artifactSummary: null, sessionCost: null };
 }
 
 /** GET /automations/:id/invocations — one row per firing; `total` counts invocations. */
@@ -103,11 +126,12 @@ async function handleListInvocations(
     result.invocations.flatMap((invocation) => invocation.runs),
     "exclude"
   );
+  const costs = await readableRunSessionCosts(ctx, env, readable);
 
   return json({
     invocations: result.invocations.map((invocation) => ({
       ...invocation,
-      runs: invocation.runs.map((run) => redactRunSession(run, readable)),
+      runs: invocation.runs.map((run) => redactRunSession(run, readable, costs)),
     })),
     total: result.total,
   });
@@ -127,13 +151,38 @@ async function handleGetRun(
 
   const result = toAutomationRun(run);
   const readable = await readableRunSessionIds(ctx, [result], "audit");
-  return json({ run: redactRunSession(result, readable) });
+  const costs = await readableRunSessionCosts(ctx, env, readable);
+  return json({ run: redactRunSession(result, readable, costs) });
+}
+
+/** GET /automations/:id/stats — runs, failures, spend and merged PRs over the last days. */
+async function handleGetStats(
+  _request: Request,
+  env: Env,
+  params: { id: string },
+  ctx: RequestContext
+): Promise<Response> {
+  const endAt = Date.now();
+  const store = new AutomationStatsStore(
+    ctx.db,
+    admittedAutomation(ctx).viewer,
+    teamsEnforcementMode(ctx, env)
+  );
+  return json(
+    await store.get(params.id, {
+      startAt: endAt - AUTOMATION_STATS_DAYS * MS_PER_DAY,
+      endAt,
+    })
+  );
 }
 
 export const automationRunRoutes = new Hono<ControlPlaneHonoEnv>();
 
 automationRunRoutes.get("/automations/:id/invocations", AUTOMATION_READ, (c) =>
   dispatch(c, handleListInvocations)
+);
+automationRunRoutes.get("/automations/:id/stats", AUTOMATION_PAGE_READ, (c) =>
+  dispatch(c, handleGetStats)
 );
 automationRunRoutes.get("/automations/:id/runs/:runId", AUTOMATION_READ, (c) =>
   dispatch(c, handleGetRun)

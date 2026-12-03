@@ -7,9 +7,15 @@ import { MAX_AUTOMATION_INVOCATION_LIST_LIMIT } from "@open-inspect/shared/types
 import { describeAutomationSchedule } from "@/lib/automation-schedule";
 import { getReasoningConfig } from "@open-inspect/shared/models";
 import { CollapsedSidebarControls, useSidebarContext } from "@/components/sidebar-layout";
-import { useAutomation, useAutomationInvocations } from "@/hooks/use-automations";
+import {
+  useAutomation,
+  useAutomationInvocations,
+  useAutomationStats,
+} from "@/hooks/use-automations";
 import { useEnvironments } from "@/hooks/use-environments";
 import { RunHistory } from "@/components/automations/run-history";
+import { AutomationRecentStats } from "@/components/automations/automation-recent-stats";
+import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
 import { AutomationDetailSkeleton } from "@/components/automations/automation-detail-skeleton";
 import { AutomationStatusBadge } from "@/components/automations/automation-status-badge";
 import { ConditionSummary } from "@/components/automations/condition-summary";
@@ -50,6 +56,8 @@ export default function AutomationDetailPage({ params }: { params: Promise<{ id:
     total: totalInvocations,
     loading: loadingInvocations,
   } = useAutomationInvocations(id, historyLimit, 0);
+  const { stats, loading: loadingStats } = useAutomationStats(id);
+  const { hasPermission } = useCurrentUserAuthorization();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { act, actionError } = useAutomationActions();
   const reasoningLabel = automation
@@ -212,6 +220,12 @@ export default function AutomationDetailPage({ params }: { params: Promise<{ id:
                 ))}
             </div>
           </div>
+
+          <AutomationRecentStats
+            stats={stats}
+            loading={loadingStats}
+            showAnalyticsLink={hasPermission("analytics.read")}
+          />
 
           {/* Config section */}
           <div className="border border-border-muted rounded-md bg-background p-4 mb-8">

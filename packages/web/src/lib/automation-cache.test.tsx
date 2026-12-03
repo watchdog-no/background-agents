@@ -20,6 +20,7 @@ import type {
   ListAutomationInvocationsResponse,
   ListAutomationsResponse,
 } from "@open-inspect/shared";
+import type { AutomationStatsResponse } from "@open-inspect/shared/types/automations";
 import AutomationDetailPage from "@/app/(app)/(sidebar)/automations/[id]/page";
 import { useAutomation, useAutomationInvocations, useAutomations } from "@/hooks/use-automations";
 import { useAutomationActions } from "@/hooks/use-automation-actions";
@@ -372,11 +373,21 @@ describe("automation cache invalidation", () => {
       ],
       total: 1,
     };
+    const statsKey = "/api/automations/auto-1/stats";
+    const loadedStats: AutomationStatsResponse = {
+      window: { startAt: 0, endAt: 30 * 86_400_000 },
+      runs: 0,
+      failedRuns: 0,
+      skippedRuns: 1,
+      mergedPullRequests: 0,
+      daily: [],
+    };
     const failure = new Error("Resource GET failed (503)");
     let mutationSucceeded = false;
     const fetcher = vi.fn(async (path: string) => {
       if (mutationSucceeded) throw failure;
-      return path === detailKey ? loadedDetail : loadedHistory;
+      if (path === detailKey) return loadedDetail;
+      return path === statsKey ? loadedStats : loadedHistory;
     });
     vi.mocked(browserApiFetch).mockImplementation(async () => {
       mutationSucceeded = true;
@@ -397,9 +408,12 @@ describe("automation cache invalidation", () => {
     await waitFor(() => {
       expect(cache.get(detailKey)?.error).toBe(failure);
       expect(cache.get(historyKey)?.error).toBe(failure);
+      expect(cache.get(statsKey)?.error).toBe(failure);
     });
     expect(cache.get(detailKey)?.data).toEqual(loadedDetail);
     expect(cache.get(historyKey)?.data).toEqual(loadedHistory);
+    expect(cache.get(statsKey)?.data).toEqual(loadedStats);
+    expect(screen.getByRole("heading", { name: "Last 30 days" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Original" })).toBeInTheDocument();
     expect(
       screen.getByText("Skipped because the concurrent run limit was reached")

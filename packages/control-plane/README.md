@@ -307,6 +307,7 @@ request-lifetime durability window and makes retries safe across all providers.
 | `/automations/:id/trigger`        | POST   | Fire now → `201 {invocationId, runs}`, `409` at the concurrent run limit |
 | `/automations/:id/invocations`    | GET    | Run history: one entry per firing, with child runs                       |
 | `/automations/:id/runs/:runId`    | GET    | Get one run                                                              |
+| `/automations/:id/stats`          | GET    | Last 30 days: runs, failed, skipped, spend per day, merged PRs           |
 | `/automations/:id/regenerate-key` | POST   | Rotate a webhook automation's API key                                    |
 
 An automation targets repositories (`repositories: [{repoOwner, repoName, baseBranch?}]`) and/or
