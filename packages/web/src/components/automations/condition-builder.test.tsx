@@ -174,6 +174,24 @@ describe("ConditionBuilder — GitHub pull request editors", () => {
   });
 });
 
+describe("ConditionBuilder — tag input", () => {
+  it("commits pending text when the input loses focus", () => {
+    const onChange = renderBuilder(
+      [{ type: "actor", operator: "include", value: [] }],
+      "github",
+      "pull_request.opened"
+    );
+
+    const input = screen.getByPlaceholderText(/Add actor username/);
+    fireEvent.change(input, { target: { value: "dependabot[bot]" } });
+    fireEvent.blur(input);
+
+    expect(onChange).toHaveBeenLastCalledWith([
+      { type: "actor", operator: "include", value: ["dependabot[bot]"] },
+    ]);
+  });
+});
+
 describe("ConditionBuilder — GitHub workflow editors", () => {
   it("stores the exact workflow name", () => {
     const onChange = renderBuilder(

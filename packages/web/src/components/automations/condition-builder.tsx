@@ -614,6 +614,7 @@ function TagInput({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onBlur={addValue}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
