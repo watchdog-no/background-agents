@@ -37,6 +37,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { OAuthClientBadge } from "./oauth-client-badge";
 import { PersonalAccessTokenPermissionPicker } from "./personal-access-token-permission-picker";
 import { useSettingsUnsavedChanges } from "./settings-navigation-guard";
 import { CONTROL_PLANE_WS_URL } from "@/lib/control-plane-ws-url";
@@ -485,6 +486,7 @@ function TokensSection() {
                       <code className="font-mono text-xs text-muted-foreground">
                         {token.displayPrefix}…
                       </code>
+                      {token.oauthClientId && <OAuthClientBadge clientId={token.oauthClientId} />}
                       {expiresAt <= now && (
                         <Badge className="bg-destructive-muted text-destructive">Expired</Badge>
                       )}
@@ -547,7 +549,11 @@ function TokensSection() {
               {revocation?.kind === "member"
                 ? `Every token ${ownerLabel(revocation.owner)} holds stops working immediately.`
                 : revocation?.kind === "token"
-                  ? `${revocation.token.name}, held by ${ownerLabel(revocation.token.owner)}, stops working immediately.`
+                  ? `${revocation.token.name}, held by ${ownerLabel(revocation.token.owner)}, stops working immediately. ${
+                      revocation.token.oauthClientId
+                        ? "Whatever is using it will need to sign in again."
+                        : "Anything using it will need a new token."
+                    }`
                   : null}
             </AlertDialogDescription>
           </AlertDialogHeader>

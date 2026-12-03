@@ -42,17 +42,24 @@ async function handleListTokens(
   return json({ tokens });
 }
 
-/** The policy's rules, without the revision only administrators edit against. */
+/**
+ * The policy's rules, without the revision only administrators edit against. `mcpEnabled` lets
+ * Access tokens offer the MCP server's URL only while the server answers.
+ */
 async function handleGetPolicy(
   _request: Request,
   _env: Env,
   _params: object,
   ctx: UserRouteContext
 ): Promise<Response> {
-  const { enabled, maxLifetimeDays, allowedPermissions } = await new PersonalAccessTokenPolicyStore(
-    ctx.db
-  ).get();
-  const policy: PersonalAccessTokenPolicy = { enabled, maxLifetimeDays, allowedPermissions };
+  const { enabled, mcpEnabled, maxLifetimeDays, allowedPermissions } =
+    await new PersonalAccessTokenPolicyStore(ctx.db).get();
+  const policy: PersonalAccessTokenPolicy = {
+    enabled,
+    mcpEnabled,
+    maxLifetimeDays,
+    allowedPermissions,
+  };
   return json(policy);
 }
 

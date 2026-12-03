@@ -45,10 +45,8 @@ export interface PersonalAccessTokenCredential {
   readonly oauthClientId: string | null;
 }
 
-/** One of an owner's tokens with what OAuth sign-in needs: its client and any step-up mark. */
+/** One of an owner's tokens with what OAuth sign-in needs: its step-up mark. */
 export interface OwnedToken extends PersonalAccessToken {
-  /** The OAuth client the token was issued to; null for one made in Settings. */
-  readonly oauthClientId: string | null;
   /** When `/mcp` last asked this token's client to step up, if it has. */
   readonly stepUpRequestedAt: number | null;
 }
@@ -142,6 +140,7 @@ interface TokenRow {
   created_at: number;
   last_used_at: number | null;
   expires_at: number;
+  oauth_client_id: string | null;
 }
 
 interface WorkspaceTokenRow extends TokenRow {
@@ -190,17 +189,26 @@ function toPersonalAccessToken(row: TokenRow, permissions: PermissionId[]): Pers
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at,
     expiresAt: row.expires_at,
+    oauthClientId: row.oauth_client_id,
   };
 }
 
-/** The audit snapshot of a token: everything but its secret and usage. */
-function auditSnapshot(token: PersonalAccessToken, oauthClientId: string | null = null) {
+/**
+ * The audit snapshot of a token: everything but its secret and usage, with the app it was issued
+ * to, so an event about a token an app received names the app.
+ */
+function auditSnapshot(
+  token: Pick<
+    PersonalAccessToken,
+    "name" | "displayPrefix" | "permissions" | "expiresAt" | "oauthClientId"
+  >
+) {
   return {
     name: token.name,
     displayPrefix: token.displayPrefix,
     permissions: token.permissions,
     expiresAt: token.expiresAt,
-    ...(oauthClientId === null ? {} : { oauthClientId }),
+    ...(token.oauthClientId === null ? {} : { oauthClientId: token.oauthClientId }),
   };
 }
 
@@ -346,7 +354,7 @@ export class PersonalAccessTokenStore {
             actorUserId: input.userId,
             requestId: input.requestId,
             now: input.now,
-            before: auditSnapshot(revoked, input.clientId),
+            before: auditSnapshot(revoked),
             after: {},
             reason,
           },
@@ -415,7 +423,7 @@ export class PersonalAccessTokenStore {
         requestId: input.requestId,
         now: input.now,
         before: {},
-        after: auditSnapshot(token, oauthClientId),
+        after: auditSnapshot({ ...token, oauthClientId }),
       }),
     ];
   }
@@ -445,29 +453,20 @@ export class PersonalAccessTokenStore {
         .bind(userId),
     ]);
     const grantsById = grantsByToken(grants.results as GrantRow[]);
-    return (
-      tokens.results as (TokenRow & {
-        oauth_client_id: string | null;
-        oauth_step_up_requested_at: number | null;
-      })[]
-    ).map((row) => ({
-      ...toPersonalAccessToken(row, grantsById.get(row.id) ?? []),
-      oauthClientId: row.oauth_client_id,
-      stepUpRequestedAt: row.oauth_step_up_requested_at,
-    }));
+    return (tokens.results as (TokenRow & { oauth_step_up_requested_at: number | null })[]).map(
+      (row) => ({
+        ...toPersonalAccessToken(row, grantsById.get(row.id) ?? []),
+        stepUpRequestedAt: row.oauth_step_up_requested_at,
+      })
+    );
   }
 
-  /** One user's tokens, newest first, with their grants. Never includes a secret. */
+  /**
+   * One user's tokens, newest first, with their grants and the app each was issued to, if any.
+   * Never includes a secret.
+   */
   async list(userId: string): Promise<PersonalAccessToken[]> {
-    return (await this.listOwned(userId)).map((owned) => ({
-      id: owned.id,
-      name: owned.name,
-      displayPrefix: owned.displayPrefix,
-      permissions: owned.permissions,
-      createdAt: owned.createdAt,
-      lastUsedAt: owned.lastUsedAt,
-      expiresAt: owned.expiresAt,
-    }));
+    return (await this.listOwned(userId)).map(({ stepUpRequestedAt: _, ...token }) => token);
   }
 
   /**
@@ -498,7 +497,8 @@ export class PersonalAccessTokenStore {
     const { results } = await this.db
       .prepare(
         `SELECT token.id, token.user_id, token.name, token.display_prefix, token.created_at,
-                token.last_used_at, token.expires_at, users.display_name, users.email
+                token.last_used_at, token.expires_at, token.oauth_client_id, users.display_name,
+                users.email
            FROM personal_access_tokens token
            JOIN users ON users.id = token.user_id
           WHERE ? IS NULL OR token.created_at < ? OR (token.created_at = ? AND token.id > ?)

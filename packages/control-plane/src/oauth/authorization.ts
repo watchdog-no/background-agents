@@ -18,6 +18,7 @@ import {
 import {
   isPersonalAccessTokenGrantable,
   isPersonalAccessTokenReadOnlyPermission,
+  oauthClientHost,
   PERSONAL_ACCESS_TOKEN_MAX_PER_USER,
   PERSONAL_ACCESS_TOKEN_NAME_MAX_LENGTH,
   personalAccessTokenEffectiveExpiry,
@@ -221,17 +222,12 @@ async function verifyRequest(
   };
 }
 
-/** The host a client is served from: the identity consent names, not the client's own claim. */
-function clientHost(clientId: string): string {
-  return new URL(clientId).host;
-}
-
 /**
  * The name a token issued to a client is listed under: the client's own name with its host, which
  * tells apart two clients served from one host, or the host alone. Within the name length cap.
  */
 function tokenName(clientId: string, clientName: string | null): string {
-  const host = clientHost(clientId);
+  const host = oauthClientHost(clientId);
   const full = clientName === null ? `${host} (OAuth)` : `${clientName} (${host})`;
   return full.slice(0, PERSONAL_ACCESS_TOKEN_NAME_MAX_LENGTH);
 }
@@ -292,7 +288,7 @@ export async function describeAuthorizationRequest(
     kind: "consent",
     client: {
       id: request.clientId,
-      host: clientHost(request.clientId),
+      host: oauthClientHost(request.clientId),
       name: request.clientName,
     },
     redirect: {

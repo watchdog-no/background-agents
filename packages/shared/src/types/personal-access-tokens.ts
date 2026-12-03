@@ -255,13 +255,23 @@ export const personalAccessTokenSchema = z.strictObject({
   createdAt: z.number(),
   lastUsedAt: z.number().nullable(),
   expiresAt: z.number(),
+  /**
+   * The app the token was issued to by signing in with OAuth, named by its client ID metadata
+   * document URL (see oauthClientHost); null for a token made in Settings. Read as null from a
+   * control plane that predates it, so a newer web app still lists tokens while the two deploy.
+   */
+  oauthClientId: z.string().nullable().default(null),
 });
 export type PersonalAccessToken = z.infer<typeof personalAccessTokenSchema>;
 
-/** A creation response. `token` is present here and nowhere else; no later read returns it. */
-export const createdPersonalAccessTokenSchema = personalAccessTokenSchema.extend({
-  token: z.string(),
-});
+/**
+ * A creation response. `token` is present here and nowhere else; no later read returns it. A token
+ * created here is never issued to an app, so the response leaves `oauthClientId` out, which also
+ * keeps it readable by a web app that predates the field: losing this response loses the secret.
+ */
+export const createdPersonalAccessTokenSchema = personalAccessTokenSchema
+  .omit({ oauthClientId: true })
+  .extend({ token: z.string() });
 export type CreatedPersonalAccessToken = z.infer<typeof createdPersonalAccessTokenSchema>;
 
 export const createPersonalAccessTokenRequestSchema = z.strictObject({
@@ -336,6 +346,18 @@ export function isOAuthClientIdUrl(value: string): boolean {
     isPublicHostname(url.hostname) &&
     !/\/\.{1,2}(\/|$)/.test(url.pathname)
   );
+}
+
+/**
+ * The host serving an app's client ID metadata document: how consent and token lists name the app,
+ * rather than the name its document gives itself. The id itself when it is not a URL.
+ */
+export function oauthClientHost(clientId: string): string {
+  try {
+    return new URL(clientId).host;
+  } catch {
+    return clientId;
+  }
 }
 
 const oauthClientIdsSchema = z

@@ -26,6 +26,8 @@ import {
   readOnlyPermissions,
 } from "@/lib/personal-access-token-permissions";
 import { copyToClipboard } from "@/lib/format";
+import { CONTROL_PLANE_WS_URL } from "@/lib/control-plane-ws-url";
+import { hostedMcpUrl } from "@/lib/hosted-mcp";
 import { useAuthSession } from "@/lib/auth-session";
 import {
   formatLastUsed,
@@ -54,6 +56,7 @@ import {
   lifetimeChoices,
   lifetimeLabel,
 } from "@/lib/personal-access-token-lifetimes";
+import { OAuthClientBadge } from "./oauth-client-badge";
 import { PersonalAccessTokenPermissionPicker } from "./personal-access-token-permission-picker";
 import { useSettingsUnsavedChanges } from "./settings-navigation-guard";
 
@@ -117,6 +120,11 @@ function PersonalAccessTokensPanel() {
   // Issuing waits for the policy: choices offered before it loads could be ones it forbids.
   const canIssue = policy?.enabled === true;
   const disabled = policy?.enabled === false;
+  // Offered only while the server answers: tokens on, and MCP clients not turned off.
+  const mcpUrl =
+    policy?.enabled === true && policy.mcpEnabled !== false
+      ? hostedMcpUrl(CONTROL_PLANE_WS_URL)
+      : null;
 
   // The policy can change while a draft is open, so the form shows, and submits, the draft held to
   // the current lifetimes and permissions.
@@ -200,10 +208,18 @@ function PersonalAccessTokensPanel() {
         )}
       </div>
       <p className="mb-6 text-sm text-muted-foreground">
-        Personal access tokens let tools such as the Open-Inspect MCP server call the API as you. A
+        Personal access tokens let tools such as MCP clients and scripts call the API as you. A
         token can do only what you grant it, and never more than your role allows. Tokens cannot
         create or revoke tokens.
       </p>
+
+      {mcpUrl && (
+        <p className="mb-6 text-sm text-muted-foreground" data-testid="hosted-mcp-hint">
+          To connect an MCP client, add <code>{mcpUrl}</code> <CopyMcpUrlButton url={mcpUrl} /> and
+          sign in when it asks, or send it a token you create here. A token issued to an app that
+          signs in appears below, marked with the app&apos;s host.
+        </p>
+      )}
 
       {disabled && (
         <div
@@ -267,8 +283,10 @@ function PersonalAccessTokensPanel() {
           <AlertDialogHeader>
             <AlertDialogTitle>Revoke access token</AlertDialogTitle>
             <AlertDialogDescription>
-              {revokeTarget?.name} stops working immediately. Anything using it will need a new
-              token.
+              {revokeTarget?.name} stops working immediately.{" "}
+              {revokeTarget?.oauthClientId
+                ? "Whatever is using it will need to sign in again."
+                : "Anything using it will need a new token."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -413,6 +431,7 @@ function TokenRow({
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-foreground">{token.name}</span>
             <code className="font-mono text-xs text-muted-foreground">{token.displayPrefix}…</code>
+            {token.oauthClientId && <OAuthClientBadge clientId={token.oauthClientId} />}
             {expired && <Badge className="bg-destructive-muted text-destructive">Expired</Badge>}
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -441,6 +460,25 @@ function TokenRow({
         </Button>
       </div>
     </li>
+  );
+}
+
+function CopyMcpUrlButton({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      type="button"
+      size="icon"
+      variant="ghost"
+      className="inline-flex size-6 align-middle"
+      aria-label="Copy MCP server URL"
+      onClick={async () => {
+        if (await copyToClipboard(url)) setCopied(true);
+        else toast.error("Copy failed; select the URL and copy it manually");
+      }}
+    >
+      {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+    </Button>
   );
 }
 

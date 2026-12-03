@@ -4,7 +4,7 @@ description: Turn personal access tokens, MCP, or OAuth sign-in off, choose whic
 audience: admin
 owner: security
 status: published
-lastReviewed: "2026-11-26"
+lastReviewed: "2026-12-02"
 relatedCode:
   - packages/control-plane/src/routes/personal-access-token-admin.ts
   - packages/control-plane/src/db/personal-access-token-policy.ts
@@ -50,9 +50,9 @@ A token acts within its permissions, but its owner's role still decides which re
 
 ## Members' tokens
 
-The same page lists every member's tokens, newest first, with each token's owner, permissions, last use, and expiry. It never shows a token's value; OpenInspect stores only a hash.
+The same page lists every member's tokens, newest first, with each token's owner, permissions, last use, and expiry. A token issued to an app that signed in is marked **Issued to** with the host serving the app's client ID metadata document, such as `claude.ai`. It never shows a token's value; OpenInspect stores only a hash.
 
 - **Revoke** stops one token immediately.
 - **Revoke all of a member's tokens** stops every token that member holds, for example when a laptop is lost. It checks again until no token is left, so tokens created while it runs are revoked too, but one created after its last check is not. If someone may still be creating tokens as the member, suspend the member first.
 
-Revocations are recorded in the audit log with you as the actor and the member as the target. A member's tokens are also refused while the member is suspended, and deleted with the member's account.
+Revocations are recorded in the audit log with you as the actor and the member as the target, and name the app for a token an app received. A member's tokens are also refused while the member is suspended, and deleted with the member's account.

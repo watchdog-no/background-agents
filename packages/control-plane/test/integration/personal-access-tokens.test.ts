@@ -96,7 +96,8 @@ describe("issuing personal access tokens", () => {
     expect(list.status).toBe(200);
     expect(list.headers.get("Cache-Control")).toBe("private, no-store");
     const { token: _secret, ...listed } = created;
-    await expect(list.json()).resolves.toEqual({ tokens: [listed] });
+    // A token made here was issued to no app.
+    await expect(list.json()).resolves.toEqual({ tokens: [{ ...listed, oauthClientId: null }] });
 
     const stored = await env.DB.prepare(
       "SELECT token_hash FROM personal_access_tokens WHERE id = ?"

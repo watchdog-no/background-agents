@@ -4,12 +4,13 @@ description: Let Claude, Claude Code, or another MCP client investigate sessions
 audience: user
 owner: integrations
 status: published
-lastReviewed: "2026-11-26"
+lastReviewed: "2026-12-02"
 relatedCode:
   - packages/control-plane/src/routes/hosted-mcp.ts
   - packages/control-plane/src/routes/oauth.ts
   - packages/control-plane/src/oauth/authorization.ts
   - packages/web/src/app/oauth/authorize/page.tsx
+  - packages/web/src/components/settings/personal-access-tokens-settings.tsx
   - packages/control-plane/src/mcp-tools/tools.ts
   - packages/control-plane/src/mcp-tools/client.ts
   - packages/mcp-server/README.md
@@ -21,7 +22,7 @@ The OpenInspect MCP server lets an MCP client such as Claude or Claude Code read
 
 ## Connect with OAuth
 
-Add the server's URL to your client and sign in when it asks. Administrators find the exact URL under **Settings › API policy**; it is your control plane's URL followed by `/mcp`.
+Add the server's URL to your client and sign in when it asks. **Settings › Access tokens** shows the exact URL while MCP clients are allowed, and administrators also find it under **Settings › API policy**; it is your control plane's URL followed by `/mcp`.
 
 ![Settings, API policy: the Allow MCP clients switch with the MCP server's URL, the apps that can sign in, the longest token lifetime, and the permissions tokens may hold](/images/administration/api-policy.webp "Settings › API policy. The MCP server's URL is under Allow MCP clients.")
 
@@ -40,7 +41,7 @@ The client opens a page on OpenInspect, where you sign in if you aren't already.
 - **Hand off work** also lets it start sessions and send them prompts, on the repositories and environments you can use.
 - **Choose permissions** picks individual permissions from those your role holds and your workspace allows, including other reads.
 
-Then choose how long the connection lasts, up to your workspace's lifetime cap, and select **Allow**. The app receives a [personal access token](/integrations/personal-access-tokens) with exactly that grant. It appears under **Settings › Access tokens** named after the app, such as `Claude Code (claude.ai)`, and you can revoke it there like any other. Disconnecting the app in the client does not revoke the token; revoke it in Settings. There is no refresh: when the token expires, the app asks you to sign in again.
+Then choose how long the connection lasts, up to your workspace's lifetime cap, and select **Allow**. The app receives a [personal access token](/integrations/personal-access-tokens) with exactly that grant. It appears under **Settings › Access tokens** named after the app, such as `Claude Code (claude.ai)`, and marked **Issued to** with the app's host, such as `claude.ai`. You can revoke it there like any other; whatever is using it then has to sign in again. One app signed in on several devices holds a token for each, so revoke each one you want to stop. Disconnecting the app in the client does not revoke the token; revoke it in Settings. There is no refresh: when the token expires, the app asks you to sign in again.
 
 The token works wherever a personal access token does, not only at `/mcp`: the app could call the API directly with it, within the same grant.
 
@@ -78,7 +79,7 @@ A client that cannot sign in with OAuth, or a script, can send a token instead:
 
 A token you paste is never asked to step up: a tool it lacks the permission for returns an error naming what is missing, and you create a token with more if you need it.
 
-The server is stateless: each request stands alone, so a client checks on a session by calling `get_session` again rather than waiting for a notification. An administrator can turn MCP off under **Settings › API policy**. That also turns off OAuth sign-in and stops every token an app received by signing in; tokens made in Settings keep working with the API directly.
+The server is stateless: each request stands alone, so a client checks on a session by calling `get_session` again rather than waiting for a notification. An administrator can turn MCP off under **Settings › API policy**. Tokens keep working with the API directly, including those apps received by signing in, unless the administrator also turns OAuth sign-in off, which stops those.
 
 ### Local server (deprecated)
 

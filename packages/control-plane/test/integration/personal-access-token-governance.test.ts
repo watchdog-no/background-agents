@@ -427,11 +427,19 @@ describe("the workspace token policy", () => {
     });
   });
 
-  it("tells every user its rules, without the revision", async () => {
+  it("tells every user its rules and whether MCP clients are allowed, without the revision", async () => {
     await setPolicy({ maxLifetimeDays: 90 });
     const response = await serviceFetch(`${BASE}/personal-access-tokens/policy`, { as: MEMBER });
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ ...OPEN, maxLifetimeDays: 90 });
+    await expect(response.json()).resolves.toEqual({
+      ...OPEN,
+      mcpEnabled: true,
+      maxLifetimeDays: 90,
+    });
+
+    await setPolicy({ mcpEnabled: false });
+    const off = await serviceFetch(`${BASE}/personal-access-tokens/policy`, { as: MEMBER });
+    await expect(off.json()).resolves.toMatchObject({ mcpEnabled: false });
   });
 
   it("refuses a token issued to an app the policy turns off or no longer lists, and says which", async () => {

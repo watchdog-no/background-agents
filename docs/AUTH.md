@@ -625,6 +625,10 @@ tokens, not only `/mcp`.
   only a JSON-RPC 2.0 `tools/call` request with a string or integer id is examined. The client's
   expired tokens are deleted when it is issued a new one, so they never fill the per-user cap; that
   pruning happens only if the new token is issued.
+- **Listing.** Access tokens and the administrators' list of members' tokens mark a token issued
+  through sign-in with the host serving its client's document, as consent names the client, and the
+  token is revoked from either list like any other. Its creation and revocation audit events record
+  the client ID.
 - **Off switches.** OAuth sign-in has its own switch, on by default, independent of MCP clients.
   Turning it off refuses sign-in and every token issued through sign-in, on every route. MCP clients
   sign in with OAuth, so sign-in stays on while MCP clients are on. Turning MCP clients off refuses

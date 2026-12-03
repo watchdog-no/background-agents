@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { PERMISSION_IDS, permissionsForBuiltInRole } from "../rbac";
 import {
+  createdPersonalAccessTokenSchema,
   DEFAULT_OAUTH_CLIENT_IDS,
   isOAuthClientIdUrl,
+  listPersonalAccessTokensResponseSchema,
+  oauthClientHost,
   isPersonalAccessTokenReadOnlyPermission,
   PERSONAL_ACCESS_TOKEN_PERMISSION_ACCESS,
   personalAccessTokenOAuthClientIds,
@@ -263,6 +266,46 @@ describe("OAuth client ids", () => {
         ...rules,
         oauthClientIds: Array.from({ length: 21 }, (_, index) => `https://a.example/${index}`),
       }).success
+    ).toBe(false);
+  });
+});
+
+describe("tokens issued to apps", () => {
+  const listed = {
+    id: "token-1",
+    name: "Claude Code (claude.ai)",
+    displayPrefix: "oi_pat_a1b2c3",
+    permissions: ["sessions.read"],
+    createdAt: 1,
+    lastUsedAt: null,
+    expiresAt: 2,
+  };
+
+  it("names an app by the host serving its document, not by what the document calls it", () => {
+    expect(oauthClientHost("https://claude.ai/oauth/claude-code-client-metadata")).toBe(
+      "claude.ai"
+    );
+    expect(oauthClientHost("https://client.example:8443/metadata")).toBe("client.example:8443");
+    expect(oauthClientHost("not a url")).toBe("not a url");
+  });
+
+  it("lists a token with the app it was issued to, or null from a control plane without it", () => {
+    const client = "https://claude.ai/oauth/claude-code-client-metadata";
+    expect(
+      listPersonalAccessTokensResponseSchema.parse({
+        tokens: [{ ...listed, oauthClientId: client }],
+      }).tokens[0]?.oauthClientId
+    ).toBe(client);
+    expect(
+      listPersonalAccessTokensResponseSchema.parse({ tokens: [listed] }).tokens[0]?.oauthClientId
+    ).toBeNull();
+  });
+
+  it("leaves the app out of a creation response, which only Settings makes", () => {
+    const created = { ...listed, token: WELL_FORMED };
+    expect(createdPersonalAccessTokenSchema.parse(created)).toEqual(created);
+    expect(
+      createdPersonalAccessTokenSchema.safeParse({ ...created, oauthClientId: null }).success
     ).toBe(false);
   });
 });

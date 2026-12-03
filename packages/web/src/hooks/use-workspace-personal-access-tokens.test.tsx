@@ -26,6 +26,7 @@ const TOKEN: WorkspacePersonalAccessToken = {
   createdAt: 1,
   lastUsedAt: null,
   expiresAt: 2,
+  oauthClientId: null,
   owner: { userId: "user-2", displayName: "Ada Member", email: null },
 };
 

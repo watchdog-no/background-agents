@@ -4,13 +4,14 @@ description: Issue tokens that let tools such as the OpenInspect MCP server call
 audience: user
 owner: security
 status: published
-lastReviewed: "2026-11-26"
+lastReviewed: "2026-12-02"
 relatedCode:
   - packages/shared/src/types/personal-access-tokens.ts
   - packages/control-plane/src/routes/personal-access-tokens.ts
   - packages/control-plane/src/authorization/personal-access-token-policy.ts
   - packages/control-plane/src/auth/personal-access-token.ts
   - packages/web/src/components/settings/personal-access-tokens-settings.tsx
+  - packages/web/src/components/settings/oauth-client-badge.tsx
   - packages/web/src/lib/personal-access-token-permissions.ts
   - packages/web/src/components/settings/personal-access-token-permission-picker.tsx
   - packages/control-plane/src/db/personal-access-token-policy.ts
@@ -26,7 +27,7 @@ A personal access token is a credential you issue to yourself so a tool on your 
 4. Select its permissions. **Read-only** selects every read permission your role includes and your workspace allows. Grant only what the tool needs.
 5. Select **Create token** and copy the token from the dialog.
 
-An MCP client can also get a token by signing in with OAuth: you approve it on a consent page, choosing its permissions and lifetime the same way, and the client receives the token without your copying it. See [MCP server](/integrations/mcp-server#connect-with-oauth).
+An MCP client can also get a token by signing in with OAuth: you approve it on a consent page, choosing its permissions and lifetime the same way, and the client receives the token without your copying it. While MCP clients are allowed, **Settings › Access tokens** shows the URL to add to the client. See [MCP server](/integrations/mcp-server#connect-with-oauth).
 
 The token is shown once. OpenInspect stores only a hash of it, so nobody, including administrators, can show it to you again. If you lose it, revoke it and create another.
 
@@ -58,8 +59,10 @@ Administrators can also revoke any member's tokens.
 
 ## Manage your tokens
 
-**Settings › Access tokens** lists each token, including those apps received by signing in, which are named after the app's host. It shows each token's name, the first characters of its value, its permissions, when it was last used, and when it stops working, including an earlier end set by a workspace lifetime cap. Last use is recorded to the minute.
+**Settings › Access tokens** lists each token. It shows each token's name, the first characters of its value, its permissions, when it was last used, and when it stops working, including an earlier end set by a workspace lifetime cap. Last use is recorded to the minute.
 
-Select **Revoke** to stop a token immediately. Revoking deletes the token; anything still using it gets `401 Unauthorized`.
+A token issued to an app that signed in is marked **Issued to** with the host that serves the app's client ID metadata document, such as `claude.ai`: the same host the consent page named. The token's name, such as `Claude Code (claude.ai)`, also carries the name the app gives itself, which the app chooses; the marked host is the one to trust.
 
-Creating and revoking tokens is recorded in the [audit log](/administration/audit-log). Requests made with a token are attributed to you and to the token that made them.
+Select **Revoke** to stop a token immediately. Revoking deletes the token; anything still using it gets `401 Unauthorized`. Whatever is using a revoked app's token has to sign in again. One app signed in on several devices holds a token for each, so revoke each one you want to stop.
+
+Creating and revoking tokens is recorded in the [audit log](/administration/audit-log), with the app for a token an app received. Requests made with a token are attributed to you and to the token that made them.
