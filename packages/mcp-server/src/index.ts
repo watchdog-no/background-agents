@@ -62,6 +62,7 @@ async function main(): Promise<void> {
     client = new ControlPlaneClient({
       baseUrl: requireEnv("OPEN_INSPECT_CONTROL_PLANE_URL"),
       token: requireEnv("OPEN_INSPECT_TOKEN"),
+      webAppUrl: process.env.OPEN_INSPECT_WEB_APP_URL?.trim() || undefined,
     });
   } catch (error) {
     console.error(`open-inspect-mcp: ${error instanceof Error ? error.message : String(error)}`);

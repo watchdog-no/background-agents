@@ -81,6 +81,8 @@ A client that cannot sign in with OAuth, or a script, can send a token instead:
 
 A token you paste is never asked to step up: a tool it lacks the permission for returns an error naming what is missing, and you create a token with more if you need it.
 
+Tools that return a session (`create_session`, `list_sessions`, `get_session`, `list_session_children`, `get_session_child`) include a `url` that opens it in the web app. It is left out when the deployment has no web app URL configured.
+
 The server is stateless: each request stands alone, so a client checks on a session by calling `get_session` again rather than waiting for a notification. An administrator can turn MCP off under **Settings › API policy**. Tokens keep working with the API directly, including those apps received by signing in, unless the administrator also turns OAuth sign-in off, which stops those.
 
 ### Local server (deprecated)
@@ -96,7 +98,7 @@ claude mcp add open-inspect \
   -- node /absolute/path/to/packages/mcp-server/dist/index.js
 ```
 
-Its control plane URL must use `https://`; plain `http://` is accepted only for a loopback address such as `localhost`.
+Its control plane URL must use `https://`; plain `http://` is accepted only for a loopback address such as `localhost`. Set `OPEN_INSPECT_WEB_APP_URL` to your web app's URL to have it return session links too.
 
 ## What it can do
 

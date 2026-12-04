@@ -45,6 +45,11 @@ export interface ControlPlaneClientConfig {
    * addressed to. Omitted, requests are sent with `fetch` and the base URL must be secure.
    */
   fetch?: ControlPlaneFetch;
+  /**
+   * The web app's URL, which session links are built on. Omitted or unusable, tools return no
+   * link rather than a wrong one.
+   */
+  webAppUrl?: string;
 }
 
 type HttpMethod = "GET" | "POST" | "PATCH";
@@ -100,6 +105,35 @@ function baseUrlOf(value: string): string {
     throw new ControlPlaneError(`Control plane URL is not a valid URL: ${value}`, null);
   }
   return url.origin;
+}
+
+/**
+ * The web app's base URL without a trailing slash, or null when `value` is unset or cannot anchor
+ * a link: not an http(s) URL, or one carrying credentials, a query, or a fragment.
+ */
+function normalizeWebAppUrl(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.username || url.password || url.search || url.hash) return null;
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
+}
+
+/**
+ * The web app page of a session, or undefined without a usable base URL. Built as the web app
+ * routes it, at `/session/:id`.
+ */
+export function sessionWebUrl(
+  webAppUrl: string | null | undefined,
+  sessionId: string
+): string | undefined {
+  return webAppUrl ? `${webAppUrl}/session/${encodeURIComponent(sessionId)}` : undefined;
 }
 
 /**
@@ -160,6 +194,8 @@ export class ControlPlaneClient {
   private readonly token: string;
   private readonly timeoutMs: number;
   private readonly transport: ControlPlaneFetch | undefined;
+  /** The web app's base URL for session links, or null when none is configured. */
+  readonly webAppUrl: string | null;
 
   constructor(
     config: ControlPlaneClientConfig,
@@ -177,6 +213,7 @@ export class ControlPlaneClient {
     }
     this.token = config.token;
     this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.webAppUrl = normalizeWebAppUrl(config.webAppUrl);
   }
 
   /** Bind every HTTP step of one tool call without affecting concurrent calls. */
@@ -187,6 +224,7 @@ export class ControlPlaneClient {
         token: this.token,
         timeoutMs: this.timeoutMs,
         fetch: this.transport,
+        webAppUrl: this.webAppUrl ?? undefined,
       },
       signal
     );

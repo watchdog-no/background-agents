@@ -240,6 +240,7 @@ async function serveMcp(
   const exchange: ExchangeContext = {
     client: new ControlPlaneClient({
       baseUrl: new URL(request.url).origin,
+      webAppUrl: env.WEB_APP_URL,
       token,
       fetch: routerTransport(inProcessFetch, ctx.trace_id),
     }),

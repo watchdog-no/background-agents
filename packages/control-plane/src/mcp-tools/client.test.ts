@@ -407,3 +407,33 @@ describe("ControlPlaneClient over an in-process transport", () => {
     await vi.waitFor(() => expect(cancelled).toHaveBeenCalled());
   });
 });
+
+describe("ControlPlaneClient web app URL", () => {
+  const clientWith = (webAppUrl?: string) =>
+    new ControlPlaneClient({ baseUrl: BASE_URL, token: TOKEN, webAppUrl });
+
+  it.each([
+    ["https://app.example.com", "https://app.example.com"],
+    ["https://app.example.com/", "https://app.example.com"],
+    ["  https://app.example.com/oi/  ", "https://app.example.com/oi"],
+    ["http://localhost:3000", "http://localhost:3000"],
+  ])("normalizes %s", (configured, expected) => {
+    expect(clientWith(configured).webAppUrl).toBe(expected);
+  });
+
+  it.each([
+    ["unset", undefined],
+    ["blank", "  "],
+    ["not a URL", "app.example.com"],
+    ["not http(s)", "ftp://app.example.com"],
+    ["carrying credentials", "https://user:pw@app.example.com"],
+    ["carrying a query", "https://app.example.com/?a=1"],
+  ])("has no web app URL when it is %s, rather than refusing to start", (_case, configured) => {
+    expect(clientWith(configured).webAppUrl).toBeNull();
+  });
+
+  it("keeps the web app URL when bound to a signal", () => {
+    const client = clientWith("https://app.example.com").withSignal(new AbortController().signal);
+    expect(client.webAppUrl).toBe("https://app.example.com");
+  });
+});

@@ -141,10 +141,16 @@ describe("hosted MCP tools", () => {
     expect(listed.isError).toBeFalsy();
     expect(textOf(listed)).toContain(own);
     expect(textOf(listed)).not.toContain(others);
+    // Links are built on the deployment's own WEB_APP_URL.
+    const { sessions } = JSON.parse(textOf(listed)) as { sessions: { id: string; url?: string }[] };
+    expect(sessions.map((entry) => entry.url)).toEqual([`https://app.test.local/session/${own}`]);
 
     const read = await client.callTool({ name: "get_session", arguments: { session_id: own } });
     expect(read.isError).toBeFalsy();
     expect(textOf(read)).toContain("Mine");
+    expect(JSON.parse(textOf(read))).toMatchObject({
+      session: { id: own, url: `https://app.test.local/session/${own}` },
+    });
 
     // Another user's private session is not found, exactly as a direct call reports it.
     const hidden = await client.callTool({
@@ -373,8 +379,11 @@ describe("hosted MCP session lifecycle and children", () => {
       arguments: { session_id: parent.sessionName },
     });
     expect(listed.isError).toBeFalsy();
-    const { children } = JSON.parse(textOf(listed)) as { children: { id: string }[] };
+    const { children } = JSON.parse(textOf(listed)) as {
+      children: { id: string; url?: string }[];
+    };
     expect(children.map((entry) => entry.id)).toEqual([child.sessionName]);
+    expect(children[0]?.url).toBe(`https://app.test.local/session/${child.sessionName}`);
 
     const read = await client.callTool({
       name: "get_session_child",
@@ -387,7 +396,11 @@ describe("hosted MCP session lifecycle and children", () => {
     });
     expect(read.isError).toBeFalsy();
     expect(JSON.parse(textOf(read))).toMatchObject({
-      session: { id: child.sessionName, title: "Child task" },
+      session: {
+        id: child.sessionName,
+        title: "Child task",
+        url: `https://app.test.local/session/${child.sessionName}`,
+      },
       finalResponse: null,
       trajectory: { events: [], hasMore: false, limit: 10 },
     });

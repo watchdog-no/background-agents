@@ -111,16 +111,18 @@ For investigation, a read-only token is the right default.
      -- node /absolute/path/to/packages/mcp-server/dist/index.js
    ```
 
-| Variable                         | Purpose                               |
-| -------------------------------- | ------------------------------------- |
-| `OPEN_INSPECT_CONTROL_PLANE_URL` | Control plane worker URL (`https://`) |
-| `OPEN_INSPECT_TOKEN`             | Personal access token (`oi_pat_…`)    |
+| Variable                         | Purpose                                                                 |
+| -------------------------------- | ----------------------------------------------------------------------- |
+| `OPEN_INSPECT_CONTROL_PLANE_URL` | Control plane worker URL (`https://`)                                   |
+| `OPEN_INSPECT_TOKEN`             | Personal access token (`oi_pat_…`)                                      |
+| `OPEN_INSPECT_WEB_APP_URL`       | Optional. Web app URL, which session links in tool results are built on |
 
-Both are required. The process exits with a message on stderr if either is missing, or if the token
-is not shaped like a personal access token. The URL must be `https://`, because the token travels in
-an `Authorization` header on every request. Plain `http://` is accepted only for a loopback host
-(`localhost`, `127.0.0.1`, `[::1]`). Redirects are refused rather than followed, so a redirect
-cannot send the token anywhere else.
+The first two are required. Without `OPEN_INSPECT_WEB_APP_URL`, tool results carry no session `url`.
+The process exits with a message on stderr if either is missing, or if the token is not shaped like
+a personal access token. The URL must be `https://`, because the token travels in an `Authorization`
+header on every request. Plain `http://` is accepted only for a loopback host (`localhost`,
+`127.0.0.1`, `[::1]`). Redirects are refused rather than followed, so a redirect cannot send the
+token anywhere else.
 
 When a tool fails, its output says why:
 
@@ -210,6 +212,10 @@ from it, and steer it while it runs.
   session with `get_session` before sending it again.
 - `send_prompt` queues a follow-up prompt behind whatever the session is processing. It works only
   on sessions you may collaborate on.
+- Session tools (`create_session`, `list_sessions`, `get_session`, `list_session_children`,
+  `get_session_child`) include a `url` linking to the session in the web UI: top level on
+  `create_session`, and on each session object elsewhere. It is left out where the web app URL is
+  not configured (the hosted server uses the deployment's `WEB_APP_URL`).
 - `get_session` reports whether the session is still working, the branch the agent works on, and its
   artifacts, including any pull request. Read what it did with `get_session_events`.
 

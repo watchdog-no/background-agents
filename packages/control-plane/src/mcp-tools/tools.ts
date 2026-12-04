@@ -36,7 +36,7 @@ import { sessionVisibilitySchema } from "@open-inspect/shared/types/teams";
 import { z } from "zod";
 import { MAX_SESSION_TITLE_LENGTH } from "../session/title";
 import { costReport, dashboardSchema, reliabilityReport } from "./analytics";
-import { ControlPlaneError, type ControlPlaneClient } from "./client";
+import { ControlPlaneError, sessionWebUrl, type ControlPlaneClient } from "./client";
 import {
   cursor,
   defineTool,
@@ -66,6 +66,37 @@ const sessionId = z
   .string()
   .min(1)
   .describe("Session id, as returned by list_sessions or create_session");
+
+const WEB_URL_DESCRIPTION =
+  "the session's page in the web UI, present only when the deployment's web app URL is configured";
+
+/**
+ * `session` with the web UI link to it as `url`. A session without a string id, or a client
+ * without a web app URL, is returned as it was: a missing link is better than a wrong one.
+ */
+function withSessionUrl<Session>(client: ControlPlaneClient, session: Session): Session {
+  if (typeof session !== "object" || session === null) return session;
+  const { id } = session as { id?: unknown };
+  const url = typeof id === "string" ? sessionWebUrl(client.webAppUrl, id) : undefined;
+  return url === undefined ? session : { ...session, url };
+}
+
+/** A response that holds sessions under `key`, each given its web UI link. */
+function withSessionUrlsIn(client: ControlPlaneClient, response: unknown, key: string): unknown {
+  if (typeof response !== "object" || response === null) return response;
+  const sessions = (response as Record<string, unknown>)[key];
+  if (!Array.isArray(sessions)) return response;
+  return { ...response, [key]: sessions.map((session) => withSessionUrl(client, session)) };
+}
+
+/** A response whose `session` is given its web UI link. */
+function withSessionUrlAt(client: ControlPlaneClient, response: unknown): unknown {
+  if (typeof response !== "object" || response === null) return response;
+  const { session } = response as { session?: unknown };
+  return session === undefined
+    ? response
+    : { ...response, session: withSessionUrl(client, session) };
+}
 
 const promptContent = promptContentSchema
   // Refused when blank, as the control plane refuses it, but sent as written.
@@ -130,7 +161,8 @@ export const TOOLS: ToolDefinition[] = [
     readOnly: true,
     description:
       "List Open-Inspect sessions, newest first. Use to find a session id before reading its " +
-      "events or diff. Filter by status to narrow to active or failed work.",
+      "events or diff. Filter by status to narrow to active or failed work. Each session has " +
+      `a url: ${WEB_URL_DESCRIPTION}.`,
     inputSchema: {
       status: z
         .enum(["created", "active", "completed", "failed", "archived", "cancelled"])
@@ -139,12 +171,16 @@ export const TOOLS: ToolDefinition[] = [
       limit: z.number().int().min(1).max(MAX_SESSION_LIMIT).optional(),
       offset: z.number().int().min(0).optional(),
     },
-    run: (client, args) =>
-      client.get("/sessions", {
-        status: args.status,
-        limit: args.limit ?? DEFAULT_SESSION_LIMIT,
-        offset: args.offset,
-      }),
+    run: async (client, args) =>
+      withSessionUrlsIn(
+        client,
+        await client.get("/sessions", {
+          status: args.status,
+          limit: args.limit ?? DEFAULT_SESSION_LIMIT,
+          offset: args.offset,
+        }),
+        "sessions"
+      ),
   }),
   defineTool({
     name: "get_session",
@@ -156,7 +192,8 @@ export const TOOLS: ToolDefinition[] = [
       "repository and base branch, the branch the agent works on (branchName), queued prompts, " +
       "and its artifacts, including any pull request it opened. Use to tell whether a session " +
       "is done and which branch to fetch. Omits the timeline; read that with " +
-      "get_session_events. Sandbox editor and tunnel URLs are never returned to a token.",
+      "get_session_events. Sandbox editor and tunnel URLs are never returned to a token. " +
+      `session.url is ${WEB_URL_DESCRIPTION}.`,
     inputSchema: { session_id: sessionId },
     run: async (client, args) => {
       const snapshot = await client.get(`/sessions/${encodeURIComponent(args.session_id)}`);
@@ -164,7 +201,7 @@ export const TOOLS: ToolDefinition[] = [
       // get_session_events pages through it properly, so repeating it here only costs context.
       if (typeof snapshot !== "object" || snapshot === null) return snapshot;
       const { timeline: _timeline, ...state } = snapshot as Record<string, unknown>;
-      return state;
+      return withSessionUrlAt(client, state);
     },
   }),
   defineTool({
@@ -263,7 +300,8 @@ export const TOOLS: ToolDefinition[] = [
       "Start a new coding session as the token's owner and send it its first prompt. The agent " +
       "runs in a cloud sandbox and can change code, run commands, push branches, and open pull " +
       "requests in the target repository. To hand off local work, push a branch and pass it as " +
-      "branch so the session starts from it. Returns the sessionId; follow progress with " +
+      "branch so the session starts from it. Returns the sessionId, the queued prompt, and url, " +
+      `${WEB_URL_DESCRIPTION}; follow progress with ` +
       "get_session and get_session_events, and steer with send_prompt. Target one repository " +
       "(repo_owner and repo_name, optionally branch) or one environment, not both; with neither, " +
       "the session has no repository. list_session_targets lists the targets each of the " +
@@ -337,7 +375,7 @@ export const TOOLS: ToolDefinition[] = [
       const { sessionId: id } = created.data;
       try {
         const prompt = await sendPrompt(client, id, { content: args.prompt });
-        return { sessionId: id, prompt };
+        return { sessionId: id, url: sessionWebUrl(client.webAppUrl, id), prompt };
       } catch (cause) {
         // The session exists either way. Name it, so the model works with this session rather
         // than starting a second one.
@@ -467,9 +505,15 @@ export const TOOLS: ToolDefinition[] = [
     description:
       "List the child sessions an agent spawned from a session, with each child's status, " +
       "title, and repository. Lists direct children only, and only those the token's owner can " +
-      "see. Read one with get_session_child, or its timeline with get_session_events.",
+      "see. Read one with get_session_child, or its timeline with get_session_events. Each " +
+      `child has a url: ${WEB_URL_DESCRIPTION}.`,
     inputSchema: { session_id: sessionId },
-    run: (client, args) => client.get(`/sessions/${encodeURIComponent(args.session_id)}/children`),
+    run: async (client, args) =>
+      withSessionUrlsIn(
+        client,
+        await client.get(`/sessions/${encodeURIComponent(args.session_id)}/children`),
+        "children"
+      ),
   }),
   defineTool({
     name: "get_session_child",
@@ -480,7 +524,8 @@ export const TOOLS: ToolDefinition[] = [
       "Read one child session of a parent: its status, whether a prompt is unfinished, its " +
       "artifacts, and its last few events. Optionally include the child's final response, and " +
       "a page of its event trajectory: its most recent events, in the order they happened. Pass " +
-      "the response's trajectory.cursor back for the events before them.",
+      "the response's trajectory.cursor back for the events before them. " +
+      `session.url is ${WEB_URL_DESCRIPTION}.`,
     inputSchema: {
       session_id: sessionId.describe("The parent session's id"),
       child_id: z
@@ -513,7 +558,7 @@ export const TOOLS: ToolDefinition[] = [
         .optional()
         .describe("trajectory.cursor from the previous page. Implies include_trajectory."),
     },
-    run: (client, args) => {
+    run: async (client, args) => {
       // The route ignores a page size or cursor unless the trajectory is included, which would
       // answer a request for the next page with no page at all.
       const trajectory =
@@ -524,14 +569,17 @@ export const TOOLS: ToolDefinition[] = [
         ...(args.include_result ? ["result"] : []),
         ...(trajectory ? ["trajectory"] : []),
       ];
-      return client.get(
-        `/sessions/${encodeURIComponent(args.session_id)}` +
-          `/children/${encodeURIComponent(args.child_id)}`,
-        {
-          include: include.length > 0 ? include.join(",") : undefined,
-          trajectoryLimit: args.trajectory_limit,
-          trajectoryCursor: args.trajectory_cursor,
-        }
+      return withSessionUrlAt(
+        client,
+        await client.get(
+          `/sessions/${encodeURIComponent(args.session_id)}` +
+            `/children/${encodeURIComponent(args.child_id)}`,
+          {
+            include: include.length > 0 ? include.join(",") : undefined,
+            trajectoryLimit: args.trajectory_limit,
+            trajectoryCursor: args.trajectory_cursor,
+          }
+        )
       );
     },
   }),
