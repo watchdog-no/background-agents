@@ -1,0 +1,41 @@
+# Fails when .github/workflows/actions.lock is out of sync with the workflows,
+# or when a locked commit no longer verifies against its action's repository.
+#
+# The lockfile pins every action the workflows use, including the actions those
+# actions use, to a commit. The runner checks the same pins again at job start.
+# After changing a `uses:` line, run `gh actions-lock` (the github/gh-actions-lock
+# CLI extension) and commit the updated lockfile. Dependabot's github-actions
+# updates regenerate the lockfile entries in their own pull requests.
+#
+# Reusable workflows called with `jobs.<id>.uses` are not covered by the
+# lockfile: pin those to a full commit SHA in the workflow file.
+#
+# See https://gh.io/actions-lockfile
+name: Actions lockfile
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify actions.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify lockfile
+        uses: github/gh-actions-lock@verify/v0.5.1

@@ -32,13 +32,13 @@ jobs:
           - provider: ec2
             base: ubuntu:24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .nvmrc
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v7.6.0
         with:
           version: "0.9.7"
       - name: Check frozen image inputs and planner regressions

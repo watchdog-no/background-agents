@@ -42,7 +42,7 @@ jobs:
       terraform: ${{ steps.classify.outputs.terraform }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
@@ -98,10 +98,10 @@ jobs:
       modal-test: ${{ steps.modal_test.outcome }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
@@ -149,10 +149,10 @@ jobs:
       outcome: ${{ steps.plan.outcome }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           # Capture output as a file, not the wrapper's multiline step outputs.
@@ -241,7 +241,7 @@ jobs:
 
       - name: Upload Plan Comment
         if: steps.prepare_comment.conclusion == 'success'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: terraform-plan-comment
           path: ${{ env.TF_WORKING_DIR }}/plan_comment.txt
@@ -263,7 +263,7 @@ jobs:
     # No checkout or execution of PR code. Artifacts are read only as comment data.
     steps:
       - name: Post Validation Results
-        uses: actions/github-script@v9
+        uses: actions/github-script@v9.0.0
         env:
           HAS_SECRETS: ${{ needs.check-secrets.outputs.has-secrets }}
           CHECK_SECRETS_RESULT: ${{ needs.check-secrets.result }}
@@ -325,14 +325,14 @@ jobs:
 
       - name: Download Plan Comment
         if: needs.plan.outputs.outcome == 'success' || needs.plan.outputs.outcome == 'failure'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: terraform-plan-comment
           path: ${{ runner.temp }}/terraform-plan-comment
 
       - name: Post Plan Results
         if: needs.plan.outputs.outcome == 'success' || needs.plan.outputs.outcome == 'failure'
-        uses: actions/github-script@v9
+        uses: actions/github-script@v9.0.0
         env:
           PLAN_COMMENT_PATH: ${{ runner.temp }}/terraform-plan-comment/plan_comment.txt
         with:
@@ -363,11 +363,11 @@ jobs:
     environment: ${{ inputs.environment }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
       # The Vercel sandbox snapshot build runs a Node script.
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .nvmrc
           cache: "npm"
@@ -376,14 +376,14 @@ jobs:
         run: npm ci
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v7.6.0
 
       - name: Install Modal and Python dependencies
         run: uv sync --frozen
         working-directory: packages/modal-infra
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
 

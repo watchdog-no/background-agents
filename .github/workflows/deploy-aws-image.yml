@@ -107,7 +107,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           # This job holds AWS credentials; it has no reason to also hold a git
           # token. Nothing after this pushes, tags or fetches.
@@ -177,13 +177,13 @@ jobs:
           echo "public_url=$public_url" >>"$GITHUB_OUTPUT"
 
       - name: Assume the deploy role
-        uses: aws-actions/configure-aws-credentials@v6
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Log in to ECR
-        uses: aws-actions/amazon-ecr-login@v2
+        uses: aws-actions/amazon-ecr-login@v2.2.0
 
       - name: Pin the current image before overwriting tags
         env:
