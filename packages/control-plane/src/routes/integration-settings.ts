@@ -407,6 +407,7 @@ async function handleGetResolvedConfig(
         autoReviewOnOpen: githubSettings.autoReviewOnOpen ?? true,
         enabledRepos,
         allowedTriggerUsers: githubSettings.allowedTriggerUsers ?? null,
+        additionalTriggerUsers: githubSettings.additionalTriggerUsers ?? [],
         codeReviewInstructions: githubSettings.codeReviewInstructions ?? null,
         commentActionInstructions: githubSettings.commentActionInstructions ?? null,
       },

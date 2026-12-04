@@ -297,6 +297,58 @@ describe("GitHubIntegrationSettings", () => {
     );
   });
 
+  it("saves additional trigger users on top of write access", async () => {
+    const user = userEvent.setup();
+    setupSWR({ global: { defaults: { autoReviewOnOpen: true } } });
+    fetchMock.mockResolvedValue(okJson({}));
+
+    render(<GitHubIntegrationSettings />);
+
+    expect(screen.getByRole("radio", { name: /All users with write access/ })).toBeChecked();
+    await user.type(
+      screen.getByRole("textbox", { name: "Additional trigger user" }),
+      // `[[` types a literal "[" (a single "[" starts a key descriptor).
+      "My-App[[bot]{Enter}"
+    );
+    expect(screen.getByText("my-app[bot]")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/integration-settings/github",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          settings: {
+            defaults: { autoReviewOnOpen: true, additionalTriggerUsers: ["my-app[bot]"] },
+          },
+        }),
+      })
+    );
+  });
+
+  it("does not save additional trigger users with an explicit allowlist", async () => {
+    const user = userEvent.setup();
+    setupSWR({
+      global: { defaults: { autoReviewOnOpen: true, additionalTriggerUsers: ["my-app[bot]"] } },
+    });
+    fetchMock.mockResolvedValue(okJson({}));
+
+    render(<GitHubIntegrationSettings />);
+
+    await user.click(screen.getByRole("radio", { name: /Only specific users/ }));
+    await user.type(screen.getByRole("textbox", { name: "Allowed trigger user" }), "alice{Enter}");
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/integration-settings/github",
+      expect.objectContaining({
+        body: JSON.stringify({
+          settings: { defaults: { autoReviewOnOpen: true, allowedTriggerUsers: ["alice"] } },
+        }),
+      })
+    );
+  });
+
   it("renders the default-off Autofix block and persists one complete global policy", async () => {
     const user = userEvent.setup();
     setupSWR({ global: { defaults: { autoReviewOnOpen: true } } });

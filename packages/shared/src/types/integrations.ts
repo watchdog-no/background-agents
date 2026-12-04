@@ -69,6 +69,13 @@ export const githubBotSettingsSchema = z.strictObject({
   harness: harnessIdSchema.optional(),
   reasoningEffort: z.string().optional(),
   allowedTriggerUsers: z.array(z.string()).optional(),
+  /**
+   * Logins that may trigger the bot in addition to senders with write access, such as a GitHub
+   * App's bot login: an App is never a repository collaborator, so GitHub reports its permission
+   * as `none`. Applies only while `allowedTriggerUsers` is unset, since an explicit allowlist is
+   * the complete list.
+   */
+  additionalTriggerUsers: z.array(z.string()).optional(),
   codeReviewInstructions: z.string().optional(),
   commentActionInstructions: z.string().optional(),
   autofix: githubAutofixSettingsSchema.optional(),

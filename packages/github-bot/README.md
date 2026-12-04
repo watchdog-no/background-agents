@@ -173,7 +173,8 @@ processing.
 
 1. Check `pull_request.draft` — skip draft PRs
 2. Apply the configured trigger-user gate — bot-created PRs are reviewed when the bot login is
-   explicitly listed in `allowedTriggerUsers`
+   explicitly listed in `allowedTriggerUsers`, or in `additionalTriggerUsers` when no allowlist is
+   set (the write-access check never admits a GitHub App)
 3. Post eyes reaction on the PR (fire-and-forget)
 4. Create session via control plane
 5. Record the session as the PR's current review (`POST /github/reviews/supersede`, actorless). The
@@ -218,13 +219,14 @@ then opens the environment's full multi-repository workspace.
 
 The environment must still contain the trigger repository — the session has to check out the PR
 under review — and the sender must be authorized for the whole workspace: caller gating's semantics
-extend from the trigger repo to every environment repository. An `allowedTriggerUsers` allowlist
-vouches for the sender as it already does today; without one, the sender needs write permission on
-each repository in the environment, so an environment launch never widens what the sender can reach.
-The bot falls back to the plain repo-bound session (with a `target.*` warning log) when the metadata
-or environment lookup fails, the environment was deleted, it no longer contains the trigger repo, or
-the sender lacks permission on any of its repositories. Integration settings (model, enabled repos,
-instructions) always resolve from the trigger repository either way.
+extend from the trigger repo to every environment repository. An `allowedTriggerUsers` allowlist, or
+an `additionalTriggerUsers` entry without one, vouches for the sender as it already does today;
+otherwise, the sender needs write permission on each repository in the environment, so an
+environment launch never widens what the sender can reach. The bot falls back to the plain
+repo-bound session (with a `target.*` warning log) when the metadata or environment lookup fails,
+the environment was deleted, it no longer contains the trigger repo, or the sender lacks permission
+on any of its repositories. Integration settings (model, enabled repos, instructions) always resolve
+from the trigger repository either way.
 
 ## Authentication
 

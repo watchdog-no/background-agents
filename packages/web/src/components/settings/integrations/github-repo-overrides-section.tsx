@@ -273,6 +273,10 @@ function RepoOverrideRow({
     if (effort) settings.reasoningEffort = effort;
     if (harness) settings.harness = harness;
     if (triggerUserMode === "override") settings.allowedTriggerUsers = allowedTriggerUsers;
+    // Not editable per repository here; keep a value set through the API.
+    if (entry.settings.additionalTriggerUsers !== undefined) {
+      settings.additionalTriggerUsers = entry.settings.additionalTriggerUsers;
+    }
     if (codeReviewMode === "override") settings.codeReviewInstructions = codeReviewInstructions;
     if (commentActionMode === "override")
       settings.commentActionInstructions = commentActionInstructions;

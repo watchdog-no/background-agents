@@ -299,6 +299,27 @@ describe("IntegrationSettingsStore", () => {
       expect(result?.defaults?.allowedTriggerUsers).toEqual(["alice", "bob"]);
     });
 
+    it("normalizes defaults.additionalTriggerUsers alongside allowedTriggerUsers", async () => {
+      await store.setGlobal("github", {
+        defaults: {
+          allowedTriggerUsers: ["Alice"],
+          additionalTriggerUsers: [" My-App[bot] "],
+        },
+      });
+
+      const result = await store.getGlobal("github");
+      expect(result?.defaults?.allowedTriggerUsers).toEqual(["alice"]);
+      expect(result?.defaults?.additionalTriggerUsers).toEqual(["my-app[bot]"]);
+    });
+
+    it("rejects non-array defaults.additionalTriggerUsers", async () => {
+      await expect(
+        store.setGlobal("github", {
+          defaults: { additionalTriggerUsers: "my-app[bot]" as unknown as string[] },
+        })
+      ).rejects.toThrow(IntegrationSettingsValidationError);
+    });
+
     it("normalizes only explicitly configured Autofix settings", async () => {
       await store.setGlobal("github", {
         defaults: {

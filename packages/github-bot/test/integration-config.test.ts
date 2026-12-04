@@ -60,6 +60,7 @@ describe("getGitHubConfig", () => {
       autoReviewOnOpen: true,
       enabledRepos: null,
       allowedTriggerUsers: null,
+      additionalTriggerUsers: [],
       codeReviewInstructions: "Be thorough",
       commentActionInstructions: null,
     });
@@ -119,6 +120,33 @@ describe("getGitHubConfig", () => {
     expect(log.warn).not.toHaveBeenCalled();
   });
 
+  it("passes additionalTriggerUsers through from the control plane", async () => {
+    const env = createMockEnv(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            config: {
+              model: null,
+              reasoningEffort: null,
+              autoReviewOnOpen: true,
+              enabledRepos: null,
+              allowedTriggerUsers: null,
+              additionalTriggerUsers: ["my-app[bot]"],
+              codeReviewInstructions: null,
+              commentActionInstructions: null,
+            },
+          }),
+          { status: 200 }
+        )
+      )
+    );
+
+    const result = await getGitHubConfig(env, "acme/widgets", createMockLogger());
+
+    expect(result.allowedTriggerUsers).toBeNull();
+    expect(result.additionalTriggerUsers).toEqual(["my-app[bot]"]);
+  });
+
   it("accepts nullable config fields from successful response", async () => {
     const env = createMockEnv(() =>
       Promise.resolve(
@@ -148,6 +176,7 @@ describe("getGitHubConfig", () => {
       autoReviewOnOpen: false,
       enabledRepos: ["acme/widgets"],
       allowedTriggerUsers: ["octocat"],
+      additionalTriggerUsers: [],
       codeReviewInstructions: null,
       commentActionInstructions: null,
     });
@@ -168,6 +197,7 @@ describe("getGitHubConfig", () => {
       autoReviewOnOpen: false,
       enabledRepos: [],
       allowedTriggerUsers: [],
+      additionalTriggerUsers: [],
       codeReviewInstructions: null,
       commentActionInstructions: null,
     });
@@ -190,6 +220,7 @@ describe("getGitHubConfig", () => {
       autoReviewOnOpen: false,
       enabledRepos: [],
       allowedTriggerUsers: [],
+      additionalTriggerUsers: [],
       codeReviewInstructions: null,
       commentActionInstructions: null,
     });
@@ -212,6 +243,7 @@ describe("getGitHubConfig", () => {
       autoReviewOnOpen: false,
       enabledRepos: [],
       allowedTriggerUsers: [],
+      additionalTriggerUsers: [],
       codeReviewInstructions: null,
       commentActionInstructions: null,
     });
@@ -239,6 +271,7 @@ describe("getGitHubConfig", () => {
       autoReviewOnOpen: false,
       enabledRepos: [],
       allowedTriggerUsers: [],
+      additionalTriggerUsers: [],
       codeReviewInstructions: null,
       commentActionInstructions: null,
     });
@@ -264,6 +297,7 @@ describe("getGitHubConfig", () => {
       autoReviewOnOpen: false,
       enabledRepos: [],
       allowedTriggerUsers: [],
+      additionalTriggerUsers: [],
       codeReviewInstructions: null,
       commentActionInstructions: null,
     });
@@ -284,6 +318,7 @@ describe("getGitHubConfig", () => {
       autoReviewOnOpen: true,
       enabledRepos: null,
       allowedTriggerUsers: null,
+      additionalTriggerUsers: [],
       codeReviewInstructions: null,
       commentActionInstructions: null,
     });

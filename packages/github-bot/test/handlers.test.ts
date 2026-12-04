@@ -40,6 +40,7 @@ const defaultConfig: ResolvedGitHubConfig = {
   autoReviewOnOpen: true,
   enabledRepos: null,
   allowedTriggerUsers: null,
+  additionalTriggerUsers: [],
   codeReviewInstructions: null,
   commentActionInstructions: null,
 };
@@ -1996,6 +1997,80 @@ describe("integration config", () => {
     );
   });
 
+  // GitHub reports a GitHub App's collaborator permission as `none`, so the write-access check
+  // alone never admits the App's own pull requests.
+  const appOpenedPayload: PullRequestOpenedPayload = {
+    ...pullRequestOpenedPayload,
+    pull_request: { ...pullRequestOpenedPayload.pull_request, user: { login: "test-bot[bot]" } },
+    sender: {
+      login: "test-bot[bot]",
+      id: 2002,
+      avatar_url: "https://avatars.githubusercontent.com/in/1",
+    },
+  };
+
+  it("rejects the App's own pull request in write-access mode when it is not listed", async () => {
+    vi.mocked(checkSenderPermission).mockResolvedValue({ hasPermission: false });
+    const env = createMockEnv();
+    const log = createMockLogger();
+
+    const result = await handlePullRequestOpened(env, log, appOpenedPayload, "trace-app-unlisted");
+
+    expect(result).toEqual({ outcome: "skipped", skip_reason: "sender_insufficient_permission" });
+    expect(getControlPlaneFetch(env)).not.toHaveBeenCalled();
+  });
+
+  it("reviews the App's own pull request when it is an additional trigger user", async () => {
+    vi.mocked(getGitHubConfig).mockResolvedValue({
+      ...defaultConfig,
+      additionalTriggerUsers: ["Test-Bot[bot]"],
+    });
+    vi.mocked(checkSenderPermission).mockResolvedValue({ hasPermission: false });
+    const env = createMockEnv();
+    const log = createMockLogger();
+
+    const result = await handlePullRequestOpened(env, log, appOpenedPayload, "trace-app-listed");
+
+    expect(result).toMatchObject({ outcome: "processed", handler_action: "auto_review" });
+    expect(checkSenderPermission).not.toHaveBeenCalled();
+  });
+
+  it("still checks write access for senders who are not additional trigger users", async () => {
+    vi.mocked(getGitHubConfig).mockResolvedValue({
+      ...defaultConfig,
+      additionalTriggerUsers: ["test-bot[bot]"],
+    });
+    vi.mocked(checkSenderPermission).mockResolvedValue({ hasPermission: false });
+    const env = createMockEnv();
+    const log = createMockLogger();
+
+    const result = await handleIssueComment(env, log, issueCommentPayload, "trace-add-other");
+
+    expect(result).toEqual({ outcome: "skipped", skip_reason: "sender_insufficient_permission" });
+    expect(checkSenderPermission).toHaveBeenCalledWith(
+      "test-installation-token",
+      "acme",
+      "widgets",
+      "bob",
+      expect.any(String)
+    );
+  });
+
+  it("ignores additional trigger users under an explicit allowlist", async () => {
+    vi.mocked(getGitHubConfig).mockResolvedValue({
+      ...defaultConfig,
+      allowedTriggerUsers: ["someone-else"],
+      additionalTriggerUsers: ["test-bot[bot]"],
+    });
+    const env = createMockEnv();
+    const log = createMockLogger();
+
+    const result = await handlePullRequestOpened(env, log, appOpenedPayload, "trace-add-al");
+
+    expect(result).toEqual({ outcome: "skipped", skip_reason: "sender_not_allowed" });
+    expect(getControlPlaneFetch(env)).not.toHaveBeenCalled();
+  });
+
   it("handlePullRequestOpened rejects sender not in allowedTriggerUsers", async () => {
     vi.mocked(getGitHubConfig).mockResolvedValue({
       ...defaultConfig,
@@ -2425,6 +2500,27 @@ describe("default environment targets", () => {
     expect(sessionBody.environmentId).toBe("env_abc");
     // Allowlist mode never consults GitHub repo permissions — for the trigger
     // repo or the environment's repositories.
+    expect(checkSenderPermission).not.toHaveBeenCalled();
+  });
+
+  it("additional trigger users launch environments without per-repo permission checks", async () => {
+    vi.mocked(getGitHubConfig).mockResolvedValue({
+      ...defaultConfig,
+      additionalTriggerUsers: ["alice"],
+    });
+    vi.mocked(checkSenderPermission).mockResolvedValue({ hasPermission: false });
+    const env = createMockEnv();
+    const log = createMockLogger();
+    mockSessionTarget(env, {
+      metadata: { defaultEnvironmentId: "env_abc" },
+      environment: fullstackEnvironment,
+    });
+
+    const result = await handleReviewRequested(env, log, reviewRequestedPayload, "trace-env-add");
+
+    expect(result).toMatchObject({ outcome: "processed" });
+    const sessionBody = sessionCreateBody(getControlPlaneFetch(env));
+    expect(sessionBody.environmentId).toBe("env_abc");
     expect(checkSenderPermission).not.toHaveBeenCalled();
   });
 

@@ -74,7 +74,7 @@ flowchart TB
 
 **When it runs.** With **Auto-review new PRs** enabled, OpenInspect starts a review session for each newly opened, non-draft PR in an in-scope repository. The agent inspects the diff and posts a GitHub review.
 
-**When it skips.** Auto-review does not run when the PR is a draft, the repository is outside the bot's scope, the opener is not an allowed trigger user, or auto-review is disabled globally or for that repository. A PR opened by the App bot itself can be reviewed if that bot login is explicitly allowed under **Allowed Trigger Users** and OpenInspect already knows the bot account or unsafe allow-all is in effect; allowing the login alone does not admit it, because the bot cannot sign in on the web. In that case the review uses a comment rather than an approval or change request. Converting a draft to ready for review does not trigger it; mention the bot in a comment instead.
+**When it skips.** Auto-review does not run when the PR is a draft, the repository is outside the bot's scope, the opener is not an allowed trigger user, or auto-review is disabled globally or for that repository. A PR opened by the App bot itself can be reviewed if that bot login is explicitly allowed under **Allowed Trigger Users**, either in the **Only specific users** list or as an additional trigger user with **All users with write access** (GitHub never reports write access for an App), and OpenInspect already knows the bot account or unsafe allow-all is in effect; allowing the login alone does not admit it, because the bot cannot sign in on the web. In that case the review uses a comment rather than an approval or change request, unless a separate reviewer App is configured: the reviewer App can approve or request changes on a PR the main App opened. Converting a draft to ready for review does not trigger it; mention the bot in a comment instead.
 
 **What it posts.** A general review comment, an approval, a request for changes, or inline review comments, depending on what the agent finds.
 
@@ -131,14 +131,14 @@ Once a session starts, its output is written by the agent from inside the sessio
 
 ### Defaults & Scope
 
-| Setting                  | What it controls                                                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Default model            | Model for GitHub-started sessions when a repository does not override it ("Use system default" leaves the deployment default)         |
-| Default reasoning effort | Reasoning depth for the selected model ("Use model default")                                                                          |
-| Agent harness            | **OpenCode** (default), **Claude Agent**, or **Codex** for new GitHub-started sessions                                                |
-| Auto-review new PRs      | "Automatically review non-draft PRs when opened"                                                                                      |
-| Repository Scope         | **All repositories** (the bot responds in every accessible repository) or **Selected repositories** (only the allowlisted ones)       |
-| Allowed Trigger Users    | **All users with write access** (anyone with write permission on the repository) or **Only specific users** (listed GitHub usernames) |
+| Setting                  | What it controls                                                                                                                                                                                                                                                                                                  |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Default model            | Model for GitHub-started sessions when a repository does not override it ("Use system default" leaves the deployment default)                                                                                                                                                                                     |
+| Default reasoning effort | Reasoning depth for the selected model ("Use model default")                                                                                                                                                                                                                                                      |
+| Agent harness            | **OpenCode** (default), **Claude Agent**, or **Codex** for new GitHub-started sessions                                                                                                                                                                                                                            |
+| Auto-review new PRs      | "Automatically review non-draft PRs when opened"                                                                                                                                                                                                                                                                  |
+| Repository Scope         | **All repositories** (the bot responds in every accessible repository) or **Selected repositories** (only the allowlisted ones)                                                                                                                                                                                   |
+| Allowed Trigger Users    | **All users with write access** (anyone with write permission on the repository, plus any additional logins you list, such as a GitHub App's bot login; a listed login also skips the permission check for the other repositories in an environment session) or **Only specific users** (listed GitHub usernames) |
 
 With no settings configured, OpenInspect uses permissive defaults: every repository available to the GitHub App is in scope, auto-review is on, and users with write, maintain, or admin access can trigger the bot.
 
@@ -254,14 +254,14 @@ Setup, rotation, and limitations are covered in [Source control](/configure/sour
 
 ## Admin and safety notes
 
-| Area              | What to know                                                                                                                                                                                                                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Access boundaries | Repository access is deployment-scoped through the GitHub App installation. Install the App only on intended repositories and use **Repository Scope** as an extra filter. The same App handles OAuth and repository access, and its credentials and webhook secrets stay server-side.                              |
-| Trigger access    | By default, trigger access requires write, maintain, or admin permission. **Only specific users** replaces that check with the list.                                                                                                                                                                                |
-| Bot behavior      | Auto-review skips drafts; an explicitly allowed App bot login can trigger a comment-only self-review. Mentions ignore the App bot's own comments, ordinary issue comments, and unmentioned comments. Settings load or parse failures stop work; no configured settings use permissive defaults.                     |
-| Prompt safety     | Code-review prompts wrap the PR title, author, branches, and description as untrusted; comment prompts wrap the triggering comment. Review-thread file and diff context, and anything the agent reads from GitHub later, are not separately transformed.                                                            |
-| Webhooks          | Webhooks are verified, and duplicate deliveries are deduplicated so retries do not create duplicate sessions.                                                                                                                                                                                                       |
-| Personal memories | Review and @mention sessions never use anyone's personal memories, because their replies post where others read them. An Autofix turn is not the session owner's prompt, so it cannot read or save the owner's personal memories, and the session stops searching them afterwards. Repository memories still apply. |
+| Area              | What to know                                                                                                                                                                                                                                                                                                                                         |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Access boundaries | Repository access is deployment-scoped through the GitHub App installation. Install the App only on intended repositories and use **Repository Scope** as an extra filter. The same App handles OAuth and repository access, and its credentials and webhook secrets stay server-side.                                                               |
+| Trigger access    | By default, trigger access requires write, maintain, or admin permission, and additional trigger users are admitted on top of it. **Only specific users** replaces that check with the list.                                                                                                                                                         |
+| Bot behavior      | Auto-review skips drafts; an explicitly allowed App bot login can trigger a self-review, which only comments unless a separate reviewer App is configured. Mentions ignore the App bot's own comments, ordinary issue comments, and unmentioned comments. Settings load or parse failures stop work; no configured settings use permissive defaults. |
+| Prompt safety     | Code-review prompts wrap the PR title, author, branches, and description as untrusted; comment prompts wrap the triggering comment. Review-thread file and diff context, and anything the agent reads from GitHub later, are not separately transformed.                                                                                             |
+| Webhooks          | Webhooks are verified, and duplicate deliveries are deduplicated so retries do not create duplicate sessions.                                                                                                                                                                                                                                        |
+| Personal memories | Review and @mention sessions never use anyone's personal memories, because their replies post where others read them. An Autofix turn is not the session owner's prompt, so it cannot read or save the owner's personal memories, and the session stops searching them afterwards. Repository memories still apply.                                  |
 
 ## Troubleshooting
 
@@ -275,9 +275,10 @@ Setup, rotation, and limitations are covered in [Source control](/configure/sour
   <Accordion title="Auto-review did not run">
     Auto-review only runs for newly opened, non-draft PRs. Drafts, out-of-scope repositories, and
     non-allowed users are skipped. A PR opened by the App needs its bot login explicitly allowed as
-    a trigger user, and its bot account must already be known to OpenInspect unless unsafe
-    allow-all is in effect; its self-review can only comment. For a PR converted from draft,
-    mention the bot in a comment.
+    a trigger user (in **Only specific users**, or as an additional trigger user with **All users
+    with write access**), and its bot account must already be known to OpenInspect unless unsafe
+    allow-all is in effect; its self-review can only comment unless a separate reviewer App is
+    configured. For a PR converted from draft, mention the bot in a comment.
 
 </Accordion>
   <Accordion title="A mention did not start a session">

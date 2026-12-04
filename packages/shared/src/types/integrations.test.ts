@@ -521,6 +521,11 @@ describe("integration settings schemas", () => {
       }).success
     ).toBe(true);
     expect(
+      integrationSettingsSchemas.github.repo.safeParse({
+        additionalTriggerUsers: ["my-app[bot]"],
+      }).success
+    ).toBe(true);
+    expect(
       integrationSettingsSchemas.slack.repo.safeParse({ agentNotificationsEnabled: true }).success
     ).toBe(true);
   });

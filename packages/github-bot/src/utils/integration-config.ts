@@ -15,6 +15,8 @@ export interface ResolvedGitHubConfig {
   autoReviewOnOpen: boolean;
   enabledRepos: string[] | null;
   allowedTriggerUsers: string[] | null;
+  /** Logins allowed on top of write access; consulted only while `allowedTriggerUsers` is null. */
+  additionalTriggerUsers: string[];
   codeReviewInstructions: string | null;
   commentActionInstructions: string | null;
 }
@@ -29,6 +31,8 @@ const resolvedGitHubConfigResponseSchema = z.object({
       autoReviewOnOpen: z.boolean(),
       enabledRepos: z.array(z.string()).nullable(),
       allowedTriggerUsers: z.array(z.string()).nullable(),
+      // Control planes that predate the setting omit it.
+      additionalTriggerUsers: z.array(z.string()).default([]),
       codeReviewInstructions: z.string().nullable(),
       commentActionInstructions: z.string().nullable(),
     })
@@ -41,6 +45,7 @@ const FAIL_CLOSED: Omit<ResolvedGitHubConfig, "model"> = {
   autoReviewOnOpen: false,
   enabledRepos: [],
   allowedTriggerUsers: [],
+  additionalTriggerUsers: [],
   codeReviewInstructions: null,
   commentActionInstructions: null,
 };
@@ -108,6 +113,7 @@ export async function getGitHubConfig(
       autoReviewOnOpen: true,
       enabledRepos: null,
       allowedTriggerUsers: null,
+      additionalTriggerUsers: [],
       codeReviewInstructions: null,
       commentActionInstructions: null,
     };
@@ -120,6 +126,7 @@ export async function getGitHubConfig(
     autoReviewOnOpen: data.config.autoReviewOnOpen,
     enabledRepos: data.config.enabledRepos,
     allowedTriggerUsers: data.config.allowedTriggerUsers,
+    additionalTriggerUsers: data.config.additionalTriggerUsers,
     codeReviewInstructions: data.config.codeReviewInstructions,
     commentActionInstructions: data.config.commentActionInstructions,
   };

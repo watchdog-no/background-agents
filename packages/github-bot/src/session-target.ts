@@ -18,6 +18,7 @@ import { signedControlPlaneFetch } from "./internal-auth";
 import type { Logger } from "./logger";
 import { checkSenderPermission } from "./github-auth";
 import type { ResolvedGitHubConfig } from "./utils/integration-config";
+import { isAdditionalTriggerUser } from "./utils/trigger-users";
 
 /**
  * Create-session request fields: scalar repo or environment id — the create
@@ -123,7 +124,10 @@ export interface ResolveSessionTargetParams {
   senderId: number;
   /** Webhook sender login, permission-checked against environment repositories. */
   senderLogin: string;
-  /** Resolved integration config — its allowedTriggerUsers picks the gating mode. */
+  /**
+   * Resolved integration config — its allowedTriggerUsers picks the gating mode, and its
+   * additionalTriggerUsers vouches for listed senders in write-access mode.
+   */
   config: ResolvedGitHubConfig;
   /** GitHub App installation token from caller gating. */
   ghToken: string;
@@ -133,9 +137,10 @@ export interface ResolveSessionTargetParams {
 /**
  * Whether the sender may launch a session spanning the environment's
  * repositories. Extends caller gating's trigger-repo semantics to the whole
- * set: an explicit allowedTriggerUsers allowlist vouches for the sender
- * without GitHub permission checks (as it already does for the trigger repo);
- * otherwise the sender needs write permission on every environment repository
+ * set: an explicit allowedTriggerUsers allowlist, or an additionalTriggerUsers
+ * entry in write-access mode, vouches for the sender without GitHub permission
+ * checks (as it already does for the trigger repo); otherwise the sender needs
+ * write permission on every environment repository
  * — an environment launch must not widen what the sender can reach (private
  * clones, agent pushes) beyond what GitHub already grants them.
  */
@@ -146,6 +151,7 @@ async function senderAuthorizedForEnvironment(
   log: Logger
 ): Promise<boolean> {
   if (params.config.allowedTriggerUsers !== null) return true;
+  if (isAdditionalTriggerUser(params.config, params.senderLogin)) return true;
 
   // The trigger repo was already permission-checked by caller gating.
   const otherRepos = environment.repositories.filter(

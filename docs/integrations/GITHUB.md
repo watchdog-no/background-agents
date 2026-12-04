@@ -162,13 +162,14 @@ Before enabling a reviewer App, consider two consequences:
 - **App-authored PRs are still gated by trigger users.** Auto-review runs on a PR's `opened` event,
   whose sender, for a PR the main App opened, is the App's bot login, and the trigger-user gate
   applies to that login as to any other sender: with an allowlist, the PR is auto-reviewed only when
-  the App's bot login is in `allowedTriggerUsers`; without one, the login must pass the same
-  write-permission check as any other sender. A review request on such a PR from a user who passes
-  the gate still starts a review, and with a reviewer App configured that review can approve. To
-  keep App-authored PRs from being approved, keep the App's login out of `allowedTriggerUsers` and
-  do not request reviews on them, or leave the reviewer App unconfigured (the main App's reviews of
-  its own PRs then submit `COMMENT`). Adding a reviewer App does not change which PRs are reviewed,
-  only which identity submits the review.
+  the App's bot login is in `allowedTriggerUsers`; without one, only when it is in
+  `additionalTriggerUsers`. The write-permission check never admits an App: an App is not a
+  repository collaborator, so GitHub reports its permission as `none`. A review request on such a PR
+  from a user who passes the gate still starts a review, and with a reviewer App configured that
+  review can approve. To keep App-authored PRs from being approved, leave the App's login out of
+  both lists and do not request reviews on them, or leave the reviewer App unconfigured (the main
+  App's reviews of its own PRs then submit `COMMENT`). Adding a reviewer App does not change which
+  PRs are reviewed, only which identity submits the review.
 
 ---
 
@@ -291,6 +292,7 @@ Open the web app and go to **Settings > Integrations > GitHub** to configure the
 | Auto-review new PRs      | Whether new non-draft PRs should be reviewed automatically                            |
 | Repository Scope         | Whether the bot responds in all accessible repositories or only selected repositories |
 | Allowed Trigger Users    | Who can trigger the bot from GitHub                                                   |
+| Additional trigger users | Logins allowed on top of **All users with write access**, such as a GitHub App's bot  |
 
 If no GitHub Bot settings are configured, Open-Inspect uses permissive defaults: all repositories
 available to the GitHub App are in scope, auto-review is enabled, and users with write, maintain, or
@@ -299,6 +301,14 @@ admin access to the repository can trigger the bot.
 If repository scope is set to **Selected repositories** and no repositories are selected, direct
 GitHub Bot workflows are disabled. If **Only specific users** is selected and the user list is
 empty, no one can trigger direct bot workflows for that scope.
+
+With **All users with write access**, the bot asks GitHub for the sender's collaborator permission.
+That check never admits a GitHub App, whose bot login has no collaborator role, so list such logins
+under additional trigger users (`additionalTriggerUsers`). A listed login skips the permission check
+for the trigger repository and for the other repositories of an environment session, as an **Only
+specific users** entry does. The list is ignored while **Only specific users** is selected, because
+that list is complete. It is set in the global settings; a repository override set through the API
+is kept when the repository's other overrides are saved.
 
 These settings do not gate GitHub event automations. Automations are matched separately by their
 repository, event type, enabled state, and trigger conditions. A pull request that an automation
@@ -460,7 +470,8 @@ list.
 
 The deprecated workspace auto-review only runs for newly opened, non-draft PRs. It is skipped for
 draft PRs, disabled repositories, and users who are not allowed to trigger the bot. An App-authored
-PR needs the App bot login explicitly allowed, and its bot account must already be known to
+PR needs the App bot login explicitly allowed (under **Only specific users**, or as an additional
+trigger user with **All users with write access**), and its bot account must already be known to
 Open-Inspect unless unsafe allow-all is in effect; its self-review can only comment unless a
 separate reviewer App submits it.
 

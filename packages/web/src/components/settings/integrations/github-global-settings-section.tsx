@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { mutate } from "swr";
 import { toast } from "sonner";
 import {
@@ -62,6 +62,9 @@ export function GlobalSettingsSection({
   const [triggerUserMode, setTriggerUserMode] = useState<"write_access" | "specific">(
     settings?.defaults?.allowedTriggerUsers === undefined ? "write_access" : "specific"
   );
+  const [additionalTriggerUsers, setAdditionalTriggerUsers] = useState<string[]>(
+    settings?.defaults?.additionalTriggerUsers ?? []
+  );
   const [codeReviewInstructions, setCodeReviewInstructions] = useState(
     settings?.defaults?.codeReviewInstructions ?? ""
   );
@@ -73,7 +76,6 @@ export function GlobalSettingsSection({
     ...settings?.defaults?.autofix,
   });
   const [autofixTouched, setAutofixTouched] = useState(false);
-  const [newUsername, setNewUsername] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -93,6 +95,7 @@ export function GlobalSettingsSection({
         setTriggerUserMode(
           settings.defaults?.allowedTriggerUsers === undefined ? "write_access" : "specific"
         );
+        setAdditionalTriggerUsers(settings.defaults?.additionalTriggerUsers ?? []);
         setCodeReviewInstructions(settings.defaults?.codeReviewInstructions ?? "");
         setCommentActionInstructions(settings.defaults?.commentActionInstructions ?? "");
         setAutofix({
@@ -147,11 +150,11 @@ export function GlobalSettingsSection({
         setRepoScopeMode("all");
         setAllowedTriggerUsers([]);
         setTriggerUserMode("write_access");
+        setAdditionalTriggerUsers([]);
         setCodeReviewInstructions("");
         setCommentActionInstructions("");
         setAutofix({ ...GITHUB_AUTOFIX_DEFAULTS });
         setAutofixTouched(false);
-        setNewUsername("");
         setDirty(false);
         toast.success("Settings reset to defaults.");
       } else {
@@ -177,6 +180,9 @@ export function GlobalSettingsSection({
         ...(harness !== DEFAULT_HARNESS ? { harness } : {}),
         ...(effort ? { reasoningEffort: effort } : {}),
         ...(triggerUserMode === "specific" ? { allowedTriggerUsers } : {}),
+        ...(triggerUserMode === "write_access" && additionalTriggerUsers.length > 0
+          ? { additionalTriggerUsers }
+          : {}),
         ...(codeReviewInstructions ? { codeReviewInstructions } : {}),
         ...(commentActionInstructions ? { commentActionInstructions } : {}),
         ...(settings?.defaults?.autofix !== undefined || autofixTouched ? { autofix } : {}),
@@ -206,16 +212,6 @@ export function GlobalSettingsSection({
       toast.error("Failed to save settings");
     } finally {
       setSaving(false);
-    }
-  };
-
-  const addUsername = () => {
-    const trimmed = newUsername.trim().toLowerCase();
-    if (trimmed && !allowedTriggerUsers.includes(trimmed)) {
-      setAllowedTriggerUsers((prev) => [...prev, trimmed]);
-      setNewUsername("");
-      setDirty(true);
-      setError("");
     }
   };
 
@@ -345,7 +341,7 @@ export function GlobalSettingsSection({
               setError("");
             }}
             label="All users with write access"
-            description="Anyone with write permission on the repo can trigger the bot."
+            description="Anyone with write permission on the repo can trigger the bot, plus any logins listed below."
           />
           <RadioCard
             name="trigger-users"
@@ -360,58 +356,41 @@ export function GlobalSettingsSection({
           />
         </div>
 
-        {triggerUserMode === "specific" && (
+        {triggerUserMode === "write_access" && (
           <>
-            <div className="flex items-center gap-2 mb-2">
-              <Input
-                value={newUsername}
-                onChange={(e) => setNewUsername(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addUsername();
-                  }
-                }}
-                placeholder="GitHub username"
-                className="flex-1 h-8"
-              />
-              <Button size="sm" onClick={addUsername} disabled={!newUsername.trim()}>
-                Add
-              </Button>
-            </div>
+            <p className="text-xs text-muted-foreground mb-2">
+              Also allow these logins, which the write-access check never admits. A GitHub App is
+              never a repository collaborator, so list the bot login of this deployment here for the
+              bot to review the pull requests it opens.
+            </p>
+            <TriggerUserList
+              users={additionalTriggerUsers}
+              inputLabel="Additional trigger user"
+              onChange={(users) => {
+                setAdditionalTriggerUsers(users);
+                setDirty(true);
+                setError("");
+              }}
+            />
+          </>
+        )}
 
-            {allowedTriggerUsers.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mb-2">
-                {allowedTriggerUsers.map((user) => (
-                  <span
-                    key={user}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-sm bg-muted text-foreground rounded-sm border border-border"
-                  >
-                    {user}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAllowedTriggerUsers((prev) => prev.filter((u) => u !== user));
-                        setDirty(true);
-                        setError("");
-                      }}
-                      className="text-muted-foreground hover:text-foreground ml-0.5"
-                      aria-label={`Remove ${user}`}
-                    >
-                      &times;
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {allowedTriggerUsers.length === 0 && (
+        {triggerUserMode === "specific" && (
+          <TriggerUserList
+            users={allowedTriggerUsers}
+            inputLabel="Allowed trigger user"
+            onChange={(users) => {
+              setAllowedTriggerUsers(users);
+              setDirty(true);
+              setError("");
+            }}
+            emptyMessage={
               <p className="text-xs text-warning mt-1">
                 No users configured. The bot will not respond to any manual triggers (such as
                 @mentions or review requests).
               </p>
-            )}
-          </>
+            }
+          />
         )}
       </div>
 
@@ -486,5 +465,74 @@ export function GlobalSettingsSection({
         onConfirm={handleConfirmReset}
       />
     </IntegrationSettingsSection>
+  );
+}
+
+/** An editable list of GitHub logins, normalized to lowercase. */
+function TriggerUserList({
+  users,
+  inputLabel,
+  onChange,
+  emptyMessage,
+}: {
+  users: string[];
+  inputLabel: string;
+  onChange: (users: string[]) => void;
+  emptyMessage?: ReactNode;
+}) {
+  const [newUsername, setNewUsername] = useState("");
+
+  const addUsername = () => {
+    const trimmed = newUsername.trim().toLowerCase();
+    if (trimmed && !users.includes(trimmed)) {
+      onChange([...users, trimmed]);
+      setNewUsername("");
+    }
+  };
+
+  return (
+    <>
+      <div className="flex items-center gap-2 mb-2">
+        <Input
+          value={newUsername}
+          onChange={(e) => setNewUsername(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addUsername();
+            }
+          }}
+          placeholder="GitHub username"
+          aria-label={inputLabel}
+          className="flex-1 h-8"
+        />
+        <Button size="sm" onClick={addUsername} disabled={!newUsername.trim()}>
+          Add
+        </Button>
+      </div>
+
+      {users.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mb-2">
+          {users.map((user) => (
+            <span
+              key={user}
+              className="inline-flex items-center gap-1 px-2 py-0.5 text-sm bg-muted text-foreground rounded-sm border border-border"
+            >
+              {user}
+              <button
+                type="button"
+                onClick={() => onChange(users.filter((u) => u !== user))}
+                className="text-muted-foreground hover:text-foreground ml-0.5"
+                aria-label={`Remove ${user}`}
+              >
+                &times;
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {users.length === 0 && emptyMessage}
+    </>
   );
 }

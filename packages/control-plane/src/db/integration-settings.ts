@@ -508,19 +508,13 @@ export class IntegrationSettingsStore {
 
     let normalized = settings;
 
-    if (settings.allowedTriggerUsers !== undefined) {
-      if (
-        !Array.isArray(settings.allowedTriggerUsers) ||
-        !settings.allowedTriggerUsers.every((u) => typeof u === "string")
-      ) {
-        throw new IntegrationSettingsValidationError(
-          "allowedTriggerUsers must be an array of strings"
-        );
+    for (const key of ["allowedTriggerUsers", "additionalTriggerUsers"] as const) {
+      const logins: unknown = settings[key];
+      if (logins === undefined) continue;
+      if (!Array.isArray(logins) || !logins.every((u) => typeof u === "string")) {
+        throw new IntegrationSettingsValidationError(`${key} must be an array of strings`);
       }
-      normalized = {
-        ...settings,
-        allowedTriggerUsers: settings.allowedTriggerUsers.map((u) => u.trim().toLowerCase()),
-      };
+      normalized = { ...normalized, [key]: logins.map((u) => u.trim().toLowerCase()) };
     }
 
     if (settings.autofix !== undefined) {

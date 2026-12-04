@@ -349,6 +349,7 @@ describe("Integration settings API", () => {
           autoReviewOnOpen: boolean;
           enabledRepos: string[] | null;
           allowedTriggerUsers: string[] | null;
+          additionalTriggerUsers: string[];
           codeReviewInstructions: string | null;
           commentActionInstructions: string | null;
         };
@@ -357,8 +358,30 @@ describe("Integration settings API", () => {
       expect(body.config.autoReviewOnOpen).toBe(true);
       expect(body.config.enabledRepos).toBeNull();
       expect(body.config.allowedTriggerUsers).toBeNull();
+      expect(body.config.additionalTriggerUsers).toEqual([]);
       expect(body.config.codeReviewInstructions).toBeNull();
       expect(body.config.commentActionInstructions).toBeNull();
+    });
+
+    it("returns additionalTriggerUsers in resolved config from defaults", async () => {
+      await serviceFetch("https://test.local/integration-settings/github", {
+        method: "PUT",
+        body: JSON.stringify({
+          settings: {
+            defaults: { additionalTriggerUsers: ["My-App[bot]"] },
+          },
+        }),
+      });
+
+      const res = await serviceFetch(
+        "https://test.local/integration-settings/github/resolved/acme/widgets"
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json<{
+        config: { allowedTriggerUsers: string[] | null; additionalTriggerUsers: string[] };
+      }>();
+      expect(body.config.allowedTriggerUsers).toBeNull();
+      expect(body.config.additionalTriggerUsers).toEqual(["my-app[bot]"]);
     });
 
     it("returns allowedTriggerUsers in resolved config from defaults", async () => {

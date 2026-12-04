@@ -15,6 +15,7 @@ import { supersedeInFlightReview } from "./review-supersession";
 import { failReviewStart, startReviewStatus } from "./review-status";
 import { createSession, PromptDeliveryError, sendPrompt } from "./session-client";
 import { getGitHubConfig, type ResolvedGitHubConfig } from "./utils/integration-config";
+import { isAdditionalTriggerUser } from "./utils/trigger-users";
 import { resolveModelSelection } from "./model-selection";
 import type { ParseInlinePromptFlagsResult } from "@open-inspect/shared/inline-prompt-flags";
 import { REVIEW_SUPERSEDED_CODE } from "@open-inspect/shared/types/session-api";
@@ -124,7 +125,9 @@ async function resolveCallerGating(
     userAgent,
   });
 
-  if (config.allowedTriggerUsers === null) {
+  // A listed additional trigger user skips the permission lookup, which can never pass for a
+  // GitHub App's bot login: GitHub reports an App's collaborator permission as `none`.
+  if (config.allowedTriggerUsers === null && !isAdditionalTriggerUser(config, senderLogin)) {
     const { hasPermission, error } = await checkSenderPermission(
       ghToken,
       owner,
