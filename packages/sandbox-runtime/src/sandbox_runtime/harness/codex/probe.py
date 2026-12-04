@@ -45,7 +45,6 @@ async def probe() -> None:
             await client.request(
                 "initialize",
                 {"clientInfo": {"name": "oi_image_probe", "version": "1"}},
-                timeout_seconds=10,
             )
             await client.notify("initialized", {})
         finally:
