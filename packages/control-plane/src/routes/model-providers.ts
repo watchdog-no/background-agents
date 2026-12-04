@@ -4,7 +4,10 @@
 
 import { Hono } from "hono";
 import { createLogger } from "../logger";
-import { getModelProviderConnectionStatuses } from "../model-providers/connection-status";
+import {
+  getModelProviderConnectionStatuses,
+  getModelProviderConnectionStatusesWithFields,
+} from "../model-providers/connection-status";
 import { admit, dispatch } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import { GITHUB_USER_OR_SERVICE_ROUTE, activeGlobal, error, json } from "./shared";
@@ -14,7 +17,8 @@ const logger = createLogger("router:model-providers");
 export const modelProviderRoutes = new Hono<ControlPlaneHonoEnv>();
 
 // Same audience as GET /model-preferences: anyone who may see which models are
-// enabled may see which providers can serve them.
+// enabled may see which providers can serve them. Per-field key details (masked secrets, non-secret
+// values) are limited to callers who may read provider accounts.
 modelProviderRoutes.get(
   "/model-providers",
   admit({
@@ -27,7 +31,12 @@ modelProviderRoutes.get(
   (c) =>
     dispatch(c, async (_request, env, _params, ctx) => {
       try {
-        return json({ providers: await getModelProviderConnectionStatuses(ctx.db, env) });
+        const canReadFields =
+          ctx.authorization?.permissions.includes("provider_accounts.read") ?? false;
+        const providers = canReadFields
+          ? await getModelProviderConnectionStatusesWithFields(ctx.db, env)
+          : await getModelProviderConnectionStatuses(ctx.db, env);
+        return json({ providers });
       } catch (e) {
         logger.error("Failed to get model provider status", {
           error: e instanceof Error ? e.message : String(e),

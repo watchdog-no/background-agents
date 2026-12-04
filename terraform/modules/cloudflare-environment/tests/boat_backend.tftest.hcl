@@ -21,7 +21,6 @@ variables {
   cloudflare_api_token        = "test-cloudflare-token"
   cloudflare_account_id       = "test-account"
   cloudflare_worker_subdomain = "test-account"
-  anthropic_api_key           = "test-anthropic-key"
   deployment_name             = "boat-backend-test"
 
   sandbox_provider   = "boat"

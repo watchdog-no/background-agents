@@ -363,15 +363,16 @@ describe("TeamSecretsStore", () => {
     expect(await secretAudits()).toEqual([]);
   });
 
-  it.each(["bad-key", "PATH", ""])(
-    "validates delete key %j before mutating or auditing",
-    async (key) => {
-      await expect(store.deleteSecret(teamId, key, AUDIT)).rejects.toBeInstanceOf(
-        SecretsValidationError
-      );
-      expect(await secretAudits()).toEqual([]);
-    }
-  );
+  it("deletes rows whose names are now reserved without validating the key", async () => {
+    await env.DB.prepare(
+      "INSERT INTO team_secrets (team_id, key, encrypted_value, created_at, updated_at) VALUES (?, 'ANTHROPIC_API_KEY', 'legacy', 1, 1)"
+    )
+      .bind(teamId)
+      .run();
+    await expect(store.deleteSecret(teamId, "anthropic_api_key", AUDIT)).resolves.toBe(true);
+    await expect(store.listSecretKeys(teamId)).resolves.toEqual([]);
+    await expect(store.deleteSecret(teamId, "PATH")).resolves.toBe(false);
+  });
 
   it("validates database metadata, encrypted rows, and existing keys with Zod", async () => {
     await store.setSecrets(teamId, { TOKEN: "value" });

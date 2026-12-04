@@ -26,6 +26,9 @@ import {
   type SessionProviderAuthMode,
   type SubscriptionProviderId,
 } from "@open-inspect/shared/types/provider-accounts";
+import { listConfiguredApiKeyProviders, readProviderApiKey } from "../db/provider-api-keys";
+import { getModelProvider, type ModelProviderId } from "@open-inspect/shared/model-providers";
+import type { Env } from "../types";
 import { ModelProviderAccountStore } from "../db/model-provider-accounts";
 import type { SqlDatabase } from "../db/sql-database";
 import type { Logger } from "../logger";
@@ -50,6 +53,8 @@ export interface UserEnvResolverDeps {
   /** The owning Durable Object's id; the resolvePublicSessionId fallback. */
   durableObjectId: string;
   repoSecretsEncryptionKey: string;
+  /** Worker env; the provider API key store decrypts with its encryption key. */
+  env: Env;
   secretsCapEnforcement: string | undefined;
   /** The session-scoped logger; the composition root creates it before this class. */
   log: Logger;
@@ -60,6 +65,8 @@ interface UserEnvContext {
   providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>;
   /** Bound account per provider in provider_account mode. */
   providerAccountIds: Partial<Record<SubscriptionProviderId, string>>;
+  /** The API key bound at session creation, per provider in api_key mode. */
+  apiKeyIds: Partial<Record<SubscriptionProviderId, string>>;
 }
 
 export class UserEnvResolver {
@@ -68,6 +75,7 @@ export class UserEnvResolver {
   private readonly resolveRepoId: (session: SessionRow) => Promise<number>;
   private readonly durableObjectId: string;
   private readonly repoSecretsEncryptionKey: string;
+  private readonly env: Env;
   private readonly secretsCapEnforcement: string | undefined;
   private readonly log: Logger;
 
@@ -77,6 +85,7 @@ export class UserEnvResolver {
     this.resolveRepoId = deps.resolveRepoId;
     this.durableObjectId = deps.durableObjectId;
     this.repoSecretsEncryptionKey = deps.repoSecretsEncryptionKey;
+    this.env = deps.env;
     this.secretsCapEnforcement = deps.secretsCapEnforcement;
     this.log = deps.log;
   }
@@ -166,6 +175,14 @@ export class UserEnvResolver {
       )
     ) as Partial<Record<SubscriptionProviderId, string>>;
 
+    const apiKeyIds = Object.fromEntries(
+      providerAuth.flatMap((auth) =>
+        "apiKeyAccountId" in auth && auth.apiKeyAccountId
+          ? [[auth.provider, auth.apiKeyAccountId]]
+          : []
+      )
+    ) as Partial<Record<SubscriptionProviderId, string>>;
+
     // Fail hard on secret loading — sandboxes must not silently lose secrets
     const encryptionKey = this.repoSecretsEncryptionKey;
     const globalStore = new GlobalSecretsStore(db, encryptionKey);
@@ -223,8 +240,73 @@ export class UserEnvResolver {
       exposedSecrets: merge.merged,
       brokerSecrets: managedSecrets,
       providerAuthModes,
+      providerApiKeyEnv: await this.loadProviderApiKeyEnv(
+        providerAuthModes,
+        apiKeyIds,
+        session.model
+      ),
     });
-    return { sandboxEnv, providerAuthModes, providerAccountIds };
+    return { sandboxEnv, providerAuthModes, providerAccountIds, apiKeyIds };
+  }
+
+  /**
+   * Env vars from stored provider API keys, keyed by provider. Provider credentials come only from
+   * the provider store, and only one key is decrypted per provider: the key the session was bound
+   * to, else (providers without a session binding, and legacy bindings) the provider's default
+   * API key. A key deleted since binding contributes nothing: the session never silently runs on
+   * another key. Providers bound to a connected account (provider_account mode) are skipped, so
+   * their keys are never decrypted for the session.
+   *
+   * Providers can share an env var (OpenCode Zen and Go both use OPENCODE_API_KEY). The result is
+   * merged in insertion order, so the session model's provider is ordered last to win a collision
+   * and the rest are ordered by id rather than by database row order.
+   */
+  private async loadProviderApiKeyEnv(
+    providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>,
+    apiKeyIds: Partial<Record<SubscriptionProviderId, string>>,
+    model: string
+  ): Promise<Partial<Record<ModelProviderId, Record<string, string>>>> {
+    const result: Partial<Record<ModelProviderId, Record<string, string>>> = {};
+    const sessionProvider = model.split("/", 1)[0];
+    const providers = (await listConfiguredApiKeyProviders(this.db)).sort(
+      (a, b) => Number(a === sessionProvider) - Number(b === sessionProvider) || a.localeCompare(b)
+    );
+    for (const provider of providers) {
+      const definition = getModelProvider(provider);
+      if (!definition?.apiKey) continue;
+      if (
+        definition.subscription &&
+        providerAuthModes[provider as SubscriptionProviderId] === "provider_account"
+      ) {
+        continue;
+      }
+      // One unreadable key must not block sessions that never use that provider.
+      let stored: Awaited<ReturnType<typeof readProviderApiKey>>;
+      try {
+        stored = await readProviderApiKey(
+          this.db,
+          this.env,
+          provider,
+          apiKeyIds[provider as SubscriptionProviderId]
+        );
+      } catch (error) {
+        this.log.error("provider_api_key.unreadable", {
+          provider,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        continue;
+      }
+      if (!stored) continue;
+      const values: Record<string, string> = {};
+      for (const field of definition.apiKey.fields) {
+        const value = stored.fields[field.name];
+        if (field.envVar && typeof value === "string" && value !== "") {
+          values[field.envVar] = value;
+        }
+      }
+      if (Object.keys(values).length > 0) result[provider] = values;
+    }
+    return result;
   }
 
   /**

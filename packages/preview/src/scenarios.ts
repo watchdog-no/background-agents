@@ -17,14 +17,13 @@ export async function expectJson<T>(response: Response): Promise<T> {
 }
 
 /**
- * Sessions refuse OpenAI and xAI models without a credential, though the sandbox stand-in never
- * calls a provider. Anthropic models need none in the control plane, whose platform key reaches
- * sandboxes separately; these two can only arrive as secrets, so every model the picker offers can
- * start a turn.
+ * Sessions refuse a model whose provider has no stored API key, though the sandbox stand-in never
+ * calls a provider. Connecting each provider the picker offers lets every model start a turn.
  */
-const INERT_PROVIDER_SECRETS = {
-  OPENAI_API_KEY: "preview-inert-openai-key",
-  XAI_API_KEY: "preview-inert-xai-key",
+const INERT_PROVIDER_API_KEYS = {
+  anthropic: { ANTHROPIC_API_KEY: "preview-inert-anthropic-key" },
+  openai: { OPENAI_API_KEY: "preview-inert-openai-key" },
+  xai: { XAI_API_KEY: "preview-inert-xai-key" },
 };
 
 export async function populateScenario(
@@ -32,13 +31,15 @@ export async function populateScenario(
   request: PreviewRequest
 ): Promise<Record<string, string>> {
   const aliases: Record<string, string> = { fixtureRepository: FIXTURE_REPOSITORY.full_name };
-  await expectJson(
-    await request("/secrets", {
-      method: "PUT",
-      body: { secrets: INERT_PROVIDER_SECRETS },
-      persona: "owner",
-    })
-  );
+  for (const [provider, fields] of Object.entries(INERT_PROVIDER_API_KEYS)) {
+    await expectJson(
+      await request(`/model-providers/${provider}/api-keys`, {
+        method: "POST",
+        body: { fields },
+        persona: "owner",
+      })
+    );
+  }
   await expectJson(await request("/repos"));
   await expectJson(await request(`/repos/${FIXTURE_REPOSITORY.full_name}/branches`));
   if (scenario === "empty") return aliases;

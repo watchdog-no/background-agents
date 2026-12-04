@@ -112,6 +112,10 @@ IMAGE_CALLBACK_TOKEN_PEPPER=$(key)
 SERVICE_AUTH_SECRET_SLACK_BOT=$(key)
 UNSAFE_ALLOW_ALL_USERS=true
 
+# The stand-in sandbox calls no model provider, so the session runs on the noop
+# provider, which needs no stored API key.
+ENABLE_NOOP_PROVIDER=true
+
 SANDBOX_PROVIDER=modal
 MODAL_API_SECRET=$(openssl rand -hex 32)
 MODAL_WORKSPACE=smoke

@@ -36,7 +36,6 @@ locals {
   # so a key nobody set is absent rather than a working credential everyone can
   # read in this repository.
   default_secret_names = [
-    "ANTHROPIC_API_KEY",
     "BROWSER_AUTH_SECRET",
     "GITHUB_APP_ID",
     "GITHUB_APP_INSTALLATION_ID",

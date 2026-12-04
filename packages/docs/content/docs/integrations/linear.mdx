@@ -184,7 +184,7 @@ The selected **Agent harness** is preserved. If it cannot run the resolved model
 
 Omitted repository harness and model fields inherit individually from the global settings. If neither level sets a harness, it is OpenCode. Explicitly choosing a restricted harness such as **Claude Agent** requires a compatible default model at that same settings level (global or repository), not an inherited model. The settings form and control plane reject a missing model or an incompatible pair at that level. Save validation does not check the merged global/repository pair; cross-level mismatches are refused at launch.
 
-Claude Agent sessions started from Linear are automated sessions: they use the default Claude account when its **Automated authentication** allows it, otherwise `ANTHROPIC_API_KEY`. See [Provider accounts](/models/provider-accounts). A harness change applies to new sessions; follow-ups keep the session's harness.
+Claude Agent sessions started from Linear are automated sessions: they use the default Claude account when it is the **Default** connection, otherwise `ANTHROPIC_API_KEY`. See [Model providers](/models/provider-accounts). A harness change applies to new sessions; follow-ups keep the session's harness.
 
 ## Admin and safety notes
 

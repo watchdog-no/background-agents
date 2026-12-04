@@ -157,9 +157,9 @@ Terraform passes these provider-level values to the control plane:
 - `E2B_API_URL` (optional)
 
 Model credentials are not among them: E2B sandboxes take every LLM API key from Open-Inspect's
-secrets settings, so add `ANTHROPIC_API_KEY` there for Claude models and the equivalent key for any
-other provider you use. The runtime also receives repository credentials from Open-Inspect for Git
-operations. See [SECRETS.md](./SECRETS.md).
+provider store, so connect each provider you use (Anthropic for Claude models, for example) under
+**Settings > Model Providers**. The runtime also receives repository credentials from Open-Inspect
+for Git operations. See [SECRETS.md](./SECRETS.md).
 
 ## Verify
 

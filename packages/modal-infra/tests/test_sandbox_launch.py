@@ -396,11 +396,10 @@ async def test_launch_returns_handle_despite_tunnel_failures(monkeypatch, image_
 
 
 @pytest.mark.asyncio
-async def test_repository_image_not_found_is_reported_explicitly(monkeypatch, fake_llm_secret):
+async def test_repository_image_not_found_is_reported_explicitly(monkeypatch):
     monkeypatch.setattr("src.sandbox.launch.modal.Image.from_id", lambda _image_id: object())
 
     async def create_aio(*_args, **_kwargs):
-        fake_llm_secret[0].hydrate.aio.assert_awaited_once_with()
         raise NotFoundError("image not found")
 
     create = SimpleNamespace(aio=AsyncMock(side_effect=create_aio))
@@ -419,32 +418,6 @@ async def test_repository_image_not_found_is_reported_explicitly(monkeypatch, fa
 
     assert isinstance(exc_info.value.__cause__, NotFoundError)
     create.aio.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_missing_secret_does_not_mark_repository_image_unavailable(monkeypatch):
-    create = SimpleNamespace(aio=AsyncMock())
-    monkeypatch.setattr("src.sandbox.launch.modal.Sandbox.create", create)
-
-    def missing_secret(_name, **_kwargs):
-        secret = Mock()
-        secret.hydrate.aio = AsyncMock(side_effect=NotFoundError("secret not found"))
-        return secret
-
-    monkeypatch.setattr("src.sandbox.launch.modal.Secret.from_name", missing_secret)
-
-    with pytest.raises(NotFoundError, match="secret not found"):
-        await SandboxManager().create_sandbox(
-            SandboxConfig(
-                clone_host="github.com",
-                clone_username="x-access-token",
-                repo_owner="acme",
-                repo_name="repo",
-                repo_image_id="repo-image-1",
-            )
-        )
-
-    create.aio.assert_not_awaited()
 
 
 @pytest.mark.asyncio

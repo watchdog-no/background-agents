@@ -276,14 +276,13 @@ the bot cannot read the Slack settings, App Home may show OpenCode as the worksp
 fallback without changing the user's saved App Home harness. This does not permit a new launch: new
 session requests are refused until Slack settings are available.
 
-Slack sessions are unattended, so on Claude Agent they follow the default Claude account's
-**Automated authentication** policy and may use a connected Claude account. This applies when a user
-picks Claude Agent in App Home too, even if the workspace harness is OpenCode. Set **Automated
-authentication** to **No account (API key)** to keep Slack sessions on `ANTHROPIC_API_KEY`. The
-session also loads the repository's `CLAUDE.md` and `.claude/` settings and hooks, and code the
-agent runs inherits the Anthropic credential, so let Slack reach only repositories whose `.claude/`
-configuration you trust. A repository's first Claude Agent sessions can start without its prebuilt
-image if that image predates the Claude image floor. See
+Slack sessions are unattended, so on Claude Agent they use the provider's **Default** connection and
+may use a connected Claude account. This applies when a user picks Claude Agent in App Home too,
+even if the workspace harness is OpenCode. Make an Anthropic API key the default connection to keep
+Slack sessions on a key. The session also loads the repository's `CLAUDE.md` and `.claude/` settings
+and hooks, and code the agent runs inherits the Anthropic credential, so let Slack reach only
+repositories whose `.claude/` configuration you trust. A repository's first Claude Agent sessions
+can start without its prebuilt image if that image predates the Claude image floor. See
 [Claude Agent](../CLAUDE_AGENT.md#slack-sessions).
 
 ---

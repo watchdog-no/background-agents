@@ -749,8 +749,8 @@ You can configure environment variables (API keys, credentials) at global, team,
 environment scope. Precedence is global, then owning team when present, then the **session
 target's** secrets; later layers win collisions:
 
-- **Global secrets** apply to all sessions (e.g., `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`,
-  `ZHIPU_API_KEY`, `OPENCODE_API_KEY`)
+- **Global secrets** apply to all sessions (e.g., `NPM_TOKEN`); provider API keys such as
+  `ANTHROPIC_API_KEY` are reserved and managed under **Settings > Model Providers**
 - **Team secrets** apply to sessions owned by that team, overriding global values
 - **Repository secrets** apply to repository-targeted sessions and override global and team secrets
   with the same key; ad-hoc multi-repository sessions receive each selected repository's secrets,
@@ -763,9 +763,18 @@ target's** secrets; later layers win collisions:
 
 OpenAI and xAI subscription credentials are installation-wide provider accounts. Account rows store
 display, status, and optional external identity separately from credentials encrypted with
-`PROVIDER_ACCOUNTS_ENCRYPTION_KEY`. Each provider has an optional default account and an unattended
-mode that chooses the default account or API-key mode for Slack, GitHub, Linear, and unpinned
-automation runs.
+`PROVIDER_ACCOUNTS_ENCRYPTION_KEY`. A provider API key is also a `model_provider_accounts` row
+(`auth_kind = 'api_key'`), and a provider can hold any number of them. Each provider has an optional
+default connection (a subscription account or an API key) used by interactive and unattended
+sessions alike, plus a default API key used whenever a session needs a key
+(`model_provider_account_defaults.default_api_key_account_id`). A session records the API key it was
+bound to (`session_model_provider_auth.api_key_account_id`), and the sandbox receives only that key.
+Resolution order: explicit selection, the default connection when the harness can use it (a key is
+always usable), the default API key, then the legacy scoped-OAuth fallbacks. The routes are
+`POST /model-providers/:provider/api-keys`, `PATCH`/`DELETE .../api-keys/:keyId`,
+`POST .../api-keys/verify` and `.../api-keys/:keyId/verify`,
+`PUT /model-provider-account-defaults/:provider` (default connection) and
+`PUT /model-provider-account-defaults/:provider/api-key` (default API key).
 
 The web groups OpenAI and xAI accounts from shared static provider IDs and display metadata; there
 is no provider-catalog endpoint. The control-plane adapter registry remains authoritative when an
@@ -780,9 +789,8 @@ choices or resolve current defaults each run. Child sessions copy their parent's
 later default changes do not move existing sessions between accounts.
 
 In account mode, the sandbox receives a managed marker in place of the provider's credentials.
-Provider API keys and legacy OAuth fields for that provider are suppressed, except that a
-user-supplied API key stays readable by sandbox processes under `OPENINSPECT_USER_<KEY>`, a name no
-harness authenticates with. The runtime plugin calls the sandbox-authenticated
+Provider API keys and legacy OAuth fields for that provider are suppressed, and the withheld key is
+not exposed under another name. The runtime plugin calls the sandbox-authenticated
 `POST /sessions/:id/provider-auth/:provider/access-token` endpoint; the control plane reads the
 trusted D1 session binding using the sandbox-authenticated session ID, refreshes the encrypted
 account credential, and returns short-lived access with `Cache-Control: no-store`. Sandbox startup
@@ -795,16 +803,16 @@ operators may remove legacy keys after legacy-bound sessions are no longer neede
 [Using OpenAI Models](./OPENAI_MODELS.md) and
 [Using Grok with a SuperGrok Subscription](./GROK_MODELS.md).
 
-> **LLM API keys** (e.g., `ANTHROPIC_API_KEY` for Claude models) are added as global secrets. A
-> deployment can instead configure `anthropic_api_key` in Terraform to inject one fleet-wide key
-> into Modal session sandboxes; a global secret of the same name takes precedence over it, and the
-> other providers read only the secret store.
+> **LLM API keys** (e.g., for Claude models) are connected under **Settings > Model Providers** and
+> stored encrypted in the provider store; they are global only. Scoped secrets cannot use the
+> provider key names (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and so on), and there is no
+> Terraform-level fleet-wide key.
 >
-> **Opt-in model providers**: DeepSeek models require `DEEPSEEK_API_KEY`, Kimi Coding Plan models
-> require `KIMI_API_KEY`, Z.AI Coding Plan models require `ZHIPU_API_KEY`, and OpenCode Zen and
-> OpenCode Go models require `OPENCODE_API_KEY` (Go also needs an active Go subscription on that
-> key), as a global secret with any sandbox provider. SuperGrok models require an xAI provider
-> account or `XAI_API_KEY` mode and must be enabled under **Settings > Models**.
+> **Opt-in model providers**: DeepSeek, Kimi Coding Plan, Z.AI Coding Plan, and OpenCode Zen and
+> OpenCode Go models each need their provider connected by API key under **Settings > Model
+> Providers** (Go also needs an active Go subscription on the OpenCode key), with any sandbox
+> provider. SuperGrok models require an xAI provider account or an xAI API key and must be enabled
+> under **Settings > Models**.
 
 See [Secrets Management](./SECRETS.md) for setup instructions.
 

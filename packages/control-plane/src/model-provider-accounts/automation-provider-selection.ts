@@ -6,6 +6,7 @@ import {
 import { modelProviderAccountAdapterRegistry } from "../auth/model-provider-account-default-adapters";
 import { ModelProviderAccountStore } from "../db/model-provider-accounts";
 import type { SqlDatabase } from "../db/sql-database";
+import { apiKeyExists } from "../db/provider-api-keys";
 import { ProviderAccountSelectionPolicy } from "./selection-policy";
 
 export class AutomationProviderSelectionError extends Error {
@@ -28,11 +29,18 @@ export async function parseAndValidateAutomationProviderSelections(
 
   const policy = new ProviderAccountSelectionPolicy(
     new ModelProviderAccountStore(db),
-    modelProviderAccountAdapterRegistry
+    modelProviderAccountAdapterRegistry,
+    { exists: (provider, keyId) => apiKeyExists(db, provider, keyId) }
   );
   for (const provider of SUBSCRIPTION_PROVIDER_IDS) {
     const selection = parsed.data[provider];
-    if (!selection || selection.mode === "api_key") continue;
+    if (!selection) continue;
+    if (selection.mode === "api_key") {
+      if (selection.accountId) {
+        await policy.validateApiKeyUse({ provider }, selection.accountId, "Selected");
+      }
+      continue;
+    }
     await policy.validateSelection(provider, selection.accountId);
   }
   return parsed.data;

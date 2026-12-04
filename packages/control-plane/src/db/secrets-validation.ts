@@ -1,10 +1,27 @@
+import { MODEL_PROVIDERS, type CredentialField } from "@open-inspect/shared/model-providers";
+
 const VALID_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const MAX_KEY_LENGTH = 256;
 export const MAX_VALUE_SIZE = 16384;
 export const MAX_TOTAL_VALUE_SIZE = 65536;
 export const MAX_SECRETS_PER_SCOPE = 50;
 
+/**
+ * Env var names the model provider catalog owns. Provider credentials live in the provider store,
+ * so scoped secrets cannot define these names.
+ */
+export const PROVIDER_CREDENTIAL_ENV_VARS: ReadonlySet<string> = new Set(
+  MODEL_PROVIDERS.flatMap((provider) =>
+    "apiKey" in provider
+      ? (provider.apiKey.fields as readonly CredentialField[]).flatMap((field) =>
+          field.envVar ? [field.envVar.toUpperCase()] : []
+        )
+      : []
+  )
+);
+
 const RESERVED_KEYS = new Set([
+  ...PROVIDER_CREDENTIAL_ENV_VARS,
   "PYTHONUNBUFFERED",
   "SANDBOX_ID",
   "CONTROL_PLANE_URL",
@@ -41,6 +58,10 @@ export function validateKey(key: string): void {
     throw new SecretsValidationError("Key too long or empty");
   if (!VALID_KEY_PATTERN.test(key))
     throw new SecretsValidationError("Key must match [A-Za-z_][A-Za-z0-9_]*");
+  if (PROVIDER_CREDENTIAL_ENV_VARS.has(key.toUpperCase()))
+    throw new SecretsValidationError(
+      `Key '${key}' is a model provider credential. Connect the provider under Settings > Model Providers instead`
+    );
   if (RESERVED_KEYS.has(key.toUpperCase()))
     throw new SecretsValidationError(`Key '${key}' is reserved`);
 }
@@ -111,6 +132,8 @@ export function mergeSecretSources(
   for (const source of sources) {
     for (const [rawKey, value] of Object.entries(source.secrets)) {
       const key = normalizeKey(rawKey);
+      // Legacy rows with provider credential names must not shadow the provider store.
+      if (PROVIDER_CREDENTIAL_ENV_VARS.has(key)) continue;
       const prevOwner = owner.get(key);
       if (prevOwner !== undefined && prevOwner !== source.label) {
         collisions.push({ key, winner: source.label, loser: prevOwner });

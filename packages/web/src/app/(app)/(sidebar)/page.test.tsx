@@ -773,6 +773,67 @@ describe("Home", () => {
     );
   });
 
+  describe("credential-aware agent and authentication controls", () => {
+    const apiKeyOnly = (
+      id: "anthropic" | "openai"
+    ): (typeof mocks.modelProvidersValue)[number] => ({
+      id,
+      subscription: { connected: false, accounts: 0 },
+      apiKey: { configured: true },
+    });
+    const disconnected = (
+      id: "anthropic" | "openai"
+    ): (typeof mocks.modelProvidersValue)[number] => ({
+      id,
+      subscription: { connected: false, accounts: 0 },
+      apiKey: { configured: false },
+    });
+
+    it("hides agents that no connected credential can serve", async () => {
+      mocks.modelProvidersValue = [apiKeyOnly("anthropic"), disconnected("openai")];
+      render(<Home />);
+      const trigger = await screen.findByRole("button", { name: /Agent, model and effort/ });
+      expect(trigger).toHaveAttribute("data-available-harnesses", "opencode,claude");
+    });
+
+    it("falls back to the first available agent without overwriting the stored choice", async () => {
+      mocks.modelProvidersValue = [apiKeyOnly("anthropic"), disconnected("openai")];
+      localStorage.setItem("open-inspect-last-selected-harness", "codex");
+      render(<Home />);
+      expect(
+        await screen.findByRole("button", { name: "Agent, model and effort: opencode" })
+      ).toBeInTheDocument();
+      expect(localStorage.getItem("open-inspect-last-selected-harness")).toBe("codex");
+    });
+
+    it("explains when no agent can run and links to Model Providers", async () => {
+      mocks.modelProvidersValue = [disconnected("anthropic"), disconnected("openai")];
+      render(<Home />);
+      const link = await screen.findByRole("link", { name: /Model Providers/ });
+      expect(link).toHaveAttribute("href", "/settings?tab=model-providers");
+    });
+
+    it("hides the provider authentication control when there is nothing to choose", async () => {
+      mocks.modelProvidersValue = [apiKeyOnly("anthropic")];
+      mocks.providerAccountsValue = [activeAnthropicAccount("c".repeat(32))];
+      localStorage.setItem("open-inspect-last-selected-harness", "opencode");
+      const { unmount } = render(<Home />);
+      // OpenCode can only use the Anthropic API key: one option.
+      await screen.findByRole("button", { name: /Agent, model and effort/ });
+      expect(
+        screen.queryByRole("button", { name: /Anthropic authentication options/ })
+      ).not.toBeInTheDocument();
+      unmount();
+
+      localStorage.setItem("open-inspect-last-selected-harness", "claude");
+      render(<Home />);
+      // Claude Agent can use the subscription and the key: two options.
+      expect(
+        await screen.findByRole("button", { name: /Anthropic authentication options/ })
+      ).toBeInTheDocument();
+    });
+  });
+
   it("persists a harness choice and re-warms the draft session with it", async () => {
     render(<Home />);
     fireEvent.change(screen.getByPlaceholderText("What do you want to build?"), {

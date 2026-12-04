@@ -7,7 +7,7 @@ import {
   toSecretMetadata,
   type SecretsWriteResult,
 } from "./scoped-secrets";
-import { normalizeKey, validateKey, type SecretMetadata } from "./secrets-validation";
+import { normalizeKey, type SecretMetadata } from "./secrets-validation";
 import type { SqlDatabase, SqlStatement } from "./sql-database";
 import { TeamAuditStore, type TeamAuditInput } from "./team-audit";
 
@@ -95,8 +95,8 @@ export class TeamSecretsStore {
   }
 
   async deleteSecret(teamId: string, key: string, audit?: SecretAuditInput): Promise<boolean> {
+    // No validateKey: rows with now-reserved provider names must stay deletable.
     const normalizedKey = normalizeKey(key);
-    validateKey(normalizedKey);
     const statements = [
       this.db
         .prepare("DELETE FROM team_secrets WHERE team_id = ? AND key = ?")

@@ -74,7 +74,7 @@ A provider image built ahead of time for a repository or environment with the cl
 The first repository in a multi-repository session or environment. It drives which settings apply and wins secret key collisions in ad-hoc sets. See [Environments](/configure/environments).
 
 **Provider account**
-A connected OpenAI, xAI (SuperGrok), or Claude subscription stored installation-wide under Settings › Accounts. OpenAI and xAI account sessions fetch short-lived access tokens; Claude Agent sessions receive a static Claude setup token in the `claude` process. See [Provider accounts](/models/provider-accounts).
+A connected OpenAI, xAI (SuperGrok), or Claude subscription stored installation-wide under Settings › Model Providers. OpenAI and xAI account sessions fetch short-lived access tokens; Claude Agent sessions receive a static Claude setup token in the `claude` process. See [Model providers](/models/provider-accounts).
 
 **Reasoning effort**
 A per-session or per-message setting that selects how much reasoning a model applies. Each model lists the efforts it supports and a default. See [Choosing a model](/models/choosing-a-model).
@@ -113,7 +113,7 @@ The maximum reported cost in USD a session may accumulate, set as the sandbox se
 A public HTTPS URL for a port inside the sandbox, enabled through the `tunnelPorts` sandbox setting (up to 10). URLs appear in the Tunnel URLs sidebar section and in `/workspace/.tunnels.env`. See [Sandbox tools](/sessions/sandbox-tools).
 
 **Unattended mode**
-A per-provider policy that decides whether launches with no person choosing (Slack, GitHub, Linear, and unpinned automation runs) use the provider's default account or API-key mode. See [Provider accounts](/models/provider-accounts).
+A per-provider policy that decides whether launches with no person choosing (Slack, GitHub, Linear, and unpinned automation runs) use the provider's default account or its API key. Set it with **Make default** on the account or the API-key row. See [Model providers](/models/provider-accounts).
 
 **Workspace**
 Two meanings. In the sandbox, `/workspace` is the directory holding the session's clones. In administration, the workspace is the OpenInspect installation whose members hold the Owner, Administrator, Member, or Viewer role. See [Workspace access](/administration/workspace-access).

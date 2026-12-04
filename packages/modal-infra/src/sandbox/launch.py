@@ -221,13 +221,9 @@ class SandboxLauncher:
         )
         env_vars.update(tunnels.environment)
 
-        # A fresh handle avoids Modal caching the ID of a deleted/recreated secret.
-        llm_secrets = modal.Secret.from_name("llm-api-keys")
-        await llm_secrets.hydrate.aio()
         create_kwargs: dict[str, Any] = {
             "image": image,
             "app": app,
-            "secrets": [llm_secrets],
             "timeout": config.timeout_seconds,
             "workdir": "/workspace",
             "env": env_vars,

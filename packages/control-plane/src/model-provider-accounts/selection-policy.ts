@@ -3,7 +3,9 @@ import type {
   ModelProviderAccount,
   ModelProviderAccountStore,
 } from "../db/model-provider-accounts";
+import type { ModelProviderId as CatalogProviderId } from "@open-inspect/shared/model-providers";
 import type { ModelProviderId } from "./provider-auth-contracts";
+import type { HarnessId } from "@open-inspect/shared/harnesses";
 import { providerAccountIneligibility } from "./account-lifecycle-policy";
 
 type ProviderAccountPolicyStatus = 400 | 404 | 409;
@@ -11,6 +13,23 @@ type ProviderAccountPolicyStatus = 400 | 404 | 409;
 export interface ProviderAccountAdapterLookup {
   get(provider: ModelProviderId): object | undefined;
 }
+
+/**
+ * Where a connection would be used. Every use check takes one, so an access policy (for example
+ * credentials restricted to a team, or owned by a user) can read more of it here without
+ * touching callers; `harness` and the actor are optional until such a policy needs them.
+ */
+export interface ConnectionUseContext<P extends CatalogProviderId = CatalogProviderId> {
+  provider: P;
+  harness?: HarnessId;
+}
+
+/** Whether an id names an active API key of the provider. */
+export interface ProviderApiKeyLookup {
+  exists(provider: CatalogProviderId, keyId: string): Promise<boolean>;
+}
+
+type ConnectionSource = "Selected" | "Default";
 
 export class ProviderAccountSelectionPolicyError extends Error {
   constructor(
@@ -24,34 +43,87 @@ export class ProviderAccountSelectionPolicyError extends Error {
 export class ProviderAccountSelectionPolicy {
   constructor(
     private readonly accounts: Pick<ModelProviderAccountStore, "getById">,
-    private readonly adapters: ProviderAccountAdapterLookup
+    private readonly adapters: ProviderAccountAdapterLookup,
+    private readonly apiKeys?: ProviderApiKeyLookup
   ) {}
 
-  validateSelection(
-    provider: ModelProviderId,
-    providerAccountId: string
-  ): Promise<ModelProviderAccount> {
-    return this.validateActiveAccount(provider, providerAccountId, "Selected");
+  /**
+   * The single check that a connection id may be used where `context` says. `kind` is what the
+   * caller expects (an explicit pin knows; a default may be either). A deleted, archived or
+   * disabled connection is refused, never replaced by another one.
+   */
+  async validateConnection(
+    context: ConnectionUseContext,
+    connectionId: string,
+    options: { source: ConnectionSource; kind?: "api_key" | "subscription" }
+  ): Promise<{ kind: "api_key" } | { kind: "subscription"; account: ModelProviderAccount }> {
+    const subscriptionProvider = context.provider as ModelProviderId;
+    this.assertIdShape(connectionId, options.source);
+    const isKey =
+      options.kind === "api_key" ||
+      (options.kind === undefined &&
+        (await this.apiKeys?.exists(context.provider, connectionId)) === true);
+    if (isKey) {
+      await this.validateApiKeyUse(context, connectionId, options.source);
+      return { kind: "api_key" };
+    }
+    return {
+      kind: "subscription",
+      account: await this.validateAccountUse(
+        { ...context, provider: subscriptionProvider },
+        connectionId,
+        options.source
+      ),
+    };
   }
 
-  validateDefault(
-    provider: ModelProviderId,
-    providerAccountId: string
-  ): Promise<ModelProviderAccount> {
-    return this.validateActiveAccount(provider, providerAccountId, "Default");
+  /** An API key pin or default: it must exist and be active. */
+  async validateApiKeyUse(
+    context: ConnectionUseContext,
+    keyId: string,
+    source: ConnectionSource
+  ): Promise<void> {
+    this.assertIdShape(keyId, source);
+    if (!this.apiKeys || !(await this.apiKeys.exists(context.provider, keyId))) {
+      throw new ProviderAccountSelectionPolicyError(
+        `${source} ${context.provider} API key was not found`,
+        404
+      );
+    }
   }
 
-  private async validateActiveAccount(
-    provider: ModelProviderId,
-    providerAccountId: string,
-    source: "Selected" | "Default"
+  /** A subscription account pin or default: it must exist and be usable. */
+  validateAccountUse(
+    context: ConnectionUseContext<ModelProviderId>,
+    accountId: string,
+    source: ConnectionSource
   ): Promise<ModelProviderAccount> {
-    if (!MODEL_PROVIDER_ACCOUNT_ID_PATTERN.test(providerAccountId)) {
+    this.assertIdShape(accountId, source);
+    return this.validateActiveAccount(context.provider, accountId, source);
+  }
+
+  validateSelection(provider: ModelProviderId, accountId: string): Promise<ModelProviderAccount> {
+    return this.validateAccountUse({ provider }, accountId, "Selected");
+  }
+
+  validateDefault(provider: ModelProviderId, accountId: string): Promise<ModelProviderAccount> {
+    return this.validateAccountUse({ provider }, accountId, "Default");
+  }
+
+  private assertIdShape(id: string, source: ConnectionSource): void {
+    if (!MODEL_PROVIDER_ACCOUNT_ID_PATTERN.test(id)) {
       throw new ProviderAccountSelectionPolicyError(
         `${source} provider account ID is invalid`,
         400
       );
     }
+  }
+
+  private async validateActiveAccount(
+    provider: ModelProviderId,
+    providerAccountId: string,
+    source: ConnectionSource
+  ): Promise<ModelProviderAccount> {
     if (!this.adapters.get(provider)) {
       throw new ProviderAccountSelectionPolicyError(
         `${provider} provider account adapter is unavailable`,

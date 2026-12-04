@@ -11,7 +11,7 @@ import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import { EnvironmentStore, type EnvironmentRow } from "../db/environments";
 import { EnvironmentSecretsStore } from "../db/environment-secrets";
 import { GlobalSecretsStore } from "../db/global-secrets";
-import { SecretsValidationError, normalizeKey, validateKey } from "../db/secrets-validation";
+import { SecretsValidationError, normalizeKey } from "../db/secrets-validation";
 import {
   scheduleImageBuildOnSave,
   supersedeImageBuildsForSecretsChange,
@@ -191,8 +191,8 @@ async function handleDeleteEnvironmentSecret(
 
   const secretsStore = new EnvironmentSecretsStore(ctx.db, config.key);
   try {
+    // No validateKey: rows with now-reserved provider names must stay deletable.
     const normalizedKey = normalizeKey(key);
-    validateKey(normalizedKey);
 
     const deleted = await secretsStore.deleteSecret(id, key);
     if (!deleted) return error("Secret not found", 404);

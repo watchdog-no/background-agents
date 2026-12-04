@@ -61,7 +61,7 @@ describe("provider account management routes", () => {
         {
           provider: "openai",
           providerAccountId: createdBody.account.id,
-          unattendedMode: "provider_account",
+          defaultApiKeyAccountId: null,
         },
       ],
     });
@@ -168,12 +168,12 @@ describe("provider account management routes", () => {
 
     const put = await managementFetch("/model-provider-account-defaults/openai", {
       method: "PUT",
-      body: { providerAccountId: OPENAI_ACCOUNT_ID, unattendedMode: "api_key" },
+      body: { providerAccountId: OPENAI_ACCOUNT_ID },
     });
     expect(put.status).toBe(200);
     expectPrivateNoStore(put);
     await expect(put.json()).resolves.toMatchObject({
-      default: { provider: "openai", unattendedMode: "api_key" },
+      default: { provider: "openai", providerAccountId: OPENAI_ACCOUNT_ID },
     });
 
     const list = await managementFetch("/model-provider-account-defaults");
@@ -206,7 +206,7 @@ describe("provider account management routes", () => {
     try {
       const response = await managementFetch("/model-provider-account-defaults/openai", {
         method: "PUT",
-        body: { providerAccountId: OPENAI_ACCOUNT_ID, unattendedMode: "provider_account" },
+        body: { providerAccountId: OPENAI_ACCOUNT_ID },
       });
 
       expect(response.status).toBe(502);
@@ -271,7 +271,7 @@ describe("provider account management routes", () => {
 
     const response = await managementFetch("/model-provider-account-defaults/openai", {
       method: "PUT",
-      body: { providerAccountId: accountId, unattendedMode: "provider_account" },
+      body: { providerAccountId: accountId },
     });
 
     expect(response.status).toBe(status);
@@ -293,7 +293,7 @@ describe("provider account management routes", () => {
 
     const response = await managementFetch("/model-provider-account-defaults/openai", {
       method: "PUT",
-      body: { providerAccountId: OPENAI_ACCOUNT_ID, unattendedMode: "provider_account" },
+      body: { providerAccountId: OPENAI_ACCOUNT_ID },
     });
 
     expect(response.status).toBe(409);

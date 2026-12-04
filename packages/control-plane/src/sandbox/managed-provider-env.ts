@@ -3,7 +3,7 @@ import {
   type SessionProviderAuthMode,
   type SubscriptionProviderId,
 } from "@open-inspect/shared/types/provider-accounts";
-import { getModelProvider } from "@open-inspect/shared/model-providers";
+import { getModelProvider, type ModelProviderId } from "@open-inspect/shared/model-providers";
 import type { HarnessId } from "@open-inspect/shared/harnesses";
 
 const CONTROL_PLANE_OAUTH_KEYS = new Set([
@@ -20,18 +20,17 @@ const CONTROL_PLANE_OAUTH_KEYS = new Set([
   "CLAUDE_CODE_OAUTH_TOKEN",
 ]);
 
-/**
- * A user-supplied provider API key removed for managed auth stays reachable under this prefix, so
- * an application the sandbox runs can still be given it while the harness never sees the name it
- * would treat as a competing credential.
- */
-export const WITHHELD_PROVIDER_API_KEY_PREFIX = "OPENINSPECT_USER_";
-
 interface ManagedProviderEnvOptions {
   harness?: HarnessId;
   exposedSecrets: Record<string, string>;
   brokerSecrets: Record<string, string>;
   providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>;
+  /**
+   * Stored API-key credentials per provider, as env var name to value. Injected for providers
+   * without a subscription method, and for subscription providers not bound to a connected account
+   * (a legacy scoped-OAuth session that turns out unmanaged still falls back to its API key).
+   */
+  providerApiKeyEnv?: Partial<Record<ModelProviderId, Record<string, string>>>;
 }
 
 type LegacyManagedProviderEnvOptions = Omit<ManagedProviderEnvOptions, "providerAuthModes">;
@@ -54,12 +53,6 @@ interface ProviderEnvConfig {
    * the platform's own key never passes through this fold.
    */
   strip: readonly string[];
-  /**
-   * Whether an api_key session can be validated from the assembled env. The
-   * Anthropic platform key arrives out of band on Modal (a Secret), so its
-   * absence here proves nothing.
-   */
-  apiKeyVisibleInEnv: boolean;
 }
 
 const PROVIDER_ENV_LOCAL = {
@@ -67,19 +60,16 @@ const PROVIDER_ENV_LOCAL = {
     marker: "OPENAI_OAUTH_MANAGED",
     legacyRefreshToken: "OPENAI_OAUTH_REFRESH_TOKEN",
     strip: [],
-    apiKeyVisibleInEnv: true,
   },
   xai: {
     marker: "XAI_OAUTH_MANAGED",
     legacyRefreshToken: "XAI_OAUTH_REFRESH_TOKEN",
     strip: [],
-    apiKeyVisibleInEnv: true,
   },
   anthropic: {
     marker: "ANTHROPIC_OAUTH_MANAGED",
     legacyRefreshToken: null,
     strip: ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"],
-    apiKeyVisibleInEnv: false,
   },
 } as const satisfies Record<SubscriptionProviderId, ProviderEnvConfig>;
 
@@ -94,10 +84,10 @@ const PROVIDER_ENV = Object.fromEntries(
 
 const PROVIDER_AUTH_ERROR = {
   openai:
-    "No OpenAI authentication is configured for this session. Select a connected ChatGPT account, configure an OpenAI default, or provide OPENAI_API_KEY, then create a new session.",
-  xai: "No xAI authentication is configured for this session. Select a connected SuperGrok account, configure an xAI default, or provide XAI_API_KEY, then create a new session.",
+    "No OpenAI authentication is configured for this session. Select a connected ChatGPT account, configure an OpenAI default, or connect an OpenAI API key under Settings > Model Providers, then create a new session.",
+  xai: "No xAI authentication is configured for this session. Select a connected SuperGrok account, configure an xAI default, or connect an xAI API key under Settings > Model Providers, then create a new session.",
   anthropic:
-    "No Anthropic authentication is configured for this session. Select a connected Claude account, configure an Anthropic default, or provide ANTHROPIC_API_KEY, then create a new session.",
+    "No Anthropic authentication is configured for this session. Select a connected Claude account, configure an Anthropic default, or connect an Anthropic API key under Settings > Model Providers, then create a new session.",
 } as const satisfies Record<SubscriptionProviderId, string>;
 
 function isSubscriptionProvider(provider: string): provider is SubscriptionProviderId {
@@ -114,7 +104,6 @@ export function getProviderAuthenticationError(
 
   const config = PROVIDER_ENV[provider];
   const mode = providerAuthModes[provider];
-  if (mode !== "provider_account" && !config.apiKeyVisibleInEnv) return null;
   const available =
     mode === "provider_account"
       ? Boolean(sandboxEnv[config.marker])
@@ -129,6 +118,7 @@ export function prepareManagedProviderEnv({
   exposedSecrets,
   brokerSecrets,
   providerAuthModes,
+  providerApiKeyEnv = {},
 }: ManagedProviderEnvOptions): Record<string, string> {
   const env = Object.fromEntries(
     Object.entries(exposedSecrets).filter(
@@ -141,6 +131,15 @@ export function prepareManagedProviderEnv({
     )
   );
 
+  for (const [provider, values] of Object.entries(providerApiKeyEnv) as [
+    ModelProviderId,
+    Record<string, string>,
+  ][]) {
+    if (isSubscriptionProvider(provider) && providerAuthModes[provider] === "provider_account")
+      continue;
+    Object.assign(env, values);
+  }
+
   for (const provider of SUBSCRIPTION_PROVIDER_IDS) {
     const config = PROVIDER_ENV[provider];
     const mode = providerAuthModes[provider];
@@ -150,12 +149,7 @@ export function prepareManagedProviderEnv({
         config.legacyRefreshToken !== null &&
         Boolean(brokerSecrets[config.legacyRefreshToken]));
     if (managed) {
-      const withheldApiKey = env[config.apiKey];
       delete env[config.apiKey];
-      if (withheldApiKey) {
-        // A secret the user stored under the prefixed name is their explicit choice and wins.
-        env[`${WITHHELD_PROVIDER_API_KEY_PREFIX}${config.apiKey}`] ??= withheldApiKey;
-      }
       for (const key of config.strip) delete env[key];
       for (const key of Object.keys(env)) {
         if (key.startsWith("CLAUDE_CODE_OAUTH_") && provider === "anthropic") delete env[key];
@@ -174,10 +168,12 @@ export function prepareManagedProviderEnv({
 export function prepareLegacyManagedProviderEnv({
   exposedSecrets,
   brokerSecrets,
+  providerApiKeyEnv,
 }: LegacyManagedProviderEnvOptions): Record<string, string> {
   return prepareManagedProviderEnv({
     exposedSecrets,
     brokerSecrets,
+    providerApiKeyEnv,
     providerAuthModes: Object.fromEntries(
       SUBSCRIPTION_PROVIDER_IDS.map((provider) => {
         const legacyKey = PROVIDER_ENV[provider].legacyRefreshToken;

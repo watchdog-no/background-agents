@@ -27,7 +27,7 @@ function database(options: { first?: unknown; all?: unknown[] }) {
 const validRow = {
   provider: "openai",
   provider_account_id: "first-account",
-  unattended_mode: "provider_account",
+  default_api_key_account_id: null,
   created_by: null,
   updated_by: null,
   created_at: 1,
@@ -41,12 +41,20 @@ describe("ProviderDefaultStore", () => {
     ).resolves.toEqual({
       provider: "openai",
       providerAccountId: "first-account",
-      unattendedMode: "provider_account",
+      defaultApiKeyAccountId: null,
       createdBy: null,
       updatedBy: null,
       createdAt: 1,
       updatedAt: 2,
     });
+  });
+
+  it("returns the default API key id alongside the default connection", async () => {
+    await expect(
+      new ProviderDefaultStore(
+        database({ first: { ...validRow, default_api_key_account_id: "key-1" } })
+      ).get("openai")
+    ).resolves.toMatchObject({ defaultApiKeyAccountId: "key-1" });
   });
 
   it("rejects a partial persisted provider default row", async () => {
@@ -58,7 +66,7 @@ describe("ProviderDefaultStore", () => {
   it("rejects malformed provider default rows from list reads", async () => {
     await expect(
       new ProviderDefaultStore(
-        database({ all: [{ ...validRow, unattended_mode: "unknown_mode" }] })
+        database({ all: [{ ...validRow, provider: "unknown_provider" }] })
       ).list()
     ).rejects.toThrow("Invalid provider default row");
   });
@@ -76,14 +84,32 @@ describe("ProviderDefaultStore", () => {
   it("rejects invalid audit and timestamp fields before writing", async () => {
     const store = new ProviderDefaultStore(database({}));
 
-    await expect(store.set("openai", "account-auth", "api_key", "", 1)).rejects.toThrow(
+    await expect(store.set("openai", "account-auth", "", 1)).rejects.toThrow(
       "Invalid provider default write"
     );
-    await expect(store.set("openai", "account-auth", "api_key", null, -1)).rejects.toThrow(
+    await expect(store.set("openai", "account-auth", null, -1)).rejects.toThrow(
       "Invalid provider default write"
     );
     expect(() => store.bindSetForFirstActiveAccount("account-auth", "openai", "", 1)).toThrow(
       "Invalid provider default write"
     );
+  });
+
+  it("keeps a legacy api_key policy's subscription default and flags it for unattended use", async () => {
+    const legacy = { ...validRow, unattended_mode: "api_key" };
+    await expect(
+      new ProviderDefaultStore(database({ first: legacy })).lookup("openai")
+    ).resolves.toMatchObject({
+      default: { providerAccountId: "first-account" },
+      legacyApiKeyOnly: true,
+    });
+    await expect(
+      new ProviderDefaultStore(
+        database({ first: { ...validRow, default_api_key_account_id: "first-account" } })
+      ).lookup("openai")
+    ).resolves.toMatchObject({ legacyApiKeyOnly: false });
+    await expect(
+      new ProviderDefaultStore(database({ all: [legacy] })).list()
+    ).resolves.toHaveLength(1);
   });
 });

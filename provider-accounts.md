@@ -1,5 +1,16 @@
 # Provider Accounts and Subscription Selection
 
+> **Update (model providers):** the "API keys remain generic secrets" rule below is reversed.
+> Provider API keys are now global-only provider connections (`auth_kind = api_key`) stored
+> encrypted in the provider store with `PROVIDER_ACCOUNTS_ENCRYPTION_KEY`, managed under
+> **Settings > Model Providers** (permission `provider_accounts.manage`). The provider key names
+> (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`,
+> `ZHIPU_API_KEY`, `KIMI_API_KEY`) are reserved: scoped secrets can no longer use them, and existing
+> ones are ignored until copied by `POST /admin/model-providers/migrate-secrets`. The
+> `anthropic_api_key` Terraform variable and the Modal `llm-api-keys` secret are removed. The
+> settings tab is now **Model Providers** (`model-providers`; `provider-accounts` redirects). The
+> text below describes the original subscription design and is otherwise unchanged.
+
 ## Status
 
 Implemented V1 architecture. D1 migrations `0064_provider_accounts.sql` and
@@ -47,7 +58,7 @@ secrets, while provider auth rows make the choice between account and API-key mo
 | Automations         | May pin either auth mode; omission resolves policy independently for each run.                    |
 | Bots                | Slack, GitHub, and Linear omit choices and use the unattended provider policy.                    |
 | Failure policy      | Never fail over to another paid account implicitly.                                               |
-| Existing API keys   | Remain generic secrets; do not reinterpret API keys as subscription accounts.                     |
+| Existing API keys   | Superseded: now global provider API-key connections, not generic secrets (see the note above).    |
 | Usage               | Record account attribution now; defer provider quota collection to supported provider adapters.   |
 | Personal accounts   | No personal/private visibility in V1 because the product has no matching session isolation model. |
 | Direct hosted OAuth | Deferred until each provider's approved client and redirect requirements are confirmed.           |
@@ -94,7 +105,8 @@ auditable.
 - Automatically moving an active session to another account.
 - Combining allowance from multiple provider subscriptions.
 - Guaranteeing access to undocumented provider quota or billing endpoints.
-- Replacing all provider API keys with provider accounts.
+- Replacing all provider API keys with provider accounts (superseded: API keys are now provider
+  connections; see the note at the top).
 - Adding a workspace, membership, administrator, or role model only for this feature.
 - Treating `created_by` as an authorization boundary.
 - Allowing agents to choose billing accounts for child sessions.
@@ -607,13 +619,8 @@ Provider selection determines authentication mode:
 An explicitly selected account and a resolved provider default both create a provider-account auth
 row. Explicit or policy-selected API-key mode creates an API-key auth row without an account ID. The
 control plane removes or suppresses the corresponding provider API key from the sandbox environment
-when account mode applies so OpenCode cannot bypass the selected subscription. The one exception is
-deliberate: a key the user supplied stays in the sandbox under `OPENINSPECT_USER_<KEY>`, a name no
-harness reads as a credential, unless the user already stored a secret under that name, which is
-kept and leaves the withheld key unexposed. Every process in the sandbox inherits that variable,
-including repository hooks and commands the agent runs, so the guarantee is that the harness does
-not authenticate with the key, not that the key is absent. API keys for other providers are
-unchanged.
+when account mode applies so OpenCode cannot bypass the selected subscription. The withheld key is
+not exposed under any other name. API keys for other providers are unchanged.
 
 This precedence applies to the initial model and later per-prompt model changes. Account selection
 is not inferred from the mere presence of an API key.
@@ -769,14 +776,11 @@ cross the control-plane boundary.
 Sandbox environment preparation reads the complete resolved session auth snapshot from D1.
 `prepareManagedProviderEnv` owns the `PROVIDER_ENV` registry of API-key, managed-marker, and legacy
 refresh-token names. For account mode, preparation sets the managed-auth marker and strips the API
-key and legacy refresh token. A stripped user-supplied API key stays in the sandbox as
-`OPENINSPECT_USER_<KEY>` (for example `OPENINSPECT_USER_OPENAI_API_KEY`), a name no harness reads,
-so an application the repository hooks start can still be handed it. A secret the user already
-stored under that name is kept as is. It does the same for legacy mode only when the resolved
-secrets contain the matching legacy refresh token; otherwise it preserves the API key as the
-compatibility fallback. API-key mode receives no managed marker and retains existing injection
-behavior. D1 read failures and incomplete snapshots fail closed rather than falling back to API-key
-exposure.
+key and legacy refresh token. The stripped key is not exposed under another name. It does the same
+for legacy mode only when the resolved secrets contain the matching legacy refresh token; otherwise
+it preserves the API key as the compatibility fallback. API-key mode receives no managed marker and
+retains existing injection behavior. D1 read failures and incomplete snapshots fail closed rather
+than falling back to API-key exposure.
 
 Suppression happens before `CreateSandboxConfig` reaches a sandbox provider, but provider-specific
 environment layering must obey the same result. Add cross-provider create and restore conformance
@@ -1006,7 +1010,8 @@ restores policy-at-execution behavior.
 
 ## Settings Experience
 
-Add **Provider Accounts** to Settings. The page groups accounts by provider and shows:
+Add **Provider Accounts** to Settings (now the **Model Providers** tab, with one card per provider).
+The page groups accounts by provider and shows:
 
 | Field               | Example           |
 | ------------------- | ----------------- |
@@ -1443,7 +1448,8 @@ The account model permits later additions without changing session provider-auth
 - true personal/team visibility after product-wide authorization exists;
 - administrator-only workspace account management;
 - budget and concurrency policy by account;
-- API-key-backed provider accounts when unified selection is valuable;
+- API-key-backed provider accounts when unified selection is valuable (shipped as model provider
+  API-key connections);
 - account usage attribution in analytics and automation reports;
 - controlled account changes through explicit session restart or fork operations.
 

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { MODEL_PROVIDERS, type SubscriptionCatalogProviderId } from "../model-providers";
+import {
+  MODEL_PROVIDERS,
+  modelProviderIdSchema,
+  type SubscriptionCatalogProviderId,
+} from "../model-providers";
 
 export type SubscriptionProviderId = SubscriptionCatalogProviderId;
 
@@ -67,7 +71,11 @@ export const providerAuthSelectionSchema = z.discriminatedUnion("mode", [
     mode: z.literal("provider_account"),
     accountId: modelProviderAccountIdSchema,
   }),
-  z.strictObject({ mode: z.literal("api_key") }),
+  // Without `accountId` the provider's default API key applies.
+  z.strictObject({
+    mode: z.literal("api_key"),
+    accountId: modelProviderAccountIdSchema.optional(),
+  }),
 ]);
 export type ProviderAuthSelection = z.infer<typeof providerAuthSelectionSchema>;
 export const providerAuthModeSchema = z.enum(["provider_account", "api_key"]);
@@ -142,10 +150,15 @@ export const modelProviderAccountsResponseSchema = z.strictObject({
 });
 export type ModelProviderAccountsResponse = z.infer<typeof modelProviderAccountsResponseSchema>;
 
+/**
+ * A provider's default: one connection (`providerAccountId`: a subscription account or an API
+ * key) plus the default API key used whenever a session needs a key. When the default connection
+ * is an API key it is also the default API key.
+ */
 export const modelProviderAccountDefaultSchema = z.strictObject({
-  provider: subscriptionProviderIdSchema,
+  provider: modelProviderIdSchema,
   providerAccountId: modelProviderAccountIdSchema,
-  unattendedMode: providerAuthModeSchema,
+  defaultApiKeyAccountId: modelProviderAccountIdSchema.nullable(),
   createdBy: z.string().min(1).nullable(),
   updatedBy: z.string().min(1).nullable(),
   createdAt: z.number().int().nonnegative(),
@@ -160,13 +173,18 @@ export type ModelProviderAccountDefaultResponse = z.infer<
   typeof modelProviderAccountDefaultResponseSchema
 >;
 
+/** Set the default connection: any active subscription account or API key of the provider. */
 export const modelProviderAccountDefaultRequestSchema = z.strictObject({
   providerAccountId: modelProviderAccountIdSchema,
-  unattendedMode: providerAuthModeSchema,
+});
+
+/** Set the provider's default API key. */
+export const modelProviderDefaultApiKeyRequestSchema = z.strictObject({
+  keyId: modelProviderAccountIdSchema,
 });
 
 export const modelProviderAccountDefaultsResponseSchema = z.strictObject({
-  defaults: z.array(modelProviderAccountDefaultSchema).max(SUBSCRIPTION_PROVIDER_IDS.length),
+  defaults: z.array(modelProviderAccountDefaultSchema).max(MODEL_PROVIDERS.length),
 });
 export type ModelProviderAccountDefaultsResponse = z.infer<
   typeof modelProviderAccountDefaultsResponseSchema
@@ -186,6 +204,8 @@ export const sessionModelProviderAuthSchema = z.discriminatedUnion("authMode", [
   z.strictObject({
     provider: subscriptionProviderIdSchema,
     authMode: z.literal("api_key"),
+    /** The key bound at creation; absent on legacy rows, which mean the default API key. */
+    apiKeyAccountId: modelProviderAccountIdSchema.optional(),
     ...sessionModelProviderAuthRoutingSchema,
   }),
   z.strictObject({

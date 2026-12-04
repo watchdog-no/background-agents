@@ -140,17 +140,6 @@ enable_github_bot = false
 enable_linear_bot = false
 
 # =============================================================================
-# API Keys
-# =============================================================================
-
-# Anthropic API key injected into Modal session sandboxes. Daytona, E2B and
-# Vercel read model keys only from the secret store in the web app, which
-# overrides this value everywhere. Optional: leave blank to supply model
-# credentials as secrets instead. (The deploy also uses ANTHROPIC_API_KEY for
-# the Slack/Linear classifier unless CLASSIFICATION_ANTHROPIC_API_KEY is set.)
-anthropic_api_key = ""
-
-# =============================================================================
 # Security Secrets
 # =============================================================================
 # Optional existing provider account credential encryption key. Leave blank for

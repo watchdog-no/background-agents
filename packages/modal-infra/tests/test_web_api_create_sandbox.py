@@ -339,7 +339,7 @@ async def test_sandbox_generic_failures_raise_500_and_log_request(monkeypatch, c
 
 
 @pytest.mark.asyncio
-async def test_missing_repository_image_raises_410(monkeypatch, fake_llm_secret):
+async def test_missing_repository_image_raises_410(monkeypatch):
     _patch_auth(monkeypatch)
     error = MagicMock()
     monkeypatch.setattr(web_api.log, "error", error)
@@ -360,7 +360,6 @@ async def test_missing_repository_image_raises_410(monkeypatch, fake_llm_secret)
 
     assert exc_info.value.status_code == 410
     assert exc_info.value.detail == "Repository image unavailable"
-    fake_llm_secret[0].hydrate.aio.assert_awaited_once_with()
     create.aio.assert_awaited_once()
     error.assert_called_once_with(
         "sandbox.repository_image_unavailable",
@@ -371,34 +370,6 @@ async def test_missing_repository_image_raises_410(monkeypatch, fake_llm_secret)
         session_id=None,
         sandbox_id=None,
     )
-
-
-@pytest.mark.asyncio
-async def test_missing_secret_for_repository_image_returns_500(monkeypatch):
-    from modal.exception import NotFoundError
-
-    _patch_auth(monkeypatch)
-    create = SimpleNamespace(aio=AsyncMock())
-    monkeypatch.setattr(manager_module.modal.Sandbox, "create", create)
-    secret = SimpleNamespace(
-        hydrate=SimpleNamespace(aio=AsyncMock(side_effect=NotFoundError("secret not found")))
-    )
-    monkeypatch.setattr(manager_module.modal.Secret, "from_name", lambda _name: secret)
-
-    with pytest.raises(HTTPException) as exc_info:
-        await _call_create_sandbox(
-            {
-                **CREATE_REQUEST,
-                "repo_owner": "acme",
-                "repo_name": "repo",
-                "repo_image_id": "repo-image-1",
-            }
-        )
-
-    assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Internal server error"
-    assert isinstance(exc_info.value.__cause__, NotFoundError)
-    create.aio.assert_not_awaited()
 
 
 @pytest.mark.asyncio

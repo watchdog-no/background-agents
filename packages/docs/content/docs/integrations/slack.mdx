@@ -267,7 +267,7 @@ The settings form lists only models the selected harness can run and rejects sav
 
 A harness change applies to new sessions. Each thread keeps the harness its session started on. If the bot cannot read the Slack settings, App Home may show OpenCode as the workspace-harness display fallback without changing the user's saved App Home harness. This does not permit a new launch: new session requests are refused until Slack settings are available.
 
-Slack sessions are unattended, so Claude Agent sessions started from Slack are automated sessions. They use the default Claude account when its **Automated authentication** allows it, otherwise `ANTHROPIC_API_KEY`. This applies when a user picks Claude Agent in App Home too, even if the workspace harness is OpenCode. Set **Automated authentication** to **No account (API key)** to keep them on the key. See [Provider accounts](/models/provider-accounts).
+Slack sessions are unattended, so Claude Agent sessions started from Slack are automated sessions. They use the provider's **Default** connection: the default Claude account or an Anthropic API key. This applies when a user picks Claude Agent in App Home too, even if the workspace harness is OpenCode. Make an API key the default connection to keep them on a key. See [Model providers](/models/provider-accounts).
 
 <Callout type="warn" title="Claude Agent loads repository configuration">
   A Claude Agent session loads the repository's `CLAUDE.md` and `.claude/` settings and hooks, and

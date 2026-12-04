@@ -1,5 +1,6 @@
 "use client";
 
+import type { ModelProviderConnectionStatus } from "@open-inspect/shared/model-providers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_HARNESS,
@@ -71,10 +72,17 @@ export interface LaunchPreferencesInput {
     accounts: ModelProviderAccount[];
     loading: boolean;
   };
+  /** GET /model-providers statuses; empty while unknown. Pins to deleted API keys are dropped. */
+  modelProviders?: readonly ModelProviderConnectionStatus[];
+  /**
+   * Harnesses a connected credential can serve; undefined while that is unknown. A selected
+   * harness outside it falls back to the first one (the stored choice is left untouched).
+   */
+  availableHarnesses?: readonly HarnessId[];
 }
 
 export function useLaunchPreferences(
-  { models, providerAccounts }: LaunchPreferencesInput,
+  { models, providerAccounts, modelProviders, availableHarnesses }: LaunchPreferencesInput,
   storage: LaunchPreferenceStorage = browserStorage
 ) {
   const { enabledModels, enabledModelOptions, loading: loadingEnabledModels } = models;
@@ -83,7 +91,13 @@ export function useLaunchPreferences(
     reasoningEffort: getHarnessReasoningConfig(DEFAULT_HARNESS, DEFAULT_MODEL)?.default,
   });
   const [modelPreferenceDraft, setModelPreferenceDraft] = useState<ModelPreference | null>(null);
-  const [harness, setHarness] = useState<HarnessId>(DEFAULT_HARNESS);
+  const [selectedHarness, setHarness] = useState<HarnessId>(DEFAULT_HARNESS);
+  const harness =
+    availableHarnesses &&
+    availableHarnesses.length > 0 &&
+    !availableHarnesses.includes(selectedHarness)
+      ? availableHarnesses[0]
+      : selectedHarness;
   const [providerSelections, setProviderSelections] = useState<ModelProviderSelections>({});
   const [providerSelectionsHydrated, setProviderSelectionsHydrated] = useState(false);
   const hasHydratedPreferencesRef = useRef(false);
@@ -135,7 +149,7 @@ export function useLaunchPreferences(
     harness,
     providerAccounts.loading
       ? providerSelections
-      : reconcileProviderSelections(providerSelections, providerAccounts.accounts)
+      : reconcileProviderSelections(providerSelections, providerAccounts.accounts, modelProviders)
   );
 
   useEffect(() => {
@@ -222,6 +236,7 @@ export function useLaunchPreferences(
     selectedModel,
     reasoningEffort,
     harness,
+    noHarnessAvailable: availableHarnesses?.length === 0,
     providerSelections: availableProviderSelections,
     modelOptions: modelSelection.options,
     modelAvailability: modelSelection.availability,

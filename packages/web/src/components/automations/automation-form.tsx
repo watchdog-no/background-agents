@@ -11,6 +11,8 @@ import { resolveHarnessModelSelection } from "@/lib/session-harness";
 import { SUBSCRIPTION_PROVIDER_IDS } from "@open-inspect/shared/types/provider-accounts";
 import { MAX_AUTOMATION_NAME_LENGTH } from "@open-inspect/shared/types/automations";
 import { useProviderAccounts } from "@/hooks/use-provider-accounts";
+import { useModelProviders } from "@/hooks/use-model-providers";
+import { apiKeyStatusFor } from "@/lib/provider-credentials";
 import { ProviderAuthControls } from "@/components/provider-auth-controls";
 import { setProviderSelection } from "@/lib/provider-selection";
 import { FieldDescription } from "./automation-form-field";
@@ -60,6 +62,7 @@ export function AutomationForm({
   const { environments, loading: loadingEnvironments } = useEnvironments({ ownerTeamId: teamId });
   const { enabledModels, enabledModelOptions, loading: loadingModels } = useEnabledModels();
   const providerAccounts = useProviderAccounts();
+  const { providers: modelProviders } = useModelProviders();
   const initialDraft = useMemo(() => createAutomationFormDraft(initialValues), [initialValues]);
   const initialRepositories = useMemo(
     () => initialValues?.repositories ?? [],
@@ -239,11 +242,10 @@ export function AutomationForm({
             key={provider}
             provider={provider}
             harness={agent.harness}
+            apiKey={apiKeyStatusFor(modelProviders, provider)}
             accounts={providerAccounts.accounts}
             defaultValue={providerAccounts.defaults.find((item) => item.provider === provider)}
             value={providerSelections[provider]}
-            policyLabel="Use defaults when each run starts"
-            unattended
             disabled={submitting}
             onChange={(selection) =>
               setProviderSelections((current) => setProviderSelection(current, provider, selection))

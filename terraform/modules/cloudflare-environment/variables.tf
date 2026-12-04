@@ -114,18 +114,6 @@ variable "enable_linear_bot" {
 }
 
 # =============================================================================
-# API Keys
-# =============================================================================
-
-variable "anthropic_api_key" {
-  description = "Deployment-wide Anthropic API key injected into Modal session sandboxes. Daytona, E2B and Vercel read model keys only from the scoped secret store, as do Modal image builds. The Cloudflare deploy also binds it to the Slack and Linear bot classifiers when CLASSIFICATION_ANTHROPIC_API_KEY is blank. Optional: leave blank to supply model credentials as scoped secrets, which override this value on every provider."
-  type        = string
-  sensitive   = true
-  default     = ""
-  nullable    = false
-}
-
-# =============================================================================
 # Security Secrets
 # =============================================================================
 

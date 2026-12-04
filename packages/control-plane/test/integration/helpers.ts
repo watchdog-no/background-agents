@@ -246,7 +246,7 @@ export async function initSession(overrides?: {
   const res = await stub.fetch("http://internal/internal/init", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(doDefaults),
+    body: JSON.stringify({ ...doDefaults, model: defaults.model ?? TEST_MODELS.default }),
   });
   if (res.status !== 200) throw new Error(`Init failed: ${res.status}`);
   return { stub, id, sessionName: defaults.sessionName };
@@ -425,7 +425,10 @@ export async function initNamedSession(
   });
 
   await beforeInit?.(env.SESSION.get(env.SESSION.idFromName(sessionName)));
-  return initNamedSessionDO(sessionName, doDefaults);
+  return initNamedSessionDO(sessionName, {
+    ...doDefaults,
+    model: defaults.model ?? TEST_MODELS.default,
+  });
 }
 
 /** Create only the named session DO for tests that manage the D1 row explicitly. */

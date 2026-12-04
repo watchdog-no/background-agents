@@ -21,12 +21,12 @@ environment variable.
 
 ## Secret Scopes
 
-| Scope           | Applies to                              | Use case                                                               |
-| --------------- | --------------------------------------- | ---------------------------------------------------------------------- |
-| **Global**      | All sessions                            | API keys shared across projects (`ANTHROPIC_API_KEY`, `ZHIPU_API_KEY`) |
-| **Team**        | Sessions owned by that team             | Credentials shared within the owning team                              |
-| **Repository**  | Sessions launched from that repo        | Repo-specific credentials (`STRIPE_SECRET_KEY`, `AWS_ACCESS_KEY_ID`)   |
-| **Environment** | Sessions launched from that environment | Credentials curated for a multi-repository environment (see below)     |
+| Scope           | Applies to                              | Use case                                                              |
+| --------------- | --------------------------------------- | --------------------------------------------------------------------- |
+| **Global**      | All sessions                            | Credentials shared across projects (`NPM_TOKEN`, `SENTRY_AUTH_TOKEN`) |
+| **Team**        | Sessions owned by that team             | Credentials shared within the owning team                             |
+| **Repository**  | Sessions launched from that repo        | Repo-specific credentials (`STRIPE_SECRET_KEY`, `AWS_ACCESS_KEY_ID`)  |
+| **Environment** | Sessions launched from that environment | Credentials curated for a multi-repository environment (see below)    |
 
 Global and repository secrets are managed under **Settings > Secrets**; environment secrets are
 managed on the **Secrets** tab of each environment under **Settings > Environments**. Team secrets
@@ -73,21 +73,13 @@ not substitute for that grant. Repository secrets remain workspace resources, no
 ### When to use global secrets
 
 Use global secrets for keys that every session needs regardless of which repository it runs against.
-The most common example:
 
-| Key                 | Description                                                                               |
-| ------------------- | ----------------------------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY` | Required for Claude models, unless the deployment configured a fleet-wide key (see below) |
-| `DEEPSEEK_API_KEY`  | Required for DeepSeek models with any sandbox provider                                    |
-| `KIMI_API_KEY`      | Required for Kimi Coding Plan models with any sandbox provider                            |
-| `ZHIPU_API_KEY`     | Required for Z.AI Coding Plan GLM models with any sandbox provider                        |
-| `OPENCODE_API_KEY`  | Required for OpenCode Zen and OpenCode Go models with any sandbox provider                |
-
-> **Claude models**: add `ANTHROPIC_API_KEY` as a global secret after deploying. A deployment can
-> instead set `anthropic_api_key` in Terraform to inject one fleet-wide key into Modal session
-> sandboxes; that is optional, and a global secret of the same name takes precedence over it. With
-> neither, Claude sessions fail with "Model not found." See [Getting Started](GETTING_STARTED.md)
-> for details.
+> **Model provider keys are not secrets.** `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`,
+> `OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, and `KIMI_API_KEY` are reserved. Connect
+> providers under **Settings > Model Providers** instead; their keys are installation-wide and
+> stored encrypted in the provider store. Saving a scoped secret with one of these names is
+> rejected, and existing ones are ignored. See
+> [Model provider keys](#model-provider-keys-are-reserved).
 
 ### When to use repository secrets
 
@@ -164,10 +156,9 @@ environment secret. The optional GitHub bot Worker still needs its own App crede
 
 The legacy Modal `github-app` secret is optional and is no longer required for sandbox Git
 credentials. This does not remove the required Modal `internal-api` secret (`MODAL_API_SECRET` and
-`ALLOWED_CONTROL_PLANE_HOSTS`) or the `llm-api-keys` secret object. The latter may contain an empty
-model key when sessions receive their model credentials from the control-plane secret store.
-Terraform provisions these required Modal secrets. See
-[Modal setup](../packages/modal-infra/README.md#prerequisites).
+`ALLOWED_CONTROL_PLANE_HOSTS`). The `llm-api-keys` secret no longer exists: sandboxes receive model
+credentials from the control plane's provider store. Terraform provisions the required Modal
+secrets. See [Modal setup](../packages/modal-infra/README.md#prerequisites).
 
 ### Stored secret protection
 
@@ -176,15 +167,31 @@ Terraform provisions these required Modal secrets. See
 - Secrets are decrypted at sandbox creation time and injected as environment variables
 - System variables (set by the control plane) always take precedence over user-defined secrets
 
-OpenAI and xAI subscription credentials belong in **Settings > Provider Accounts**, not generic
+OpenAI and xAI subscription credentials belong in **Settings > Model Providers**, not generic
 Secrets. Their refresh and cached access tokens are encrypted with
 `PROVIDER_ACCOUNTS_ENCRYPTION_KEY`, remain control-plane-only, and are never returned to the browser
-or injected into sandboxes. A session pins an account ID, API-key mode, or legacy scoped-OAuth mode
+or injected into sandboxes. A session pins an account ID, an API key ID, or legacy scoped-OAuth mode
 and requests short-lived access through `POST /sessions/:id/provider-auth/:provider/access-token`.
 
-Provider-account mode removes that provider's canonical API key from the sandbox environment so the
-runtime cannot bypass the selected subscription. API-key mode continues to use ordinary global,
-team, repository, or environment secrets.
+Provider-account mode keeps that provider's API key out of the sandbox environment so the runtime
+cannot bypass the selected subscription. API-key mode injects only the chosen key (the provider's
+default API key unless one was selected) from **Settings > Model Providers**, where a provider can
+hold several keys.
+
+### Model provider keys are reserved
+
+Provider API keys are global only; a provider may hold several. They are stored encrypted with
+`PROVIDER_ACCOUNTS_ENCRYPTION_KEY` (not `REPO_SECRETS_ENCRYPTION_KEY`), only a fingerprint (the last
+four characters) is shown after saving, and managing them needs the `provider_accounts.manage`
+permission. The reserved names are `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`,
+`OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, and `KIMI_API_KEY`. Global, team,
+repository, and environment secrets can no longer use them: saves are rejected and pre-existing
+values are ignored.
+
+To move existing values, an administrator can run the one-time migration from **Settings >
+Migrations** (**Preview** shows the result first). It copies secrets with these names into the
+provider store, preferring the global value, and reports and skips scoped values that conflict with
+it. Originals that migrated are deleted.
 
 MCP server environment variables and headers (**Settings > MCP Servers**) are encrypted with
 `REPO_SECRETS_ENCRYPTION_KEY` and are not returned after saving. A local server's environment
@@ -201,7 +208,7 @@ values or recreate the server.
 ### Legacy managed OAuth coexistence
 
 Legacy scoped OpenAI/xAI OAuth remains supported for sessions pinned to it. Provider-account
-defaults affect only sessions created afterward. **Settings > Provider Accounts** lists legacy key
+defaults affect only sessions created afterward. **Settings > Model Providers** lists legacy key
 locations across global, repository, and environment scopes:
 
 ```text
@@ -259,13 +266,6 @@ image as no less sensitive than the scope's secrets.
 
 | Key                          | Scope                   | Purpose                                                                        |
 | ---------------------------- | ----------------------- | ------------------------------------------------------------------------------ |
-| `ANTHROPIC_API_KEY`          | Global                  | Claude API access                                                              |
-| `OPENAI_API_KEY`             | Global                  | OpenAI API access when a session selects API-key mode                          |
-| `XAI_API_KEY`                | Global                  | xAI API access when a session selects API-key mode                             |
-| `DEEPSEEK_API_KEY`           | Global                  | DeepSeek API access                                                            |
-| `KIMI_API_KEY`               | Global                  | Kimi Coding Plan membership access                                             |
-| `ZHIPU_API_KEY`              | Global                  | Z.AI Coding Plan GLM access                                                    |
-| `OPENCODE_API_KEY`           | Global                  | OpenCode Zen and OpenCode Go access                                            |
 | `OPENAI_OAUTH_REFRESH_TOKEN` | Global/repo/environment | Legacy OpenAI Codex via ChatGPT subscription ([setup guide](OPENAI_MODELS.md)) |
 | `OPENAI_OAUTH_ACCOUNT_ID`    | Global/repo/environment | Legacy OpenAI Codex via ChatGPT subscription ([setup guide](OPENAI_MODELS.md)) |
 | `XAI_OAUTH_REFRESH_TOKEN`    | Global/repo/environment | Legacy SuperGrok access ([setup guide](GROK_MODELS.md))                        |
@@ -280,13 +280,10 @@ image as no less sensitive than the scope's secrets.
 ### "Model not found" errors
 
 If you see "Model not found" errors, verify the selected provider authentication mode first. For
-provider-account mode, verify the account and model entitlement. For API-key mode, add the required
-key to the session's secret scope. OpenAI uses `OPENAI_API_KEY`; xAI uses `XAI_API_KEY`; Claude uses
-`ANTHROPIC_API_KEY`; DeepSeek uses `DEEPSEEK_API_KEY`; Kimi Coding Plan uses `KIMI_API_KEY`; Z.AI
-Coding Plan uses `ZHIPU_API_KEY`; OpenCode Zen and OpenCode Go both use `OPENCODE_API_KEY`, and an
-`opencode-go/*` model additionally needs an active Go subscription on that key. For subscription
-authentication, follow the provider-account setup guidance in [OpenAI models](OPENAI_MODELS.md) or
-[Grok models](GROK_MODELS.md).
+provider-account mode, verify the account and model entitlement. For API-key mode, connect the
+provider's API key under **Settings > Model Providers**; keys saved as scoped secrets under a
+provider key name are ignored. For subscription authentication, follow the provider-account setup
+guidance in [OpenAI models](OPENAI_MODELS.md) or [Grok models](GROK_MODELS.md).
 
 ### Secret not appearing in sandbox
 

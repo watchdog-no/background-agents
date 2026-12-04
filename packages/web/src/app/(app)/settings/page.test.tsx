@@ -50,7 +50,7 @@ vi.mock("@/components/settings/models-settings", () => ({
   ModelsSettings: () => <div>Models panel</div>,
 }));
 vi.mock("@/components/settings/provider-accounts-settings", () => ({
-  ProviderAccountsSettings: () => <div>Accounts panel</div>,
+  ProviderAccountsSettings: () => <div>Model providers panel</div>,
 }));
 vi.mock("@/components/settings/images-settings", () => ({
   ImagesSettings: () => <div>Images panel</div>,
@@ -352,6 +352,17 @@ describe("SettingsPage mobile navigation", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toHaveFocus());
     expect(window.location.pathname).toBe("/settings");
     expect(window.location.search).toBe("");
+  });
+
+  it("redirects the legacy provider-accounts tab to model-providers", async () => {
+    mocks.tab = "provider-accounts";
+    window.history.replaceState(null, "", "/settings?tab=provider-accounts");
+
+    renderSettingsPage();
+
+    expect(screen.getByRole("heading", { name: "Model Providers" })).toBeInTheDocument();
+    expect(await screen.findByText("Model providers panel")).toBeInTheDocument();
+    expect(window.location.search).toBe("?tab=model-providers");
   });
 
   it("redirects an unauthorized deep link to the first available panel", () => {

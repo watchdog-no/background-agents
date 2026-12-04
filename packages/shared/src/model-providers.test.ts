@@ -3,6 +3,7 @@ import {
   MODEL_PROVIDERS,
   getModelProvider,
   getProviderForModelId,
+  type ModelProviderDefinition,
   type ModelProviderId,
 } from "./model-providers";
 import {
@@ -93,5 +94,18 @@ describe("isNoopProviderEnabled", () => {
     );
     expect(isNoopProviderEnabled({ ENABLE_NOOP_PROVIDER: "true" })).toBe(true);
     expect(isNoopProviderEnabled({ NODE_ENV: "test" })).toBe(true);
+  });
+});
+
+describe("provider platform links", () => {
+  it("uses https URLs, and none for the noop provider", () => {
+    for (const provider of MODEL_PROVIDERS as readonly ModelProviderDefinition[]) {
+      for (const url of [provider.subscription?.manageUrl, provider.apiKey?.consoleUrl]) {
+        if (url) expect(new URL(url).protocol).toBe("https:");
+      }
+    }
+    expect(getModelProvider("noop")?.apiKey?.consoleUrl).toBeUndefined();
+    expect(getModelProvider("openai")?.subscription?.manageUrl).toBeDefined();
+    expect(getModelProvider("deepseek")?.apiKey?.consoleUrl).toBeDefined();
   });
 });

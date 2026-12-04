@@ -14,15 +14,6 @@ locals {
   ws_url                    = "wss://${local.control_plane_host}"
   web_worker_name           = "open-inspect-web-${local.name_suffix}"
 
-  # Deployment-wide LLM keys injected into Modal session sandboxes. Every key stays
-  # present with an empty value when unconfigured, so clearing one reconciles the
-  # old credential away on the next apply; Modal rejects a secret with no keys at
-  # all. An empty value means sandboxes take that provider's credential from the
-  # per-repository secret store, which overrides this secret either way.
-  modal_llm_secret_values = {
-    ANTHROPIC_API_KEY = trimspace(var.anthropic_api_key)
-  }
-
   # Web app URL depends on deployment platform. The Cloudflare web Worker is
   # uploaded by the deploy, which may also attach CLOUDFLARE_CUSTOM_DOMAIN;
   # Terraform reports its workers.dev hostname.

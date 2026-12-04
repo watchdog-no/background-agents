@@ -42,6 +42,8 @@ type ModelReasoningSelectorProps = {
   harness?: HarnessId;
   /** Adds an Agent row to the menu; leave unset once the session's harness is fixed. */
   onHarnessChange?: (harness: HarnessId) => void;
+  /** Harnesses offered in the Agent row; defaults to all of them. */
+  availableHarnesses?: readonly HarnessId[];
   disabled?: boolean;
 };
 
@@ -59,6 +61,7 @@ export function ModelReasoningSelector({
   onReasoningEffortChange,
   harness,
   onHarnessChange,
+  availableHarnesses = HARNESS_IDS,
   disabled = false,
 }: ModelReasoningSelectorProps) {
   const isMobile = useIsMobile();
@@ -162,7 +165,11 @@ export function ModelReasoningSelector({
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               {mobileView === "agent" && harness && onHarnessChange ? (
-                <HarnessOptions value={harness} onChange={onHarnessChange} />
+                <HarnessOptions
+                  value={harness}
+                  onChange={onHarnessChange}
+                  harnesses={availableHarnesses}
+                />
               ) : mobileView === "model" ? (
                 <ModelOptions items={items} value={selectedModel} onChange={onModelChange} />
               ) : (
@@ -187,7 +194,11 @@ export function ModelReasoningSelector({
                   </span>
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent align="end" collisionPadding={8} className="w-48">
-                  <HarnessOptions value={harness} onChange={onHarnessChange} />
+                  <HarnessOptions
+                    value={harness}
+                    onChange={onHarnessChange}
+                    harnesses={availableHarnesses}
+                  />
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
             )}
@@ -231,9 +242,11 @@ export function ModelReasoningSelector({
 function HarnessOptions({
   value,
   onChange,
+  harnesses,
 }: {
   value: HarnessId;
   onChange: (harness: HarnessId) => void;
+  harnesses: readonly HarnessId[];
 }) {
   return (
     <DropdownMenuRadioGroup
@@ -242,7 +255,7 @@ function HarnessOptions({
         if (isValidHarness(next)) onChange(next);
       }}
     >
-      {HARNESS_IDS.map((candidate) => (
+      {harnesses.map((candidate) => (
         <DropdownMenuRadioItem key={candidate} value={candidate}>
           <HarnessName harness={candidate} />
         </DropdownMenuRadioItem>

@@ -197,6 +197,7 @@ interface SessionModelProviderAuthRow {
   provider: string;
   auth_mode: string;
   provider_account_id: string | null;
+  api_key_account_id: string | null;
   selection_source: string;
   inherited_from_session_id: string | null;
 }
@@ -219,6 +220,7 @@ function toProviderAuth(row: SessionModelProviderAuthRow): SessionModelProviderA
     provider: row.provider,
     authMode: row.auth_mode,
     ...(row.provider_account_id ? { providerAccountId: row.provider_account_id } : {}),
+    ...(row.api_key_account_id ? { apiKeyAccountId: row.api_key_account_id } : {}),
     selectionSource: row.selection_source,
   });
   return {
@@ -350,12 +352,13 @@ export class SessionIndexStore {
       this.db
         .prepare(
           `INSERT INTO session_model_provider_auth (
-             session_id, provider, auth_mode, provider_account_id, selection_source,
-             inherited_from_session_id, created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?)
+             session_id, provider, auth_mode, provider_account_id, api_key_account_id,
+             selection_source, inherited_from_session_id, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (session_id, provider) DO UPDATE SET
              auth_mode = excluded.auth_mode,
              provider_account_id = excluded.provider_account_id,
+             api_key_account_id = excluded.api_key_account_id,
              selection_source = excluded.selection_source,
              inherited_from_session_id = excluded.inherited_from_session_id,
              created_at = excluded.created_at`
@@ -365,6 +368,7 @@ export class SessionIndexStore {
           auth.provider,
           auth.authMode,
           "providerAccountId" in auth ? auth.providerAccountId : null,
+          "apiKeyAccountId" in auth ? (auth.apiKeyAccountId ?? null) : null,
           auth.selectionSource,
           auth.inheritedFromSessionId ?? null,
           session.createdAt
@@ -549,7 +553,7 @@ export class SessionIndexStore {
   private async getProviderAuth(sessionId: string): Promise<SessionModelProviderAuthInput[]> {
     const result = await this.db
       .prepare(
-        `SELECT provider, auth_mode, provider_account_id, selection_source,
+        `SELECT provider, auth_mode, provider_account_id, api_key_account_id, selection_source,
                 inherited_from_session_id
          FROM session_model_provider_auth
          WHERE session_id = ? ORDER BY provider`
@@ -573,7 +577,7 @@ export class SessionIndexStore {
   ): Promise<SessionModelProviderAuthInput | null> {
     const row = await this.db
       .prepare(
-        `SELECT provider, auth_mode, provider_account_id, selection_source,
+        `SELECT provider, auth_mode, provider_account_id, api_key_account_id, selection_source,
                 inherited_from_session_id
          FROM session_model_provider_auth
          WHERE session_id = ? AND provider = ?`

@@ -23,8 +23,9 @@ import {
   isValidModel,
   type ConnectedProviders,
   normalizeModelId,
+  VALID_MODELS,
 } from "./models";
-import { getModelProvider } from "./model-providers";
+import { getModelProvider, type ModelProviderId } from "./model-providers";
 import type {
   ModelProviderSelections,
   ProviderAuthMode,
@@ -147,6 +148,35 @@ export function harnessSupportsModel(harness: HarnessId, model: string): boolean
   if (families === "any") return true;
   const { provider } = extractProviderAndModel(model);
   return families.includes(provider);
+}
+
+/**
+ * Harnesses (in HARNESS_IDS order) that can run at least one catalog model of
+ * the provider, hidden models included. Derived, so it follows the catalog.
+ */
+export function getHarnessesForProvider(provider: ModelProviderId): HarnessId[] {
+  const models = VALID_MODELS.filter((model) => getModelProviderId(model) === provider);
+  return HARNESS_IDS.filter((harness) =>
+    models.some((model) => harnessSupportsModel(harness, model))
+  );
+}
+
+/**
+ * Harnesses (in HARNESS_IDS order) that can run the provider's models and select the given
+ * connection type for it: "provider_account" for a subscription, "api_key" for an API key.
+ * A provider no harness lists in `providerAuth` (deepseek, ...) has no subscription method and
+ * runs on its API key under every harness that can run it.
+ */
+export function getHarnessesForProviderAuth(
+  provider: ModelProviderId,
+  mode: ProviderAuthMode
+): HarnessId[] {
+  const runners = getHarnessesForProvider(provider);
+  const listed = HARNESS_IDS.some(
+    (harness) => getHarnessCapabilities(harness).providerAuth[provider] !== undefined
+  );
+  if (!listed) return mode === "api_key" ? runners : [];
+  return runners.filter((harness) => harnessSupportsProviderAuth(harness, provider, mode));
 }
 
 /**

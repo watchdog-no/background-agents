@@ -14,6 +14,7 @@ import { HttpError, resolveRepoOrError } from "./shared";
 import { PERMISSION_IDS } from "@open-inspect/shared/rbac";
 import { createTestRequestHandler } from "../router.test-support";
 import { ModelPreferencesStore } from "../db/model-preferences";
+import { ProviderDefaultStore } from "../db/provider-account-defaults";
 import { automationRoutes } from "./automations";
 import {
   mocks,
@@ -197,6 +198,10 @@ describe("automation create route", () => {
       const preferences = vi
         .spyOn(ModelPreferencesStore.prototype, "getEnabledModels")
         .mockResolvedValue(["openai/gpt-5.6-sol"]);
+      // The mocked database answers every first() read alike, which is not a default row.
+      const defaults = vi
+        .spyOn(ProviderDefaultStore.prototype, "lookup")
+        .mockResolvedValue({ default: null, legacyApiKeyOnly: false });
       const handle = createTestRequestHandler([automationRoutes]);
       const request = automationRequest((request, env, tasks) => handle(request, env, tasks));
       mockProviderAccountStore.getById.mockResolvedValue(null);
@@ -229,6 +234,7 @@ describe("automation create route", () => {
         );
       } finally {
         preferences.mockRestore();
+        defaults.mockRestore();
       }
     });
 

@@ -71,7 +71,7 @@ There is no dedicated merge tool; the pull-request tool creates and updates PRs.
 
 ### Where do secrets go?
 
-Add them under Settings › Secrets (global or per repository), a team's Secrets tab, or an environment's Secrets tab, subject to your management access. They are stored encrypted and injected into the sandbox as environment variables at spawn. Precedence is global, owning team (if any), then target repository or environment; later values win. Environment sessions do not inherit their member repositories' secrets. Values are never shown back in the browser. See [Secrets](/configure/secrets).
+Add them under Settings › Secrets (global or per repository), a team's Secrets tab, or an environment's Secrets tab, subject to your management access. Model provider API keys are the exception: connect them under Settings › Model Providers, because scoped secrets with those names are rejected and ignored. Secrets are stored encrypted and injected into the sandbox as environment variables at spawn. Precedence is global, owning team (if any), then target repository or environment; later values win. Environment sessions do not inherit their member repositories' secrets. Values are never shown back in the browser. See [Secrets](/configure/secrets).
 
 ### Why is my session not using the prebuilt image?
 
@@ -89,7 +89,7 @@ Check Settings › Models: opt-in groups (xAI/SuperGrok, OpenCode Zen, OpenCode 
 
 ### Do I need an API key to use OpenAI or Grok models?
 
-Not necessarily. Connect a ChatGPT or SuperGrok subscription under Settings › Accounts and the session fetches short-lived access tokens from the control plane instead of using a key. API-key mode (`OPENAI_API_KEY` or `XAI_API_KEY` as a secret) remains available. Claude account mode is different: it uses a static setup token in the `claude` process. See [Provider accounts](/models/provider-accounts).
+Not necessarily. Connect a ChatGPT or SuperGrok subscription under Settings › Model Providers and the session fetches short-lived access tokens from the control plane instead of using a key. API-key mode (a key connected under Settings › Model Providers) remains available. Claude account mode is different: it uses a static setup token in the `claude` process. See [Model providers](/models/provider-accounts).
 
 ### What is the difference between OpenCode, Claude Agent, and Codex?
 

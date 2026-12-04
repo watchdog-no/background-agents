@@ -125,9 +125,8 @@ export async function handleCreateSession(
   if (enforcement.rejection) return enforcement.rejection;
   const enforced = enforcement.enforced;
 
-  // A token's session resolves provider auth as unattended (below), and an explicit selection is
-  // resolved before that policy, so it would let a token bind an account the policy keeps from
-  // automated use.
+  // A token's session resolves provider auth as unattended (below) from the provider's default;
+  // an explicit selection is resolved first, so it would let a token bind any account instead.
   if (ctx.principal?.kind === "personal-access-token" && body.providerSelections !== undefined) {
     return error("Provider selections are not accepted from personal access tokens", 400);
   }
@@ -302,8 +301,8 @@ export async function handleCreateSession(
   try {
     providerAuth = await resolveSessionProviderAuth(ctx.db, {
       explicit: body.providerSelections,
-      // A token cannot establish that a person is present, so its sessions follow the
-      // workspace's provider policy for automated use, as bot and automation sessions do.
+      // A token cannot establish that a person is present; like bot and automation sessions,
+      // its sessions are recorded as unattended (the provider default applies either way).
       unattended:
         ctx.principal?.kind === "personal-access-token" ||
         (spawnSource !== undefined && spawnSource !== "user"),

@@ -154,8 +154,8 @@ printf '12345678' | put GITHUB_APP_INSTALLATION_ID
 printf 'Iv1....'  | put GITHUB_CLIENT_ID
 printf '....'     | put GITHUB_CLIENT_SECRET
 
-# Models.
-printf 'sk-ant-....' | put ANTHROPIC_API_KEY
+# Model provider keys are not stored here: connect them in the web app under
+# Settings > Model Providers after the first sign-in.
 ```
 
 **The GitHub App private key has to be on one line.** `.env` is one assignment per line, so a PEM

@@ -239,10 +239,9 @@ Optional for the core path, which sets `enable_slack_bot = false` and `enable_li
 Step 5. The default enables the Slack bot, and its classifier runs on Claude, so the deploy fails
 without this key unless both bots are disabled or `CLASSIFICATION_MODEL` points at an OpenAI or
 Bedrock model. If you enable Slack or Linear later, set either `CLASSIFICATION_ANTHROPIC_API_KEY` or
-`ANTHROPIC_API_KEY` then; prefer the classifier-only key unless you also want a deployment-wide
-sandbox key, because it is never injected into sandboxes. Coding sessions themselves need no key
-here — those model credentials can be added as secrets in the web app after deploying. With Modal, a
-key set in `anthropic_api_key` is also injected into session sandboxes as a deployment-wide default.
+`ANTHROPIC_API_KEY` then; prefer the classifier-only key. Coding sessions themselves need no key
+here — connect model providers in the web app after deploying (**Settings > Model Providers**). The
+deploy-time key is no longer injected into session sandboxes.
 
 1. Go to [Anthropic Console](https://console.anthropic.com)
 2. Create an API key
@@ -378,8 +377,9 @@ For GitHub sign-in, you should also have:
 The App private key belongs in the control plane, not in a Modal `github-app` secret or a session
 secret. Fresh and restored sandboxes obtain scoped Git credentials from the control plane on demand.
 The optional GitHub bot Worker still needs its own App credential bindings; Terraform supplies them
-when enabled. Modal's `llm-api-keys` and `internal-api` secrets remain required and are provisioned
-by Terraform.
+when enabled. Modal's `internal-api` secret remains required and is provisioned by Terraform. The
+Modal `llm-api-keys` secret is no longer used. Terraform does not delete an existing one, so on
+upgraded installations delete that leftover secret from Modal yourself.
 
 ---
 
@@ -478,10 +478,6 @@ enable_slack_bot  = false
 enable_github_bot = false
 enable_linear_bot = false
 
-# API Keys. Optional: leave blank to add model credentials as secrets in the web
-# app instead. Required only when the Slack/Linear classifier runs on Anthropic.
-anthropic_api_key = ""
-
 # provider_accounts_encryption_key = "existing-key" # Optional override; Terraform generates one
 modal_api_secret = "your-generated-value"
 
@@ -574,9 +570,10 @@ settings by their Terraform variable (lowercase, for `terraform.tfvars`) or depl
 
 > **Core path bot settings**: The snippets above deploy with all three bots disabled. Keep
 > `enable_slack_bot = false` explicit: Terraform defaults it to `true`, which requires Slack
-> credentials and an Anthropic (or OpenAI or Bedrock classifier) key. With all three bots off,
-> `anthropic_api_key` is optional. Turn bots on later with the [Slack](#slack-bot-optional),
-> [Linear](#linear-agent-optional), and [GitHub bot](#github-bot-optional) sections.
+> credentials and an Anthropic (or OpenAI or Bedrock classifier) key. Model credentials are not
+> Terraform inputs: connect providers under **Settings > Model Providers** after deploying. Turn
+> bots on later with the [Slack](#slack-bot-optional), [Linear](#linear-agent-optional), and
+> [GitHub bot](#github-bot-optional) sections.
 
 ### Choose Sign-In Providers
 
@@ -806,9 +803,11 @@ reports service liveness, not Owner status.
    they can instead use **Join team** from Teams. Assign Lead to operators who need team-management
    duties. Workspace Owner/Administrator status is not a substitute for joining the team to perform
    non-read actions on its sessions.
-5. Add a model credential in the team's **Secrets** tab, or use **Settings > Secrets** for a global
-   or repository key (e.g. `ANTHROPIC_API_KEY` for Claude). Skip this if a suitable deployment-wide
-   credential is already configured. See [Secrets Management](SECRETS.md).
+5. Connect a model provider under **Settings > Model Providers** (for example an Anthropic API key
+   or a Claude subscription). Skip this if the provider is already connected. A Claude subscription
+   cannot be used by OpenCode (the default harness); select the Claude Agent harness for sessions
+   that use it. Provider keys are installation-wide; the team's **Secrets** tab is for other
+   credentials. See [Secrets Management](SECRETS.md).
 6. Create a session with this team selected, a granted repository, the intended visibility, and a
    model whose credential is configured. Send a prompt and verify sandbox startup, repository
    checkout, and streamed results. Have another team member verify the intended collaboration.
@@ -877,9 +876,9 @@ Two optional settings:
   [Daytona prebuilds](IMAGE_PREBUILD.md#daytona-prebuilds) for the gates an operator should clear
   against their own organization and target before turning it on.
 
-> **Important**: the Daytona provider has no fleet-wide key of its own. Add the key for the models
-> you plan to use — `ANTHROPIC_API_KEY` for Claude — as a **global secret** in Settings > Secrets
-> after deploying. See [Secrets Management](SECRETS.md) for details.
+> **Important**: model credentials are not tied to the sandbox provider. After deploying, connect
+> the providers you plan to use under **Settings > Model Providers**. See
+> [Secrets Management](SECRETS.md) for details.
 
 ### Vercel Sandboxes
 
@@ -906,9 +905,9 @@ the latest created Vercel snapshot at sandbox creation time. The `vercel_base_sn
 is still available as a manual override. See [Vercel Sandbox Provider](VERCEL_SANDBOX_PROVIDER.md)
 for the full runtime, snapshot, and resource configuration model.
 
-> **Important**: the Vercel provider has no fleet-wide key of its own. Add the key for the models
-> you plan to use — `ANTHROPIC_API_KEY` for Claude — as a **global secret** in Settings > Secrets
-> after deploying. See [Secrets Management](SECRETS.md) for details.
+> **Important**: model credentials are not tied to the sandbox provider. After deploying, connect
+> the providers you plan to use under **Settings > Model Providers**. See
+> [Secrets Management](SECRETS.md) for details.
 
 ### E2B
 
@@ -938,9 +937,9 @@ timeout instead.
 For the full runtime, lifecycle, and configuration model, see
 [E2B Sandbox Provider](E2B_SANDBOX_PROVIDER.md).
 
-> **Important**: the E2B provider has no fleet-wide key of its own. Add the key for the models you
-> plan to use — `ANTHROPIC_API_KEY` for Claude — as a **global secret** in Settings > Secrets after
-> deploying. See [Secrets Management](SECRETS.md) for details.
+> **Important**: model credentials are not tied to the sandbox provider. After deploying, connect
+> the providers you plan to use under **Settings > Model Providers**. See
+> [Secrets Management](SECRETS.md) for details.
 
 ### Boat
 
@@ -971,9 +970,9 @@ they set none.
 For the full runtime, lifecycle, and configuration model, see
 [Boat Sandbox Provider](BOAT_SANDBOX_PROVIDER.md).
 
-> **Important**: the Boat provider has no fleet-wide key of its own. Add the key for the models you
-> plan to use — `ANTHROPIC_API_KEY` for Claude — as a **global secret** in Settings > Secrets after
-> deploying. See [Secrets Management](SECRETS.md) for details.
+> **Important**: model credentials are not tied to the sandbox provider. After deploying, connect
+> the providers you plan to use under **Settings > Model Providers**. See
+> [Secrets Management](SECRETS.md) for details.
 
 ### EC2 (AWS-hosted control plane)
 
@@ -1480,7 +1479,7 @@ Secrets for credentials:
 | `LINEAR_CLIENT_SECRET`                     | Linear OAuth application client secret (required if Linear enabled)                                                               |
 | `LINEAR_WEBHOOK_SECRET`                    | Linear webhook signing secret (required if Linear enabled)                                                                        |
 | `LINEAR_API_KEY`                           | Optional Linear API key used as a comment-posting fallback                                                                        |
-| `ANTHROPIC_API_KEY`                        | Optional; reaches Modal sandboxes; classifier fallback                                                                            |
+| `ANTHROPIC_API_KEY`                        | Optional; classifier fallback only. Not injected into sandboxes                                                                   |
 | `CLASSIFICATION_ANTHROPIC_API_KEY`         | Optional classifier-only Anthropic key; never reaches sandboxes                                                                   |
 | `CLASSIFICATION_OPENAI_API_KEY`            | Classifier OpenAI key (required when `CLASSIFICATION_MODEL` is an OpenAI id)                                                      |
 | `CLASSIFICATION_BEDROCK_API_KEY`           | Classifier Amazon Bedrock API key (required when `CLASSIFICATION_MODEL` is a Bedrock id)                                          |
@@ -1530,11 +1529,9 @@ model (for example `gpt-5.4-mini`). Leave it unset to keep the deploy default. A
 requires the `CLASSIFICATION_OPENAI_API_KEY` secret, and a Bedrock value
 (`bedrock/<aws-region>/<inference-profile-id>`) requires the `CLASSIFICATION_BEDROCK_API_KEY`
 secret; an Anthropic value is served by `CLASSIFICATION_ANTHROPIC_API_KEY`, falling back to
-`ANTHROPIC_API_KEY`. To keep the classifier key out of Modal sandboxes, set
-`CLASSIFICATION_ANTHROPIC_API_KEY` and leave `ANTHROPIC_API_KEY` unset; sandboxes then take model
-credentials from Open-Inspect's secret store. The optional `CLASSIFICATION_REASONING_EFFORT`
-variable sets the reasoning effort an OpenAI classifier requests (for example `low`); leave it unset
-to use the model's default.
+`ANTHROPIC_API_KEY`. Neither key reaches sandboxes: session model credentials come from **Settings >
+Model Providers**. The optional `CLASSIFICATION_REASONING_EFFORT` variable sets the reasoning effort
+an OpenAI classifier requests (for example `low`); leave it unset to use the model's default.
 
 When enabling or upgrading the Linear bot, also enable **Client credentials tokens** on the OAuth
 application in **Linear Settings → API → Applications**. This provider-side setting is not managed
@@ -1557,8 +1554,7 @@ commit this!):
 
 ```
 CLOUDFLARE_API_TOKEN=your-token
-ANTHROPIC_API_KEY=sk-ant-...
-DEEPSEEK_API_KEY=sk-...
+CLASSIFICATION_ANTHROPIC_API_KEY=sk-ant-...
 # ... add all secrets
 ```
 
@@ -1685,14 +1681,14 @@ Upgrading from a release where Terraform deployed the Workers? See
 Variables that moved to the deploy only produce "undeclared variable" warnings in an old
 `terraform.tfvars`; move their values into `deploy.env`.
 
-### Configure Provider Accounts
+### Configure Model Providers
 
-Open **Settings > Provider Accounts** to add and verify accounts. Setting a provider default changes
-only sessions created afterward; existing sessions remain pinned to legacy scoped OAuth, a specific
-account, or API-key mode. Legacy credentials may coexist during rollout, and the settings page lists
-their locations. Remove them only after dependent legacy-bound sessions are no longer needed.
-Rebuild all sandbox runtime images, templates, and provider snapshots so new sessions use the
-generic broker.
+Open **Settings > Model Providers** to connect providers by API key or subscription, and to verify
+them. Setting a provider default changes only sessions created afterward; existing sessions remain
+pinned to legacy scoped OAuth, a specific account, or API-key mode. Legacy credentials may coexist
+during rollout, and the settings page lists their locations. Remove them only after dependent
+legacy-bound sessions are no longer needed. Rebuild all sandbox runtime images, templates, and
+provider snapshots so new sessions use the generic broker.
 
 ---
 
@@ -1820,18 +1816,34 @@ If the bot doesn't see the original message when tagged in a thread reply:
 
 ### "Model not found" errors
 
-If sessions fail with "Model not found", the API key for the selected model is missing. Deployments
-that set no fleet-wide key in Terraform supply model credentials as secrets instead:
+If sessions fail with "Model not found", the selected model's provider is not connected. Provider
+API keys are no longer deployment inputs or scoped secrets:
 
-1. Go to **Settings > Secrets** in the web app
-2. Select **All Repositories (Global)** from the scope dropdown
-3. Add the key for your chosen provider (e.g., `ANTHROPIC_API_KEY` for Claude models or
-   `DEEPSEEK_API_KEY` for DeepSeek models, `KIMI_API_KEY` for Kimi Coding Plan models,
-   `ZHIPU_API_KEY` for Z.AI Coding Plan models, or `OPENCODE_API_KEY` for OpenCode Zen and OpenCode
-   Go models)
+1. Go to **Settings > Model Providers** in the web app
+2. On the provider's card (Anthropic, OpenAI, xAI, DeepSeek, OpenCode, and so on), choose **Add API
+   key**
+3. Enter the key and use **Verify** (it checks the key with the provider only for Anthropic, OpenAI,
+   and xAI; other providers are accepted without a check)
 4. Click **Save**
 
-See [Secrets Management](SECRETS.md) for more on global and repository secrets.
+To use a ChatGPT, SuperGrok, or Claude subscription instead, choose **Connect ChatGPT
+subscription**, **Connect SuperGrok subscription**, or **Connect Claude subscription** on the
+provider's card and complete the sign-in. There is no key to enter. See
+[Using OpenAI Models](OPENAI_MODELS.md), [Using Grok](GROK_MODELS.md), and
+[Claude Agent](CLAUDE_AGENT.md).
+
+Provider keys are installation-wide and stored encrypted. See
+[Model providers](../packages/docs/content/docs/models/provider-accounts.mdx) and
+[Secrets Management](SECRETS.md) for the reserved key names.
+
+### Upgrading from deploy-time or scoped provider keys
+
+Earlier releases took the Anthropic key from the `anthropic_api_key` Terraform variable (the Modal
+`llm-api-keys` secret) and provider keys from scoped secrets. Remove `anthropic_api_key` from
+`terraform.tfvars` (and `TF_VAR_anthropic_api_key` from your workflows), then re-enter the key under
+**Settings > Model Providers**. Provider keys saved as global, team, repository, or environment
+secrets are ignored; an administrator can copy them once from **Settings > Migrations**. See the
+[changelog](../CHANGELOG.md) for details.
 
 ### Vercel provider error when using `web_platform = "cloudflare"`
 

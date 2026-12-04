@@ -23,27 +23,29 @@ saved defaults and automations to a model available to your account.
 
 ### Step 1: Connect ChatGPT
 
-1. Open **Settings > Provider Accounts**.
-2. Choose **Add account > ChatGPT**. Device authorization starts automatically.
+1. Open **Settings > Model Providers**.
+2. In the **OpenAI / ChatGPT** card, choose **Connect ChatGPT subscription**. Device authorization
+   starts automatically.
 3. Use **Open ChatGPT Settings** and enable device code authorization for Codex.
 4. Use **Open Device Authorization**, then enter the code shown by Open-Inspect when OpenAI asks for
    it.
 5. Keep the dialog open while Open-Inspect waits for authorization. The new account appears after
    OpenAI confirms the connection.
 
-Open-Inspect creates the account as **ChatGPT account** by default. Use **Rename** afterward if you
-want a different display name. Provider accounts are shared by all admitted users in this
-single-tenant deployment; they are not repository-scoped or private to their creator.
+Open-Inspect creates the account as **ChatGPT account** by default. Use the pencil icon next to the
+name afterward if you want a different display name. Provider accounts are shared by all admitted
+users in this single-tenant deployment; they are not repository-scoped or private to their creator.
 
 ### Step 2: Configure Defaults
 
-In the OpenAI section of **Settings > Provider Accounts**:
+In the OpenAI section of **Settings > Model Providers**:
 
-1. Choose the **Default account** used when an interactive session follows provider policy.
-2. Choose **Unattended mode**:
-   - **Use default account** makes Slack, GitHub, Linear, and unpinned automation runs use the
-     subscription account.
-   - **Use API key** keeps unattended launches on the existing API-key path.
+1. Choose **Make default** on the ChatGPT account. It is the default connection for interactive
+   sessions and for Slack, GitHub, Linear, and unpinned automation runs alike.
+2. To default to the API-key path instead, choose **Make default** on an OpenAI API-key row. A
+   provider can hold several keys; the **default API key** (marked when there is a choice) is the
+   key used whenever a session needs one, and **Make default API key** changes it without changing
+   the default connection.
 
 Defaults are resolved when a session starts. Changing them does not move a running session to a
 different paid account.
@@ -52,10 +54,9 @@ different paid account.
 
 Choose an OpenAI model when creating a session and use the **OpenAI authentication** selector to
 choose provider policy, a specific connected account, or **Use API key**. Account mode overrides
-`OPENAI_API_KEY` for that session: the sandbox does not receive that variable. If an application
-your repository starts in the sandbox needs the key, read it from `OPENINSPECT_USER_OPENAI_API_KEY`,
-which carries the same value whenever account mode withholds it. A secret you store under that name
-yourself is left as it is, and the withheld key is then not exposed.
+`OPENAI_API_KEY` for that session: the sandbox does not receive that variable, and the stored key is
+not exposed under any other name. An application that your repository starts in the sandbox and that
+needs an OpenAI key must be given one another way, or the session must use **Use API key**.
 
 Automation editors expose the same choices for every subscription provider. **Use defaults when each
 run starts** resolves current policy for every run; selecting an account or API-key mode pins that
@@ -98,7 +99,8 @@ Open-Inspect.
 ### Session fails to start with an OpenAI model
 
 Confirm that the selected/default OpenAI account is active and the account is verified. If the
-session explicitly uses API-key mode, confirm `OPENAI_API_KEY` is available in its secret scope.
+session explicitly uses API-key mode, confirm an OpenAI API key is connected under **Settings >
+Model Providers**.
 
 ### "Token refresh failed" errors
 

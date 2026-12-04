@@ -100,7 +100,7 @@ export class ModelProviderAccountStore {
 
   async getById(id: string): Promise<ModelProviderAccount | null> {
     const row = await this.db
-      .prepare("SELECT * FROM model_provider_accounts WHERE id = ?")
+      .prepare("SELECT * FROM model_provider_accounts WHERE id = ? AND auth_kind = 'subscription'")
       .bind(id)
       .first<AccountRow>();
     return row ? toAccount(row) : null;
@@ -108,7 +108,7 @@ export class ModelProviderAccountStore {
 
   async getLifecycleSnapshot(id: string): Promise<ModelProviderAccountLifecycleSnapshot | null> {
     const row = await this.db
-      .prepare("SELECT * FROM model_provider_accounts WHERE id = ?")
+      .prepare("SELECT * FROM model_provider_accounts WHERE id = ? AND auth_kind = 'subscription'")
       .bind(id)
       .first<AccountRow>();
     return row ? toLifecycleSnapshot(row) : null;
@@ -123,7 +123,7 @@ export class ModelProviderAccountStore {
       .prepare(
         `SELECT * FROM model_provider_accounts
          WHERE provider = ? AND external_account_id = ?
-            AND archived_at IS NULL`
+            AND archived_at IS NULL AND auth_kind = 'subscription'`
       )
       .bind(provider, externalAccountId)
       .first<AccountRow>();
@@ -139,7 +139,7 @@ export class ModelProviderAccountStore {
       .prepare(
         `SELECT * FROM model_provider_accounts
          WHERE provider = ? AND external_account_id = ?
-           AND archived_at IS NULL`
+           AND archived_at IS NULL AND auth_kind = 'subscription'`
       )
       .bind(provider, externalAccountId)
       .first<AccountRow>();
@@ -164,7 +164,7 @@ export class ModelProviderAccountStore {
         `UPDATE model_provider_accounts
          SET external_account_id = ?, status = ?, updated_by = ?, last_verified_at = ?,
              updated_at = ?, lifecycle_version = lifecycle_version + 1
-         WHERE id = ? AND archived_at IS NULL AND EXISTS (
+         WHERE id = ? AND archived_at IS NULL AND auth_kind = 'subscription' AND EXISTS (
            SELECT 1 FROM model_provider_account_credentials
            WHERE provider_account_id = model_provider_accounts.id
              AND credential_version = ? AND encrypted_payload = ?
@@ -190,6 +190,7 @@ export class ModelProviderAccountStore {
     const clauses = [
       provider ? "provider = ?" : null,
       includeArchived ? null : "archived_at IS NULL",
+      "auth_kind = 'subscription'",
     ]
       .filter(Boolean)
       .join(" AND ");
@@ -213,7 +214,7 @@ export class ModelProviderAccountStore {
       .prepare(
         `UPDATE model_provider_accounts
          SET display_name = ?, updated_by = ?, updated_at = ?
-         WHERE id = ? AND archived_at IS NULL`
+         WHERE id = ? AND archived_at IS NULL AND auth_kind = 'subscription'`
       )
       .bind(input.displayName, input.actorId ?? null, input.now ?? Date.now(), id)
       .run();
@@ -231,7 +232,7 @@ export class ModelProviderAccountStore {
         `UPDATE model_provider_accounts
          SET status = ?, updated_by = ?, updated_at = ?,
              lifecycle_version = lifecycle_version + 1
-         WHERE id = ? AND archived_at IS NULL`
+         WHERE id = ? AND archived_at IS NULL AND auth_kind = 'subscription'`
       )
       .bind(status, actorId, now, id)
       .run();
@@ -255,6 +256,7 @@ export class ModelProviderAccountStore {
          SET status = 'reconnect_required', updated_by = NULL, updated_at = ?,
              lifecycle_version = lifecycle_version + 1
          WHERE id = ? AND archived_at IS NULL AND status = 'active'
+           AND auth_kind = 'subscription'
            AND EXISTS (
              SELECT 1 FROM model_provider_account_credentials
              WHERE provider_account_id = model_provider_accounts.id
@@ -272,7 +274,7 @@ export class ModelProviderAccountStore {
         `UPDATE model_provider_accounts
          SET archived_at = ?, updated_by = ?, updated_at = ?,
              lifecycle_version = lifecycle_version + 1
-         WHERE id = ? AND archived_at IS NULL`
+         WHERE id = ? AND archived_at IS NULL AND auth_kind = 'subscription'`
       )
       .bind(now, actorId, now, id)
       .run();

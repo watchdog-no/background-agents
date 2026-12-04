@@ -16,7 +16,6 @@ variables {
   cloudflare_api_token        = "test-cloudflare-token"
   cloudflare_account_id       = "test-account"
   cloudflare_worker_subdomain = "test-account"
-  anthropic_api_key           = "test-anthropic-key"
   deployment_name             = "daytona-snapshot-memory-test"
 
   sandbox_provider   = "modal"

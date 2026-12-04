@@ -15,6 +15,7 @@ import {
   readProviderAuthorizationCodeStatus,
   renameProviderAccount,
   setProviderAccountDefault,
+  setProviderDefaultApiKey,
   startProviderAuthorizationCode,
   startProviderDeviceAuthorization,
   type ProviderResourceError,
@@ -176,7 +177,7 @@ describe("provider account API response boundaries", () => {
     const providerDefault = {
       provider: "openai",
       providerAccountId: account.id,
-      unattendedMode: "provider_account",
+      defaultApiKeyAccountId: null,
       createdBy: null,
       updatedBy: null,
       createdAt: 1,
@@ -184,12 +185,21 @@ describe("provider account API response boundaries", () => {
     };
     vi.mocked(browserApiFetch)
       .mockResolvedValueOnce(Response.json({ account }))
+      .mockResolvedValueOnce(Response.json({ default: providerDefault }))
       .mockResolvedValueOnce(Response.json({ default: providerDefault }));
 
     await expect(renameProviderAccount(account.id, "Primary")).resolves.toEqual(account);
-    await expect(
-      setProviderAccountDefault("openai", account.id, "provider_account")
-    ).resolves.toEqual(providerDefault);
+    await expect(setProviderAccountDefault("openai", account.id)).resolves.toEqual(providerDefault);
+    await expect(setProviderDefaultApiKey("openai", account.id)).resolves.toEqual(providerDefault);
+    expect(
+      vi
+        .mocked(browserApiFetch)
+        .mock.calls.slice(1)
+        .map(([path]) => path)
+    ).toEqual([
+      "/api/model-provider-account-defaults/openai",
+      "/api/model-provider-account-defaults/openai/api-key",
+    ]);
   });
 
   it("rejects malformed mutation payloads and non-204 empty responses", async () => {

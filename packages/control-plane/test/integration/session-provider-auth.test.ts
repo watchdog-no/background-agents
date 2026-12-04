@@ -37,7 +37,7 @@ describe("session provider auth persistence", () => {
       displayName: "Second",
       now: 20,
     });
-    await defaults.set("openai", FIRST_ACCOUNT_ID, "provider_account", null, 30);
+    await defaults.set("openai", FIRST_ACCOUNT_ID, null, 30);
 
     const providerAuth = await resolveSessionProviderAuth(env.DB, {
       unattended: false,
@@ -81,7 +81,7 @@ describe("session provider auth persistence", () => {
     // changing D1 state or letting Vitest tear down its module-resolution RPC.
     await waitForSandboxStatus(env.SESSION.get(env.SESSION.idFromName(sessionId)), "failed");
 
-    await defaults.set("openai", SECOND_ACCOUNT_ID, "provider_account", null, 60);
+    await defaults.set("openai", SECOND_ACCOUNT_ID, null, 60);
 
     await expect(new SessionIndexStore(env.DB).getCompleteProviderAuth(sessionId)).resolves.toEqual(
       [

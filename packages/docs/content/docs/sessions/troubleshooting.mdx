@@ -54,7 +54,7 @@ Check, in order:
 
 1. The Claude Agent harness lists Anthropic models only, Codex lists only the OpenAI models that support it, and OpenCode lists every family. See [Agent harnesses](/models/agent-harnesses).
 2. Enable the model or its opt-in group under Settings › Models if it appears in the shared catalog.
-3. Check account or API-key availability separately under Settings › Accounts and Settings › Secrets; rebuilding the image does not change the picker.
+3. Check account or API-key availability separately under Settings › Model Providers; rebuilding the image does not change the picker.
 
 </Accordion>
 
@@ -63,9 +63,9 @@ Cause: the selected model has no working credential in the session's scope.
 
 Check, in order:
 
-1. Confirm the provider authentication mode. For provider-account mode, verify the account under Settings › Accounts and its model entitlement.
-2. For API-key mode, add the key under Settings › Secrets in the session's scope: `OPENAI_API_KEY`, `XAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `KIMI_API_KEY`, `ZHIPU_API_KEY`, or `OPENCODE_API_KEY` (an `opencode-go/*` model also needs an active Go subscription on that key).
-3. New secrets reach new sandboxes only; start a new session or wait for the current sandbox to stop before retrying.
+1. Confirm the provider authentication mode. For provider-account mode, verify the account under Settings › Model Providers and its model entitlement.
+2. For API-key mode, connect the provider's key under Settings › Model Providers (an `opencode-go/*` model also needs an active Go subscription on the OpenCode key). A key saved as a scoped secret under a provider key name is ignored.
+3. New credentials reach new sandboxes only; start a new session or wait for the current sandbox to stop before retrying.
 4. For a Kimi Coding Plan model, an older prebuilt image may not list it. Rebuild the image (see [Prebuilt images](/configure/prebuilt-images)), then start a new session; an existing session keeps its sandbox's model list.
 
 See [Secrets](/configure/secrets).
@@ -114,11 +114,11 @@ Cause: the account's OAuth grant was revoked, expired, or rotated elsewhere ("To
 
 Check, in order:
 
-1. Open Settings › Accounts and use **Reconnect** on the account. Reconnect must use the same provider identity; a different identity needs a new account.
+1. Open Settings › Model Providers and use **Reconnect** on the account. Reconnect must use the same provider identity; a different identity needs a new account.
 2. For Claude Agent sessions, a disabled account fails the prompt with reconnect guidance; an archived account cannot be recovered for that session, so start a new one.
 3. Send the follow-up. A new sandbox picks up the refreshed credential.
 
-See [Provider accounts](/models/provider-accounts).
+See [Model providers](/models/provider-accounts).
 
 </Accordion>
 

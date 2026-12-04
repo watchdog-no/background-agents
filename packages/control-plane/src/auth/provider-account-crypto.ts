@@ -112,12 +112,20 @@ export function encryptProviderAuthorizationPayload(
   return encryptPayload(payload, encryptionKey, authorizationAdditionalData(context));
 }
 
+// The decrypt wrappers `return await`: decryptPayload can reject before its first await, and
+// returning that promise unawaited lets workerd report the rejection as unhandled before the
+// caller's handler is attached.
 export async function decryptProviderAccountPayload(
   encrypted: string,
   encryptionKey: string,
   context: ProviderAccountCryptoContext
 ): Promise<unknown> {
-  return decryptPayload(encrypted, encryptionKey, additionalData(context), "provider credential");
+  return await decryptPayload(
+    encrypted,
+    encryptionKey,
+    additionalData(context),
+    "provider credential"
+  );
 }
 
 export async function decryptProviderAuthorizationPayload(
@@ -125,7 +133,7 @@ export async function decryptProviderAuthorizationPayload(
   encryptionKey: string,
   context: ProviderAuthorizationCryptoContext
 ): Promise<unknown> {
-  return decryptPayload(
+  return await decryptPayload(
     encrypted,
     encryptionKey,
     authorizationAdditionalData(context),

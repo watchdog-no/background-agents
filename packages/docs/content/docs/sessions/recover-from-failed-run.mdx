@@ -70,11 +70,11 @@ Every harness holds follow-ups until the running turn completes, so stopping fir
 
 Symptoms: "Token refresh failed", "Model not found", or a prompt that fails in the queue with reconnect guidance.
 
-1. For a provider account (OpenAI, xAI, Anthropic under the Claude Agent harness), open Settings › Accounts and use **Reconnect** on the account. Reconnect must authenticate the same provider identity; if the identity changed, connect a new account. A Claude Agent session whose account was archived cannot be reconnected; start a new session.
-2. For API-key mode, add the provider's key under Settings › Secrets in the session's scope (global, the repository, or the environment). New secrets apply to new sandboxes only, so send a prompt after the current sandbox has stopped or start a new session.
+1. For a provider account (OpenAI, xAI, Anthropic under the Claude Agent harness), open Settings › Model Providers and use **Reconnect** on the account. Reconnect must authenticate the same provider identity; if the identity changed, connect a new account. A Claude Agent session whose account was archived cannot be reconnected; start a new session.
+2. For API-key mode, connect the provider's key under Settings › Model Providers. New keys apply to new sandboxes only, so send a prompt after the current sandbox has stopped or start a new session.
 3. Send the follow-up.
 
-See [Provider accounts](/models/provider-accounts) and [Secrets](/configure/secrets).
+See [Model providers](/models/provider-accounts) and [Secrets](/configure/secrets).
 
 ## Fix a setup script or image build
 

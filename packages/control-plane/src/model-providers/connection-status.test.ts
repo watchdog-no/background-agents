@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { MODEL_PROVIDERS } from "@open-inspect/shared/model-providers";
 import type { SqlDatabase, SqlResult, SqlStatement } from "../db/sql-database";
-import { getConnectedProviderIds, getModelProviderConnectionStatuses } from "./connection-status";
+import {
+  getConnectedProviderIds,
+  getModelProviderConnectionStatuses,
+  secretHint,
+} from "./connection-status";
 
 function database(input: {
   accounts?: Array<{ provider: string; accounts: number }>;
-  secrets?: string[];
+  apiKeys?: string[];
   fail?: boolean;
 }): SqlDatabase {
   return {
@@ -17,9 +21,9 @@ function database(input: {
         },
         async all<T = Record<string, unknown>>(): Promise<SqlResult<T>> {
           if (input.fail) throw new Error("d1 unavailable");
-          const rows = sql.includes("model_provider_accounts")
-            ? (input.accounts ?? [])
-            : (input.secrets ?? []).map((key) => ({ key }));
+          const rows = sql.includes("auth_kind = 'api_key'")
+            ? (input.apiKeys ?? []).map((provider) => ({ provider }))
+            : (input.accounts ?? []);
           return { results: rows as T[], meta: { changes: 0 } };
         },
         async run() {
@@ -60,24 +64,21 @@ describe("getModelProviderConnectionStatuses", () => {
     expect(statuses.find((s) => s.id === "deepseek")?.subscription).toBeNull();
   });
 
-  it("detects API keys by global secret name, shared across providers using one key", async () => {
+  it("detects API keys by provider store rows, per provider", async () => {
     const statuses = await getModelProviderConnectionStatuses(
-      database({ secrets: ["OPENCODE_API_KEY", "UNRELATED"] }),
+      database({ apiKeys: ["opencode"] }),
       {}
     );
-    const configured = statuses.filter((s) => s.apiKey?.configured).map((s) => s.id);
-    expect(configured).toEqual(["opencode", "opencode-go"]);
-    expect(await getConnectedProviderIds(database({ secrets: ["OPENCODE_API_KEY"] }), {})).toEqual([
-      "opencode",
-      "opencode-go",
+    expect(statuses.filter((s) => s.apiKey?.configured).map((s) => s.id)).toEqual(["opencode"]);
+    expect(await getConnectedProviderIds(database({ apiKeys: ["deepseek"] }), {})).toEqual([
+      "deepseek",
     ]);
   });
 
   it("includes noop only when enabled", async () => {
-    const enabled = await getModelProviderConnectionStatuses(
-      database({ secrets: ["NOOP_API_KEY"] }),
-      { ENABLE_NOOP_PROVIDER: "true" }
-    );
+    const enabled = await getModelProviderConnectionStatuses(database({ apiKeys: ["noop"] }), {
+      ENABLE_NOOP_PROVIDER: "true",
+    });
     expect(enabled.find((s) => s.id === "noop")).toEqual({
       id: "noop",
       subscription: null,
@@ -89,5 +90,33 @@ describe("getModelProviderConnectionStatuses", () => {
     await expect(getModelProviderConnectionStatuses(database({ fail: true }), {})).rejects.toThrow(
       "d1 unavailable"
     );
+  });
+});
+
+describe("secretHint", () => {
+  it("shows the structural prefix, three characters, and the last four", () => {
+    expect(secretHint(`sk-ant-svc-1YB${"x".repeat(80)}uQAA`)).toBe("sk-ant-svc-1YB...uQAA");
+    expect(secretHint(`sk-proj-AbC${"x".repeat(40)}9z9z`)).toBe("sk-proj-AbC...9z9z");
+  });
+
+  it("gives no hint for short keys or keys without a prefix", () => {
+    expect(secretHint("sk-short-1234567890")).toBeUndefined();
+    expect(secretHint("a".repeat(40))).toBeUndefined();
+  });
+
+  it("supports the known provider prefixes", () => {
+    expect(secretHint(`sk-ant-api03-AbC${"x".repeat(60)}9z9z`)).toBe("sk-ant-api03-AbC...9z9z");
+    expect(secretHint(`sk-AbC${"x".repeat(40)}9z9z`)).toBe("sk-AbC...9z9z");
+    expect(secretHint(`xai-AbC${"x".repeat(40)}9z9z`)).toBe("xai-AbC...9z9z");
+  });
+
+  it("does not treat a separator inside random characters as a prefix", () => {
+    expect(secretHint("abcdefghijklmno_pqrstuvw")).toBeUndefined();
+    expect(secretHint(`abcdefghijklmno_${"x".repeat(40)}`)).toBeUndefined();
+    expect(secretHint(`AbCdEf-${"x".repeat(40)}`)).toBeUndefined();
+  });
+
+  it("gives no hint when too few characters would stay hidden", () => {
+    expect(secretHint(`sk-${"x".repeat(21)}`)).toBeUndefined();
   });
 });

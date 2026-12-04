@@ -7,7 +7,21 @@
  * return surface rather than the fakes.
  */
 import { TEST_MODELS } from "@open-inspect/shared/models";
-import { describe, it, expect } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+import type { ModelProviderId } from "@open-inspect/shared/model-providers";
+import type { Env } from "../types";
+
+const storedProviderKeys = vi.hoisted(
+  () => new Map<string, { fields: Record<string, string | Record<string, string>> }>()
+);
+const unreadableProviderKeys = vi.hoisted(() => new Set<string>());
+vi.mock("../db/provider-api-keys", () => ({
+  listConfiguredApiKeyProviders: async () => [...storedProviderKeys.keys()],
+  readProviderApiKey: async (_db: unknown, _env: unknown, provider: string) => {
+    if (unreadableProviderKeys.has(provider)) throw new Error("decryption failed");
+    return storedProviderKeys.get(provider) ?? null;
+  },
+}));
 import { UserEnvResolver } from "./user-env-resolver";
 import { resolveSessionRepoId } from "./repo-id-resolution";
 import {
@@ -25,6 +39,12 @@ import type { SessionProviderAuthMode } from "@open-inspect/shared/types/provide
 import type { SessionRepositoryRow, SessionRow } from "./types";
 
 const ENCRYPTION_KEY = generateEncryptionKey();
+
+function storeProviderKey(provider: ModelProviderId, envVar: string, value: string) {
+  storedProviderKeys.set(provider, { fields: { [envVar]: value } });
+}
+
+beforeEach(() => storedProviderKeys.clear());
 
 // ---------------------------------------------------------------------------
 // Fakes
@@ -307,6 +327,7 @@ function makeHarness(
     },
     durableObjectId: "do-id-fallback",
     repoSecretsEncryptionKey: options.encryptionKey ?? ENCRYPTION_KEY,
+    env: {} as Env,
     secretsCapEnforcement: options.capEnforcement,
     log,
   });
@@ -359,8 +380,8 @@ describe("UserEnvResolver", () => {
     it("drops OpenAI endpoint overrides for a Codex session but keeps the API key", async () => {
       const h = makeHarness({ session: sessionRow({ harness: "codex" }) });
       h.db.providerAuthRows = providerAuthRows(API_KEY_MODES);
+      storeProviderKey("openai", "OPENAI_API_KEY", "sk-user");
       h.db.globalSecretRows = await secretRows({
-        OPENAI_API_KEY: "sk-user",
         OPENAI_BASE_URL: "https://proxy.example",
         KEEP: "1",
       });
@@ -369,6 +390,62 @@ describe("UserEnvResolver", () => {
         OPENAI_API_KEY: "sk-user",
         KEEP: "1",
       });
+    });
+  });
+
+  describe("provider credentials", () => {
+    it("injects stored API keys and ignores scoped secrets with provider env names", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(API_KEY_MODES);
+      storeProviderKey("anthropic", "ANTHROPIC_API_KEY", "stored");
+      storeProviderKey("deepseek", "DEEPSEEK_API_KEY", "ds-stored");
+      h.db.globalSecretRows = await secretRows({
+        ANTHROPIC_API_KEY: "legacy-global",
+        DEEPSEEK_API_KEY: "legacy-global",
+        KEEP: "1",
+      });
+
+      await expect(h.resolver.getUserEnvVars()).resolves.toEqual({
+        ANTHROPIC_API_KEY: "stored",
+        DEEPSEEK_API_KEY: "ds-stored",
+        KEEP: "1",
+      });
+      expect(await h.resolver.getProviderAuthenticationError("anthropic/model")).toBeNull();
+    });
+
+    it("skips a stored key that cannot be decrypted and still injects the others", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(API_KEY_MODES);
+      storeProviderKey("anthropic", "ANTHROPIC_API_KEY", "stored");
+      storeProviderKey("deepseek", "DEEPSEEK_API_KEY", "ds-stored");
+      unreadableProviderKeys.add("deepseek");
+      try {
+        await expect(h.resolver.getUserEnvVars()).resolves.toEqual({
+          ANTHROPIC_API_KEY: "stored",
+        });
+      } finally {
+        unreadableProviderKeys.clear();
+      }
+    });
+
+    it("strips scoped provider secrets when nothing is stored and reports the auth error", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(API_KEY_MODES);
+      h.db.globalSecretRows = await secretRows({ ANTHROPIC_API_KEY: "legacy-global" });
+
+      await expect(h.resolver.getUserEnvVars()).resolves.toBeUndefined();
+      expect(await h.resolver.getProviderAuthenticationError("anthropic/model")).toContain(
+        "Model Providers"
+      );
+    });
+
+    it("does not inject a stored key for a provider bound to a connected account", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows({ ...API_KEY_MODES, openai: "provider_account" });
+      storeProviderKey("openai", "OPENAI_API_KEY", "stored");
+
+      const env = await h.resolver.getUserEnvVars();
+      expect(env).toEqual({ OPENAI_OAUTH_MANAGED: "1" });
     });
   });
 
@@ -404,10 +481,10 @@ describe("UserEnvResolver", () => {
           [provider]: "legacy_scoped_oauth",
         });
         const prefix = provider.toUpperCase();
+        storeProviderKey(provider, `${prefix}_API_KEY`, "team-api-key");
         h.db.teamSecretRowsById.set(
           "team_a",
           await secretRows({
-            [`${prefix}_API_KEY`]: "team-api-key",
             [`${prefix}_OAUTH_REFRESH_TOKEN`]: "unreadable-team-token",
           })
         );
@@ -415,12 +492,7 @@ describe("UserEnvResolver", () => {
           [`${prefix}_API_KEY`]: "team-api-key",
         });
         expect(await h.resolver.getProviderAuthenticationError(`${provider}/model`)).toBeNull();
-        h.db.teamSecretRowsById.set(
-          "team_a",
-          await secretRows({
-            [`${prefix}_OAUTH_REFRESH_TOKEN`]: "unreadable-team-token",
-          })
-        );
+        storedProviderKeys.clear();
         expect(await h.resolver.getProviderAuthenticationError(`${provider}/model`)).toContain(
           "authentication"
         );
@@ -436,17 +508,12 @@ describe("UserEnvResolver", () => {
         h.db.globalSecretRows = await secretRows({
           XAI_OAUTH_REFRESH_TOKEN: "readable-global-token",
         });
+        storeProviderKey("xai", "XAI_API_KEY", "stored-key");
         h.db.teamSecretRowsById.set(
           "team_a",
-          await secretRows({
-            XAI_API_KEY: "team-key",
-            XAI_OAUTH_REFRESH_TOKEN: "unreadable-team-token",
-          })
+          await secretRows({ XAI_OAUTH_REFRESH_TOKEN: "unreadable-team-token" })
         );
-        expect(await h.resolver.getUserEnvVars()).toEqual({
-          XAI_OAUTH_MANAGED: "1",
-          OPENINSPECT_USER_XAI_API_KEY: "team-key",
-        });
+        expect(await h.resolver.getUserEnvVars()).toEqual({ XAI_OAUTH_MANAGED: "1" });
       }
     );
 
@@ -702,10 +769,23 @@ describe("UserEnvResolver", () => {
       }
     );
 
-    it("returns null for non-subscription providers", async () => {
+    it("returns null for providers without a subscription method", async () => {
       const h = makeHarness();
       h.db.providerAuthRows = providerAuthRows(API_KEY_MODES);
 
+      await expect(
+        h.resolver.getProviderAuthenticationError("deepseek/deepseek-chat")
+      ).resolves.toBeNull();
+    });
+
+    it("requires a stored key for an api_key Anthropic session", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(API_KEY_MODES);
+
+      await expect(
+        h.resolver.getProviderAuthenticationError("anthropic/claude-sonnet-4-5")
+      ).resolves.toContain("Model Providers");
+      storeProviderKey("anthropic", "ANTHROPIC_API_KEY", "stored");
       await expect(
         h.resolver.getProviderAuthenticationError("anthropic/claude-sonnet-4-5")
       ).resolves.toBeNull();

@@ -34,6 +34,31 @@ describe("provider connection status", () => {
     expect(connectedProviderIds(statuses)).toEqual(["openai", "deepseek"]);
   });
 
+  it("validates a keys list and rejects the old single-key shape", () => {
+    const keyed = {
+      id: "deepseek",
+      subscription: null,
+      apiKey: {
+        configured: true,
+        keys: [
+          {
+            id: "a".repeat(32),
+            displayName: "API key",
+            isDefault: true,
+            fields: { apiKey: { kind: "secret", set: true, last4: "abcd" } },
+          },
+        ],
+      },
+    };
+    expect(modelProviderConnectionStatusSchema.parse(keyed)).toEqual(keyed);
+    expect(
+      modelProviderConnectionStatusSchema.parse({
+        ...keyed,
+        apiKey: { configured: true, displayName: "x", fields: {} },
+      }).apiKey
+    ).toEqual({ configured: true });
+  });
+
   it("validates the wire shape", () => {
     for (const status of statuses) {
       expect(modelProviderConnectionStatusSchema.parse(status)).toEqual(status);

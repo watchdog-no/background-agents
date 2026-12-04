@@ -5,6 +5,8 @@ import {
   HARNESS_IDS,
   checkHarnessCompatibility,
   filterModelsForHarness,
+  getHarnessesForProvider,
+  getHarnessesForProviderAuth,
   getValidHarnessOrDefault,
   getHarnessReasoningConfig,
   harnessSupportsModel,
@@ -244,5 +246,36 @@ describe("Codex pinned native compatibility", () => {
       checkHarnessCompatibility("codex", "openai/gpt-6-sol", { openai: "legacy_scoped_oauth" })
         ?.code
     ).toBe("provider_auth");
+  });
+});
+
+describe("getHarnessesForProvider", () => {
+  it("runs the hidden noop provider on every harness", () => {
+    expect(getHarnessesForProvider("noop")).toEqual([...HARNESS_IDS]);
+  });
+
+  it("derives harnesses from the catalog in HARNESS_IDS order", () => {
+    expect(getHarnessesForProvider("anthropic")).toEqual(["opencode", "claude"]);
+    expect(getHarnessesForProvider("openai")).toEqual(["opencode", "codex"]);
+    expect(getHarnessesForProvider("xai")).toEqual(["opencode"]);
+    expect(getHarnessesForProvider("deepseek")).toEqual(["opencode"]);
+  });
+});
+
+describe("getHarnessesForProviderAuth", () => {
+  it("separates subscription from API key support per harness", () => {
+    expect(getHarnessesForProviderAuth("anthropic", "provider_account")).toEqual(["claude"]);
+    expect(getHarnessesForProviderAuth("anthropic", "api_key")).toEqual(["opencode", "claude"]);
+    expect(getHarnessesForProviderAuth("openai", "provider_account")).toEqual([
+      "opencode",
+      "codex",
+    ]);
+    expect(getHarnessesForProviderAuth("xai", "api_key")).toEqual(["opencode"]);
+  });
+
+  it("runs unlisted providers on their API key under every harness that can run them", () => {
+    expect(getHarnessesForProviderAuth("deepseek", "api_key")).toEqual(["opencode"]);
+    expect(getHarnessesForProviderAuth("deepseek", "provider_account")).toEqual([]);
+    expect(getHarnessesForProviderAuth("noop", "api_key")).toEqual([...HARNESS_IDS]);
   });
 });

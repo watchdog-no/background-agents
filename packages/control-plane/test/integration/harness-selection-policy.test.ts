@@ -6,7 +6,8 @@ import {
   validateHarnessAutomationAuth,
 } from "../../src/harness-admission";
 import { AutomationStore, type AutomationRow } from "../../src/db/automation-store";
-import { GlobalSecretsStore } from "../../src/db/global-secrets";
+import { createCloudflareEnv } from "../../src/cloudflare/platform";
+import { createProviderApiKey } from "../../src/db/provider-api-keys";
 import { cleanD1Tables } from "./cleanup";
 import { resolveSessionProviderAuth } from "../../src/session/provider-account-resolution";
 import {
@@ -17,6 +18,7 @@ import {
   queryDO,
   seedSandboxAuth,
   serviceFetch,
+  sqlDatabase,
 } from "./helpers";
 
 const BROWSER_USER_ID = "11111111111111111111111111111111";
@@ -183,9 +185,13 @@ describe("harness policy with real D1 and Durable Object storage", () => {
 
   describe("prompts", () => {
     async function codexSession(name: string) {
-      await new GlobalSecretsStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY as string).setSecrets({
-        OPENAI_API_KEY: "openai-key",
-      });
+      await createProviderApiKey(
+        sqlDatabase(env.DB),
+        createCloudflareEnv(env),
+        "openai",
+        { OPENAI_API_KEY: "openai-key" },
+        { userId: null }
+      );
       const providerAuth = await resolveSessionProviderAuth(env.DB, {
         harness: "codex",
         unattended: false,

@@ -195,9 +195,9 @@ pytest tests/ -v
 Follow the full deployment guide and generate `TOKEN_ENCRYPTION_KEY` and
 `REPO_SECRETS_ENCRYPTION_KEY`. Terraform generates and persists the independent provider-account
 credential key unless an existing `provider_accounts_encryption_key` override is supplied. After
-deployment, connect subscriptions in **Settings > Provider Accounts**, configure defaults and
-unattended modes, and rebuild every runtime image. Legacy scoped OAuth can coexist with provider
-accounts; defaults affect only sessions created afterward.
+deployment, connect subscriptions in **Settings > Model Providers**, choose each provider's default
+connection, and rebuild every runtime image. Legacy scoped OAuth can coexist with provider accounts;
+defaults affect only sessions created afterward.
 
 For full infrastructure setup, use:
 
@@ -222,7 +222,7 @@ Critical notes before deploy:
   (not `src/app.py`).
 - Modal's legacy `github-app` secret is not required for fresh or restored sandbox Git credentials;
   keep the App private key in the control plane (and the GitHub bot's own bindings when enabled).
-  Retain the required Modal `llm-api-keys` and `internal-api` secret objects.
+  Retain the required Modal `internal-api` secret object.
 - Existing sessions keep their pinned authentication. Remove legacy OAuth keys only after dependent
   legacy-bound sessions are no longer needed.
 

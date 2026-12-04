@@ -2,14 +2,14 @@ import { SELF, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_ENABLED_MODELS } from "@open-inspect/shared/models";
 import { MODEL_PROVIDERS } from "@open-inspect/shared/model-providers";
-import { GlobalSecretsStore } from "../../src/db/global-secrets";
+import { createProviderApiKey } from "../../src/db/provider-api-keys";
 import { cleanD1Tables } from "./cleanup";
-import { serviceFetch } from "./helpers";
+import { serviceFetch, sqlDatabase } from "./helpers";
 
 interface ProviderStatus {
   id: string;
   subscription: { connected: boolean; accounts: number } | null;
-  apiKey: { configured: boolean } | null;
+  apiKey: { configured: boolean; keys?: Array<Record<string, unknown>> } | null;
 }
 
 async function insertAccount(id: string, provider: string, status: string, archivedAt?: number) {
@@ -68,16 +68,46 @@ describe("GET /model-providers", () => {
     });
   });
 
-  it("detects global API key secrets without returning values", async () => {
-    await new GlobalSecretsStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY!).setSecrets({
-      DEEPSEEK_API_KEY: "sk-super-secret-value",
-    });
+  it("detects stored provider API keys without returning secret values", async () => {
+    await createProviderApiKey(
+      sqlDatabase(env.DB),
+      env,
+      "deepseek",
+      { DEEPSEEK_API_KEY: "sk-super-secret-value" },
+      { userId: null }
+    );
     const response = await serviceFetch("https://test.local/model-providers");
     const text = await response.text();
     expect(text).not.toContain("sk-super-secret-value");
     const list = (JSON.parse(text) as { providers: ProviderStatus[] }).providers;
-    expect(list.find((p) => p.id === "deepseek")?.apiKey).toEqual({ configured: true });
+    expect(list.find((p) => p.id === "deepseek")?.apiKey).toEqual({
+      configured: true,
+      keys: [
+        {
+          id: expect.any(String),
+          displayName: "API key",
+          isDefault: true,
+          fields: { DEEPSEEK_API_KEY: { kind: "secret", set: true, last4: "alue" } },
+        },
+      ],
+    });
     expect(list.find((p) => p.id === "openai")?.apiKey).toEqual({ configured: false });
+  });
+
+  it("omits the key list for callers without provider_accounts.read", async () => {
+    await createProviderApiKey(
+      sqlDatabase(env.DB),
+      env,
+      "deepseek",
+      { DEEPSEEK_API_KEY: "sk-super-secret-value" },
+      { userId: null }
+    );
+    const response = await serviceFetch("https://test.local/model-providers", {
+      as: { userId: "66666666666666666666666666666666", role: "viewer" },
+    });
+    expect(response.status).toBe(200);
+    const list = (await response.json<{ providers: ProviderStatus[] }>()).providers;
+    expect(list.find((p) => p.id === "deepseek")?.apiKey).toEqual({ configured: true });
   });
 
   it("is readable by the bots that read model preferences", async () => {
@@ -101,9 +131,13 @@ describe("GET /model-preferences connectedProviders", () => {
 
   it("lists providers connected by subscription or API key", async () => {
     await insertAccount("a1", "openai", "active");
-    await new GlobalSecretsStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY!).setSecrets({
-      DEEPSEEK_API_KEY: "sk-x",
-    });
+    await createProviderApiKey(
+      sqlDatabase(env.DB),
+      env,
+      "deepseek",
+      { DEEPSEEK_API_KEY: "sk-x" },
+      { userId: null }
+    );
     const response = await serviceFetch("https://test.local/model-preferences?strict=true");
     expect(response.status).toBe(200);
     const body = await response.json<{ connectedProviders: string[] }>();

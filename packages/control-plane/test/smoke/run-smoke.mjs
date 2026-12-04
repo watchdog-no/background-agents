@@ -95,7 +95,13 @@ async function createSession() {
   // off the network. Repository resolution has its own coverage.
   const { status, body } = await signedFetch("/sessions", {
     method: "POST",
-    body: { name: "compose smoke", actorEmail: ACTOR_EMAIL, actorDisplayName: "Compose Smoke" },
+    body: {
+      name: "compose smoke",
+      // The noop provider needs no stored API key; the stand-in calls no provider.
+      model: "noop/default",
+      actorEmail: ACTOR_EMAIL,
+      actorDisplayName: "Compose Smoke",
+    },
   });
   if (status !== 201) fail(`session create returned ${status}`, body);
   if (!body?.sessionId) fail("session create returned no sessionId", body);

@@ -22,13 +22,13 @@ The **xAI / SuperGrok** group is disabled by default. An administrator must enab
 
 ### Step 1: Connect SuperGrok
 
-1. Open **Settings > Provider Accounts**.
-2. Choose **Add account > SuperGrok**.
+1. Open **Settings > Model Providers**.
+2. In the **xAI / SuperGrok** card, choose **Connect SuperGrok subscription**.
 3. Open the xAI device authorization page and approve access with the displayed code.
 4. Keep the dialog open until Open-Inspect confirms the connection.
 
-Open-Inspect creates the account as **SuperGrok account** by default. Use **Rename** afterward if
-you need to distinguish multiple subscriptions.
+Open-Inspect creates the account as **SuperGrok account** by default. Use the pencil icon next to
+the name afterward if you need to distinguish multiple subscriptions.
 
 The refresh token is returned directly to the control plane and encrypted there. It is never shown
 in the browser or copied through the sandbox. Provider accounts are installation-wide and available
@@ -36,9 +36,10 @@ to every admitted user in the deployment.
 
 ### Step 2: Configure Defaults
 
-Choose an xAI **Default account** in **Settings > Provider Accounts**. Set **Unattended mode** to
-**Use default account** for Slack, GitHub, Linear, and unpinned automation runs to use SuperGrok, or
-choose **Use API key** to retain the metered API-key path for unattended launches.
+In **Settings > Model Providers**, choose **Make default** on the SuperGrok account. Interactive
+sessions that follow provider policy, and Slack, GitHub, Linear, and unpinned automation runs, then
+use SuperGrok. To default to the metered API-key path, choose **Make default** on an xAI API-key row
+instead. The default applies to interactive and unattended sessions alike.
 
 Defaults affect newly created sessions only. Existing sessions keep their pinned provider-account,
 API-key, or `legacy_scoped_oauth` mode. When a new session has no explicit selection or xAI default,
@@ -114,8 +115,8 @@ The xAI group is opt-in and is not part of the default enabled model set.
 
 ### Session uses API-key mode unexpectedly
 
-Inspect the session or automation authentication selector and verify the xAI default and unattended
-mode. Without a default or explicit choice, new sessions preserve legacy scoped behavior.
+Inspect the session or automation authentication selector and verify the xAI default connection and
+default API key. Without a default or explicit choice, new sessions preserve legacy scoped behavior.
 
 ### `xAI token refresh failed: unauthorized` or `invalid_grant`
 

@@ -64,9 +64,9 @@ sequenceDiagram
 
 ## Model keys
 
-The EC2 provider passes no deployment-wide model key to sandboxes. Add the keys for the models you
-plan to use (`ANTHROPIC_API_KEY` for Claude, for example) as **global secrets** in Settings ›
-Secrets. See [Secrets Management](SECRETS.md).
+The EC2 provider passes no deployment-wide model key to sandboxes. Connect the providers for the
+models you plan to use (Anthropic for Claude, for example) under **Settings > Model Providers**. See
+[Secrets Management](SECRETS.md).
 
 ## Setup with the AWS Terraform environments
 

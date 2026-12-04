@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   subscriptionProviderIdSchema,
   type ProviderAuthMode,
@@ -32,3 +33,16 @@ export function assertProviderAuthSelection(
     throw new Error(`Invalid ${provider} provider auth selection`);
   }
 }
+
+/**
+ * Credential schema version of API-key connections. Distinct from the
+ * subscription adapters' versions: an api_key row never reaches an adapter.
+ */
+export const API_KEY_CREDENTIAL_SCHEMA_VERSION = 100;
+
+export const apiKeyCredentialPayloadSchema = z.object({
+  kind: z.literal("api_key"),
+  fields: z.record(z.string(), z.union([z.string(), z.record(z.string(), z.string())])),
+});
+
+export type ApiKeyCredentialPayload = z.infer<typeof apiKeyCredentialPayloadSchema>;

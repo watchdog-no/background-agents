@@ -23,7 +23,6 @@ module "environment" {
   enable_github_bot                = var.enable_github_bot
   enable_slack_bot                 = var.enable_slack_bot
   enable_linear_bot                = var.enable_linear_bot
-  anthropic_api_key                = var.anthropic_api_key
   provider_accounts_encryption_key = var.provider_accounts_encryption_key
   modal_api_secret                 = var.modal_api_secret
   daytona_api_url                  = var.daytona_api_url

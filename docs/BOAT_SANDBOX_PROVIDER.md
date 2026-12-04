@@ -316,9 +316,9 @@ Terraform passes these provider-level values to the control plane:
 be finalized and reclaimed; `BOAT_BASE_SNAPSHOT` and `BOAT_SANDBOX_TYPE` follow the active provider.
 
 Model credentials are not among them: Boat sandboxes take every LLM API key from Open-Inspect's
-secrets settings, so add `ANTHROPIC_API_KEY` there for Claude models and the equivalent key for any
-other provider you use. The runtime also receives repository credentials from Open-Inspect for Git
-operations. See [SECRETS.md](./SECRETS.md).
+provider store, so connect each provider you use (Anthropic for Claude models, for example) under
+**Settings > Model Providers**. The runtime also receives repository credentials from Open-Inspect
+for Git operations. See [SECRETS.md](./SECRETS.md).
 
 Secrets named like Boat's own variables (`ASCII_TOKEN`, `ASCII_API_URL`, `AGENT_ID`, `PRODUCT_MODE`,
 `ENVIRONMENT_ID`, `BOAT_ID`, `SERVICE_PREVIEW_TOKEN`, `BOAT_CLI_TOKEN`) cannot be delivered to a
@@ -380,9 +380,9 @@ debugging Boat.
 
 ### LLM/API Key Problems
 
-Boat sandboxes get every model credential from Open-Inspect's secrets settings. If OpenCode reports
-a model or provider error, confirm the key for the selected model is saved at a scope the session
-inherits, and that the model is available for that account.
+Boat sandboxes get model credentials from **Settings > Model Providers**, not from scoped secrets.
+If OpenCode reports a model or provider error, confirm the selected model's provider is connected
+there, and that the model is available for that account.
 
 ## References
 

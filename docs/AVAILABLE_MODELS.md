@@ -3,16 +3,17 @@
 Open-Inspect exposes these models in the model picker and integration preferences. The default
 enabled set includes Anthropic and OpenAI models. xAI / SuperGrok, OpenCode Zen, OpenCode Go, Kimi
 Coding Plan, Z.AI Coding Plan, and DeepSeek models are available but must be enabled in **Settings >
-Models**. OpenAI and SuperGrok subscriptions are configured in **Settings > Provider Accounts**;
+Models**. OpenAI and SuperGrok subscriptions are configured in **Settings > Model Providers**;
 OpenCode Zen and OpenCode Go require `OPENCODE_API_KEY`; Kimi Coding Plan requires `KIMI_API_KEY`;
 Z.AI Coding Plan requires `ZHIPU_API_KEY`; DeepSeek requires `DEEPSEEK_API_KEY`.
 
 OpenAI, xAI and Anthropic session selectors offer provider policy, any active connected account, and
-API-key mode. Automation editors can resolve defaults on each run or pin an account/API-key choice.
-Unattended Slack, GitHub, Linear, and unpinned automation launches follow the provider's configured
-unattended mode. For Anthropic that policy reaches only Claude Agent sessions. GitHub and Linear
-launches run on the harness chosen in their integration settings, and Slack launches on the user's
-App Home harness or the Slack setting, OpenCode by default. An OpenCode launch uses the API key.
+a specific API key. Automation editors can resolve defaults on each run or pin an account or key.
+Slack, GitHub, Linear, and unpinned automation launches use the provider's default connection. For
+Anthropic a default account reaches only Claude Agent sessions; a default API key reaches every
+harness. GitHub and Linear launches run on the harness chosen in their integration settings, and
+Slack launches on the user's App Home harness or the Slack setting, OpenCode by default. An OpenCode
+launch uses the API key.
 
 ## Harnesses
 

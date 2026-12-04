@@ -13,6 +13,8 @@ export interface AutomationModelProviderAuthRow {
   provider: string;
   auth_mode: ProviderAuthMode;
   provider_account_id: string | null;
+  /** The selected API key; null with auth_mode = 'api_key' means the default API key. */
+  api_key_account_id?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -27,7 +29,9 @@ export function toProviderSelections(
         row.provider,
         row.auth_mode === "provider_account"
           ? { mode: row.auth_mode, accountId: row.provider_account_id }
-          : { mode: row.auth_mode },
+          : row.api_key_account_id
+            ? { mode: row.auth_mode, accountId: row.api_key_account_id }
+            : { mode: row.auth_mode },
       ];
     })
   );
@@ -46,14 +50,16 @@ export class AutomationModelProviderAuthStore {
       this.db
         .prepare(
           `INSERT INTO automation_model_provider_auth
-           (automation_id, provider, auth_mode, provider_account_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?)`
+           (automation_id, provider, auth_mode, provider_account_id, api_key_account_id,
+            created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           automationId,
           provider,
           selection.mode,
           selection.mode === "provider_account" ? selection.accountId : null,
+          selection.mode === "api_key" ? (selection.accountId ?? null) : null,
           now,
           now
         )

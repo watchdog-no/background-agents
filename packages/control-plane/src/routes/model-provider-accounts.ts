@@ -1,3 +1,11 @@
+import {
+  apiKeyFieldsSchema,
+  getModelProvider,
+  type ApiKeyFieldValue,
+  type ModelProviderDefinition,
+  type ModelProviderId,
+} from "@open-inspect/shared/model-providers";
+import { isNoopProviderEnabled } from "@open-inspect/shared/models";
 import { parseBody } from "./body";
 import { readBoundedBytes } from "../http/bounded-body";
 import { withinProviderAccessDeadline } from "../auth/provider-access-deadline";
@@ -8,6 +16,7 @@ import {
   connectModelProviderAccountRequestSchema,
   modelProviderAccountDisplayNameSchema,
   modelProviderAccountDefaultRequestSchema,
+  modelProviderDefaultApiKeyRequestSchema,
   modelProviderAccountStatusSchema,
   reconnectModelProviderAccountRequestSchema,
   startProviderAuthorizationCodeRequestSchema,
@@ -24,6 +33,19 @@ import {
   ModelProviderAccountBroker,
   ModelProviderAccountBrokerError,
 } from "../auth/model-provider-account-broker";
+import { validateProviderApiKey } from "../auth/provider-api-key-validators";
+import { getModelProviderConnectionStatusesWithFields } from "../model-providers/connection-status";
+import {
+  ProviderApiKeyConflictError,
+  ProviderApiKeyNotFoundError,
+  apiKeyExists,
+  createProviderApiKey,
+  deleteProviderApiKey,
+  mergeProviderApiKey,
+  renameProviderApiKey,
+  overlayApiKeyFields,
+  readProviderApiKey,
+} from "../db/provider-api-keys";
 import { ModelProviderAccountStore } from "../db/model-provider-accounts";
 import { D1ModelProviderAccountAtomicWriter } from "../db/model-provider-account-atomic-writer";
 import { ProviderCredentialStore } from "../db/provider-account-credentials";
@@ -459,9 +481,40 @@ modelProviderAccountRoutes.get("/model-provider-account-defaults", ACCOUNTS_READ
     json({ defaults: await new ProviderDefaultStore(ctx.db).list() })
   )
 );
+/** Provider whose connections can be a default: any catalog provider this deployment exposes. */
+function defaultableProvider(env: Env, value: string): ModelProviderId | Response {
+  const definition = getModelProvider(value);
+  if (!definition || (definition.hidden && !isNoopProviderEnabled(env))) {
+    return error("Unsupported model provider", 400);
+  }
+  return definition.id;
+}
+
+async function defaultOperation(ctx: RequestContext, operation: () => Promise<Response>) {
+  try {
+    return await operation();
+  } catch (cause) {
+    if (cause instanceof ProviderAccountSelectionPolicyError) {
+      return error(cause.message, cause.status);
+    }
+    if (cause instanceof ProviderDefaultConstraintError) {
+      return error(cause.message, 409);
+    }
+    logger.error("provider_account.default_update_failed", {
+      event: "provider_account.default_update_failed",
+      request_id: ctx.request_id,
+      trace_id: ctx.trace_id,
+      error: cause instanceof Error ? cause : String(cause),
+    });
+    return error("Provider default could not be updated", 502);
+  }
+}
+
+// The provider's default connection: a subscription account or an API key. Choosing a key also
+// makes it the default API key.
 modelProviderAccountRoutes.put("/model-provider-account-defaults/:provider", ACCOUNTS_MANAGE, (c) =>
-  dispatch(c, async (request, _env, params, ctx) => {
-    const parsedProvider = provider(params.provider);
+  dispatch(c, async (request, env, params, ctx) => {
+    const parsedProvider = defaultableProvider(env, params.provider);
     if (parsedProvider instanceof Response) return parsedProvider;
     const body = await parseBody(
       request,
@@ -470,41 +523,58 @@ modelProviderAccountRoutes.put("/model-provider-account-defaults/:provider", ACC
     );
     if (body instanceof Response) return body;
     const defaults = new ProviderDefaultStore(ctx.db);
-    try {
-      await new ProviderAccountSelectionPolicy(
+    return defaultOperation(ctx, async () => {
+      const policy = new ProviderAccountSelectionPolicy(
         new ModelProviderAccountStore(ctx.db),
-        modelProviderAccountAdapterRegistry
-      ).validateDefault(parsedProvider, body.providerAccountId);
-      await defaults.set(
-        parsedProvider,
-        body.providerAccountId,
-        body.unattendedMode,
-        ctx.principal.userId
+        modelProviderAccountAdapterRegistry,
+        { exists: (provider, keyId) => apiKeyExists(ctx.db, provider, keyId) }
       );
-      return json({ default: await defaults.get(parsedProvider) });
-    } catch (cause) {
-      if (cause instanceof ProviderAccountSelectionPolicyError) {
-        return error(cause.message, cause.status);
+      // A default may be a key or a subscription account; key-only providers have no accounts.
+      const isKey = await apiKeyExists(ctx.db, parsedProvider, body.providerAccountId);
+      if (!isKey && !subscriptionProviderIdSchema.safeParse(parsedProvider).success) {
+        return error(`Default ${parsedProvider} connection was not found`, 404);
       }
-      if (cause instanceof ProviderDefaultConstraintError) {
-        return error(cause.message, 409);
-      }
-      logger.error("provider_account.default_update_failed", {
-        event: "provider_account.default_update_failed",
-        request_id: ctx.request_id,
-        trace_id: ctx.trace_id,
-        error: cause instanceof Error ? cause : String(cause),
+      await policy.validateConnection({ provider: parsedProvider }, body.providerAccountId, {
+        source: "Default",
       });
-      return error("Provider default could not be updated", 502);
-    }
+      await defaults.set(parsedProvider, body.providerAccountId, ctx.principal.userId);
+      return json({ default: await defaults.get(parsedProvider) });
+    });
   })
+);
+// The provider's default API key, used whenever a session needs a key. A default connection that
+// is itself a key follows it.
+modelProviderAccountRoutes.put(
+  "/model-provider-account-defaults/:provider/api-key",
+  ACCOUNTS_MANAGE,
+  (c) =>
+    dispatch(c, async (request, env, params, ctx) => {
+      const parsedProvider = defaultableProvider(env, params.provider);
+      if (parsedProvider instanceof Response) return parsedProvider;
+      const body = await parseBody(
+        request,
+        modelProviderDefaultApiKeyRequestSchema,
+        "Invalid default API key"
+      );
+      if (body instanceof Response) return body;
+      const defaults = new ProviderDefaultStore(ctx.db);
+      return defaultOperation(ctx, async () => {
+        await new ProviderAccountSelectionPolicy(
+          new ModelProviderAccountStore(ctx.db),
+          modelProviderAccountAdapterRegistry,
+          { exists: (provider, keyId) => apiKeyExists(ctx.db, provider, keyId) }
+        ).validateApiKeyUse({ provider: parsedProvider }, body.keyId, "Default");
+        await defaults.setDefaultApiKey(parsedProvider, body.keyId, ctx.principal.userId);
+        return json({ default: await defaults.get(parsedProvider) });
+      });
+    })
 );
 modelProviderAccountRoutes.delete(
   "/model-provider-account-defaults/:provider",
   ACCOUNTS_MANAGE,
   (c) =>
-    dispatch(c, async (_request, _env, params, ctx) => {
-      const parsedProvider = provider(params.provider);
+    dispatch(c, async (_request, env, params, ctx) => {
+      const parsedProvider = defaultableProvider(env, params.provider);
       if (parsedProvider instanceof Response) return parsedProvider;
       await new ProviderDefaultStore(ctx.db).remove(parsedProvider);
       return new Response(null, { status: 204 });
@@ -708,4 +778,167 @@ modelProviderAccountRoutes.post(
   "/sessions/:id/provider-auth/:provider/access-token",
   admit({ ...SCM_AGNOSTIC_SANDBOX_ROUTE, cacheControl: NO_STORE, authorization: NO_AUTHORIZATION }),
   (c) => dispatch(c, handleProviderAccess)
+);
+
+/** Catalog provider with an API-key method that this deployment exposes, or a 400. */
+function apiKeyProvider(env: Env, value: string): ModelProviderDefinition | Response {
+  const definition = getModelProvider(value);
+  if (!definition?.apiKey || (definition.hidden && !isNoopProviderEnabled(env))) {
+    return error("Unsupported model provider", 400);
+  }
+  return definition;
+}
+
+async function providerStatus(env: Env, ctx: RequestContext, definition: ModelProviderDefinition) {
+  const statuses = await getModelProviderConnectionStatusesWithFields(ctx.db, env);
+  return statuses.find((status) => status.id === definition.id);
+}
+
+async function providerStatusResponse(
+  env: Env,
+  ctx: RequestContext,
+  definition: ModelProviderDefinition
+): Promise<Response> {
+  return json({ provider: await providerStatus(env, ctx, definition) });
+}
+
+async function apiKeyOperation(ctx: RequestContext, operation: () => Promise<Response>) {
+  try {
+    return await operation();
+  } catch (cause) {
+    if (cause instanceof ProviderApiKeyNotFoundError) return error("API key not found", 404);
+    if (cause instanceof ProviderApiKeyConflictError) return error(cause.message, 409);
+    logger.error("provider_api_key.operation_failed", {
+      event: "provider_api_key.operation_failed",
+      request_id: ctx.request_id,
+      trace_id: ctx.trace_id,
+      error: cause instanceof Error ? cause : String(cause),
+    });
+    return error("Provider API key operation failed", 502);
+  }
+}
+
+// A provider holds any number of API keys; each is its own connection with an id.
+const API_KEYS_PATH = "/model-providers/:provider/api-keys";
+
+modelProviderAccountRoutes.post(API_KEYS_PATH, ACCOUNTS_MANAGE, (c) =>
+  dispatch(c, async (request, env, params, ctx) => {
+    const definition = apiKeyProvider(env, params.provider);
+    if (definition instanceof Response) return definition;
+    const body = await parseBody(
+      request,
+      z.strictObject({
+        fields: apiKeyFieldsSchema(definition, "replace"),
+        displayName: modelProviderAccountDisplayNameSchema.optional(),
+      }),
+      "Invalid API key fields"
+    );
+    if (body instanceof Response) return body;
+    return apiKeyOperation(ctx, async () => {
+      const keyId = await createProviderApiKey(
+        ctx.db,
+        env,
+        definition.id,
+        body.fields,
+        { userId: ctx.principal.userId },
+        body.displayName
+      );
+      return json({ provider: await providerStatus(env, ctx, definition), keyId }, 201);
+    });
+  })
+);
+modelProviderAccountRoutes.patch(`${API_KEYS_PATH}/:keyId`, ACCOUNTS_MANAGE, (c) =>
+  dispatch(c, async (request, env, params, ctx) => {
+    const definition = apiKeyProvider(env, params.provider);
+    if (definition instanceof Response) return definition;
+    const keyId = accountId(params.keyId);
+    if (keyId instanceof Response) return keyId;
+    const body = await parseBody(
+      request,
+      z
+        .strictObject({
+          fields: apiKeyFieldsSchema(definition, "merge").optional(),
+          displayName: modelProviderAccountDisplayNameSchema.optional(),
+        })
+        .refine((value) => value.fields !== undefined || value.displayName !== undefined),
+      "Invalid API key fields"
+    );
+    if (body instanceof Response) return body;
+    const actor = { userId: ctx.principal.userId };
+    return apiKeyOperation(ctx, async () => {
+      if (body.fields) {
+        await mergeProviderApiKey(
+          ctx.db,
+          env,
+          definition.id,
+          keyId,
+          body.fields,
+          actor,
+          body.displayName
+        );
+      } else {
+        await renameProviderApiKey(ctx.db, env, definition.id, keyId, body.displayName!, actor);
+      }
+      return providerStatusResponse(env, ctx, definition);
+    });
+  })
+);
+modelProviderAccountRoutes.delete(`${API_KEYS_PATH}/:keyId`, ACCOUNTS_MANAGE, (c) =>
+  dispatch(c, async (_request, env, params, ctx) => {
+    const definition = apiKeyProvider(env, params.provider);
+    if (definition instanceof Response) return definition;
+    const keyId = accountId(params.keyId);
+    if (keyId instanceof Response) return keyId;
+    return apiKeyOperation(ctx, async () =>
+      (await deleteProviderApiKey(ctx.db, env, definition.id, keyId))
+        ? new Response(null, { status: 204 })
+        : error("API key not found", 404)
+    );
+  })
+);
+
+const verifyBodySchema = (definition: ModelProviderDefinition) =>
+  z.strictObject({ fields: apiKeyFieldsSchema(definition, "merge").optional() });
+
+/** Check a complete field set against the provider; the response never carries the secret. */
+async function verifyFields(
+  definition: ModelProviderDefinition,
+  fields: Record<string, ApiKeyFieldValue>
+): Promise<Response> {
+  const complete = apiKeyFieldsSchema(definition, "replace").safeParse(fields);
+  if (!complete.success) return error("Invalid API key fields", 400);
+  return json(await validateProviderApiKey(definition.id, complete.data));
+}
+
+// An unsaved key, as typed into the Add dialog.
+modelProviderAccountRoutes.post(`${API_KEYS_PATH}/verify`, ACCOUNTS_MANAGE, (c) =>
+  dispatch(c, async (request, env, params, ctx) => {
+    const definition = apiKeyProvider(env, params.provider);
+    if (definition instanceof Response) return definition;
+    const body = await parseBody(
+      request,
+      z.strictObject({ fields: apiKeyFieldsSchema(definition, "merge") }),
+      "Invalid API key fields"
+    );
+    if (body instanceof Response) return body;
+    return apiKeyOperation(ctx, () =>
+      verifyFields(definition, overlayApiKeyFields({}, body.fields))
+    );
+  })
+);
+// A stored key, optionally with unsaved edits overlaid.
+modelProviderAccountRoutes.post(`${API_KEYS_PATH}/:keyId/verify`, ACCOUNTS_MANAGE, (c) =>
+  dispatch(c, async (request, env, params, ctx) => {
+    const definition = apiKeyProvider(env, params.provider);
+    if (definition instanceof Response) return definition;
+    const keyId = accountId(params.keyId);
+    if (keyId instanceof Response) return keyId;
+    const body = await parseBody(request, verifyBodySchema(definition), "Invalid API key fields");
+    if (body instanceof Response) return body;
+    return apiKeyOperation(ctx, async () => {
+      const stored = await readProviderApiKey(ctx.db, env, definition.id, keyId);
+      if (!stored) return error("API key not found", 404);
+      return verifyFields(definition, overlayApiKeyFields(stored.fields, body.fields ?? {}));
+    });
+  })
 );

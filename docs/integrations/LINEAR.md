@@ -207,8 +207,8 @@ an incompatible pair at that level. Save validation does not check the merged gl
 pair; a cross-level mismatch is refused at launch.
 
 For successful launches, the "Creating coding session" activity names the harness. On Claude Agent,
-Linear sessions follow the provider's **Automated authentication** policy and may use a connected
-Claude account; see [Claude Agent](../CLAUDE_AGENT.md#linear-sessions).
+Linear sessions use the provider's **Default** connection and may use a connected Claude account;
+see [Claude Agent](../CLAUDE_AGENT.md#linear-sessions).
 
 Linear user preferences are currently admin/API-managed, not set from a self-service Linear screen.
 

@@ -305,7 +305,7 @@ describe("team secrets routes", () => {
     expect(await store.getDecryptedSecrets(teamId)).toEqual({ TOKEN: "original-sensitive-value" });
   });
 
-  it("returns validation errors for the key cap and invalid delete keys", async () => {
+  it("returns a validation error for the key cap", async () => {
     await store.setSecrets(
       teamId,
       Object.fromEntries(
@@ -315,10 +315,8 @@ describe("team secrets routes", () => {
     expect(
       (await request(path("PUT"), { method: "PUT", body: '{"secrets":{"EXTRA":"value"}}' })).status
     ).toBe(400);
-    expect((await request(`/teams/${teamId}/secrets/BAD-KEY`, { method: "DELETE" })).status).toBe(
-      400
-    );
-    expect((await request(`/teams/${teamId}/secrets/PATH`, { method: "DELETE" })).status).toBe(400);
+    // Deletes skip key validation so rows with now-reserved names stay removable.
+    expect((await request(`/teams/${teamId}/secrets/PATH`, { method: "DELETE" })).status).toBe(404);
     expect(await store.listSecretKeys(teamId)).toHaveLength(MAX_SECRETS_PER_SCOPE);
   });
 

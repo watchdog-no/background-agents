@@ -9,6 +9,7 @@ import {
   type HarnessId,
 } from "@open-inspect/shared/harnesses";
 import { ProviderDefaultStore } from "../db/provider-account-defaults";
+import { apiKeyExists } from "../db/provider-api-keys";
 import { ModelProviderAccountStore } from "../db/model-provider-accounts";
 import type { SessionModelProviderAuthInput } from "../model-provider-accounts/provider-auth-contracts";
 import type { SqlDatabase } from "../db/sql-database";
@@ -16,12 +17,15 @@ import { modelProviderAccountAdapterRegistry } from "../auth/model-provider-acco
 import {
   ProviderAccountSelectionPolicy,
   type ProviderAccountAdapterLookup,
+  type ProviderApiKeyLookup,
 } from "../model-provider-accounts/selection-policy";
 
 interface ProviderAccountResolutionStores {
-  defaults: Pick<ProviderDefaultStore, "get">;
+  defaults: Pick<ProviderDefaultStore, "lookup">;
   accounts: Pick<ModelProviderAccountStore, "getById">;
   adapters: ProviderAccountAdapterLookup;
+  /** Whether an id names an active API key of the provider. */
+  apiKeys: ProviderApiKeyLookup;
 }
 
 /**
@@ -54,11 +58,21 @@ export interface ProviderAccountResolutionInput {
   harness: HarnessId;
 }
 
+/**
+ * An api_key resolution. `keyId` is the chosen key; without one the session runs on the
+ * provider's default API key, recorded here so injection decrypts only that key.
+ */
 function apiKey(
   provider: SubscriptionProviderId,
-  selectionSource: string
+  selectionSource: string,
+  keyId?: string | null
 ): SessionModelProviderAuthInput {
-  return { provider, authMode: "api_key", selectionSource };
+  return {
+    provider,
+    authMode: "api_key",
+    selectionSource,
+    ...(keyId ? { apiKeyAccountId: keyId } : {}),
+  };
 }
 
 async function resolveProvider(
@@ -67,18 +81,32 @@ async function resolveProvider(
   stores: ProviderAccountResolutionStores,
   policy: ProviderAccountSelectionPolicy
 ): Promise<SessionModelProviderAuthInput> {
+  const { default: providerDefault, legacyApiKeyOnly } = await stores.defaults.lookup(provider);
+  const defaultKeyId = providerDefault?.defaultApiKeyAccountId ?? null;
   // Preserve the complete routing shape without binding unreachable strict-harness accounts.
   const capabilities = getHarnessCapabilities(input.harness);
   if (
     capabilities.selectionPolicy === "strict" &&
     capabilities.providerAuth[provider] === undefined
   ) {
-    return apiKey(provider, "harness_fallback");
+    return apiKey(provider, "harness_fallback", defaultKeyId);
   }
   const explicit = input.explicit?.[provider];
-  if (explicit?.mode === "api_key") return apiKey(provider, "explicit");
+  if (explicit?.mode === "api_key") {
+    if (explicit.accountId === undefined) return apiKey(provider, "explicit", defaultKeyId);
+    await policy.validateApiKeyUse(
+      { provider, harness: input.harness },
+      explicit.accountId,
+      "Selected"
+    );
+    return apiKey(provider, "explicit", explicit.accountId);
+  }
   if (explicit?.mode === "provider_account") {
-    const account = await policy.validateSelection(provider, explicit.accountId);
+    const account = await policy.validateAccountUse(
+      { provider, harness: input.harness },
+      explicit.accountId,
+      "Selected"
+    );
     return {
       provider,
       authMode: "provider_account",
@@ -87,26 +115,36 @@ async function resolveProvider(
     };
   }
 
-  const providerDefault = await stores.defaults.get(provider);
   if (!providerDefault) {
     // A strict harness has no legacy scoped-OAuth path; with nothing selected it
     // runs on the API key (platform key or user secret), as Anthropic does.
     if (capabilities.selectionPolicy === "strict") return apiKey(provider, "api_key_fallback");
     return noSelectionFallback(provider);
   }
-  if (!harnessSupportsProviderAuth(input.harness, provider, "provider_account")) {
-    return apiKey(provider, "harness_fallback");
+  // A legacy default whose unattended policy was the API key keeps that meaning until converted:
+  // unattended sessions use the default key (none stored: the API-key path), never the subscription.
+  if (input.unattended && legacyApiKeyOnly) {
+    return apiKey(provider, "unattended_policy", defaultKeyId);
   }
-  if (input.unattended && providerDefault.unattendedMode === "api_key") {
-    return apiKey(provider, "unattended_policy");
+  const defaultSource = input.unattended ? "unattended_policy" : "installation_default";
+  // A default connection that is an API key is also the default API key.
+  if (providerDefault.providerAccountId === defaultKeyId) {
+    return apiKey(provider, defaultSource, defaultKeyId);
+  }
+  if (!harnessSupportsProviderAuth(input.harness, provider, "provider_account")) {
+    return apiKey(provider, "harness_fallback", defaultKeyId);
   }
 
-  const account = await policy.validateDefault(provider, providerDefault.providerAccountId);
+  const account = await policy.validateAccountUse(
+    { provider, harness: input.harness },
+    providerDefault.providerAccountId,
+    "Default"
+  );
   return {
     provider,
     authMode: "provider_account",
     providerAccountId: account.id,
-    selectionSource: input.unattended ? "unattended_policy" : "installation_default",
+    selectionSource: defaultSource,
   };
 }
 
@@ -114,7 +152,11 @@ export async function resolveProviderAccountSelections(
   input: ProviderAccountResolutionInput,
   stores: ProviderAccountResolutionStores
 ): Promise<SessionModelProviderAuthInput[]> {
-  const policy = new ProviderAccountSelectionPolicy(stores.accounts, stores.adapters);
+  const policy = new ProviderAccountSelectionPolicy(
+    stores.accounts,
+    stores.adapters,
+    stores.apiKeys
+  );
   return Promise.all(
     SUBSCRIPTION_PROVIDER_IDS.map((provider) => resolveProvider(provider, input, stores, policy))
   );
@@ -128,5 +170,6 @@ export function resolveSessionProviderAuth(
     defaults: new ProviderDefaultStore(db),
     accounts: new ModelProviderAccountStore(db),
     adapters: modelProviderAccountAdapterRegistry,
+    apiKeys: { exists: (provider, keyId) => apiKeyExists(db, provider, keyId) },
   });
 }

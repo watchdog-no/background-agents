@@ -30,10 +30,6 @@ module "modal_app" {
 
   secrets = [
     {
-      name   = "llm-api-keys"
-      values = local.modal_llm_secret_values
-    },
-    {
       name = "internal-api"
       values = {
         MODAL_API_SECRET            = var.modal_api_secret

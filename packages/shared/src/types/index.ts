@@ -359,6 +359,7 @@ export {
   modelProviderAccountsResponseSchema,
   modelProviderAccountDefaultSchema,
   modelProviderAccountDefaultRequestSchema,
+  modelProviderDefaultApiKeyRequestSchema,
   modelProviderAccountDisplayNameSchema,
   modelProviderAccountDefaultsResponseSchema,
   sessionModelProviderAuthSchema,

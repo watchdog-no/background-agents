@@ -9,6 +9,7 @@ import {
   KeyboardIcon,
   KeyIcon,
   ModelIcon,
+  RefreshIcon,
   SparkleIcon,
   TerminalIcon,
 } from "@/components/ui/icons";
@@ -138,10 +139,10 @@ export const SETTINGS_GROUPS = [
         ),
       },
       {
-        id: "provider-accounts",
-        label: "Accounts",
-        description: "Connect model provider subscriptions",
-        keywords: "provider authentication credentials",
+        id: "model-providers",
+        label: "Model Providers",
+        description: "Connect model providers by subscription or API key",
+        keywords: "provider accounts subscription api key authentication credentials",
         icon: KeyIcon,
         visibility: anyOf("provider_accounts.read"),
         panel: lazyPanel(() =>
@@ -323,6 +324,17 @@ export const SETTINGS_GROUPS = [
           )
         ),
       },
+      {
+        id: "migrations",
+        label: "Migrations",
+        description: "Run one-time data migrations",
+        keywords: "migrate upgrade secrets api keys providers",
+        icon: RefreshIcon,
+        visibility: anyOf(allOf("global_secrets.manage", "provider_accounts.manage")),
+        panel: lazyPanel(() =>
+          import("./migrations-settings").then(({ MigrationsSettings }) => MigrationsSettings)
+        ),
+      },
     ],
   },
 ] as const satisfies readonly SettingsGroupDefinition[];
@@ -365,6 +377,18 @@ export function canUseSettingsCapability(
   return typeof predicate === "string"
     ? hasPermission(predicate)
     : predicate.allOf.every(hasPermission);
+}
+
+/** Settings tab ids that were renamed, mapped to their current id so old links keep working. */
+const LEGACY_SETTINGS_TABS: Readonly<Record<string, string>> = {
+  "provider-accounts": "model-providers",
+};
+
+/** Maps a renamed tab id to its current id; any other value is returned unchanged. */
+export function normalizeSettingsTab(value: string | null): string | null {
+  return value !== null && Object.hasOwn(LEGACY_SETTINGS_TABS, value)
+    ? LEGACY_SETTINGS_TABS[value]
+    : value;
 }
 
 /** Selects the requested visible category, or a category the user is allowed to view. */

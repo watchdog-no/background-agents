@@ -368,6 +368,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     resolveRepoId,
     durableObjectId,
     repoSecretsEncryptionKey,
+    env,
     secretsCapEnforcement: env.SECRETS_CAP_ENFORCEMENT,
     log,
   });

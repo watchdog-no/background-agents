@@ -59,7 +59,7 @@ Reasoning efforts and defaults below come from the shared model catalog. A model
 
 ### Anthropic
 
-Runs on OpenCode and Claude Agent. Credential: `ANTHROPIC_API_KEY` as a global secret, or on Claude Agent sessions a connected Claude account (see [Provider accounts](/models/provider-accounts)).
+Runs on OpenCode and Claude Agent. Credential: an Anthropic API key connected under Settings › Model Providers, or on Claude Agent sessions a connected Claude account (see [Model providers](/models/provider-accounts)).
 
 | Model ID                      | Display name      | Reasoning efforts             | Default effort |
 | ----------------------------- | ----------------- | ----------------------------- | -------------- |
@@ -79,7 +79,7 @@ Runs on OpenCode and Claude Agent. Credential: `ANTHROPIC_API_KEY` as a global s
 
 ### OpenAI
 
-Runs on OpenCode, and every model except GPT 5.4 also runs on Codex. Credential: a connected ChatGPT account, or `OPENAI_API_KEY` in the session's secret scope when the session uses API-key mode.
+Runs on OpenCode, and every model except GPT 5.4 also runs on Codex. Credential: a connected ChatGPT account, or a connected OpenAI API key when the session uses API-key mode.
 
 | Model ID               | Display name  | Reasoning efforts                   | Default effort |
 | ---------------------- | ------------- | ----------------------------------- | -------------- |
@@ -117,7 +117,7 @@ On Codex, each model has its own effort list and default: never None, and Max on
 
 ### xAI / SuperGrok
 
-Runs on OpenCode only. Opt-in group. Credential: a connected SuperGrok account, or `XAI_API_KEY` in API-key mode. Entitlement to a given Grok model is decided by xAI for the connected account.
+Runs on OpenCode only. Opt-in group. Credential: a connected SuperGrok account, or a connected xAI API key in API-key mode. Entitlement to a given Grok model is decided by xAI for the connected account.
 
 | Model ID             | Display name   | Reasoning efforts        | Default effort |
 | -------------------- | -------------- | ------------------------ | -------------- |
@@ -128,7 +128,7 @@ Runs on OpenCode only. Opt-in group. Credential: a connected SuperGrok account, 
 
 ### OpenCode Zen
 
-Runs on OpenCode only. Opt-in group. Credential: `OPENCODE_API_KEY` as a global or repository secret. Zen is billed per token.
+Runs on OpenCode only. Opt-in group. Credential: an OpenCode API key connected under Settings › Model Providers. Zen is billed per token.
 
 models.dev also lists a `minimal` effort for the Muse models. Open-Inspect has no `minimal` level, so the Muse entries offer the levels above it.
 
@@ -155,7 +155,7 @@ models.dev also lists a `minimal` effort for the Muse models. Open-Inspect has n
 
 ### OpenCode Go
 
-Runs on OpenCode only. Opt-in group. Credential: the same `OPENCODE_API_KEY` secret as Zen, but the key must carry an active OpenCode Go subscription. Go bills against the subscription's rolling allowance instead of per token, so a key without a Go subscription fails on `opencode-go/*` models while `opencode/*` models keep working.
+Runs on OpenCode only. Opt-in group. Credential: the same OpenCode API key as Zen, but the key must carry an active OpenCode Go subscription. Go bills against the subscription's rolling allowance instead of per token, so a key without a Go subscription fails on `opencode-go/*` models while `opencode/*` models keep working.
 
 <Callout type="warn" title="Rolling allowance and unattended sessions">
   Go usage is capped on three rolling windows: 20% of the monthly allowance per 5 hours, 50% per
@@ -197,7 +197,7 @@ Go also publishes `minimax-m2.5`, but the pinned OpenCode release does not resol
 
 ### Kimi Coding Plan
 
-Runs on OpenCode only. Opt-in group. Credential: a [Kimi Code membership API key](https://www.kimi.com/code/docs/en/) in `KIMI_API_KEY` as a global or repository secret. Requests use Kimi's overseas coding endpoint and the membership plan's allowance, separate from Kimi models billed through OpenCode Go. Model and context-window access depend on the plan: the Highspeed models need Pro or above (Allegretto or above on legacy plans), and a plan without access returns 403. See Kimi's [model requirements](https://www.kimi.com/code/docs/en/kimi-code/models.html).
+Runs on OpenCode only. Opt-in group. Credential: a [Kimi Code membership API key](https://www.kimi.com/code/docs/en/) connected under Settings › Model Providers. Requests use Kimi's overseas coding endpoint and the membership plan's allowance, separate from Kimi models billed through OpenCode Go. Model and context-window access depend on the plan: the Highspeed models need Pro or above (Allegretto or above on legacy plans), and a plan without access returns 403. See Kimi's [model requirements](https://www.kimi.com/code/docs/en/kimi-code/models.html).
 
 | Model ID                                          | Display name              | Reasoning efforts | Default effort |
 | ------------------------------------------------- | ------------------------- | ----------------- | -------------- |
@@ -210,7 +210,7 @@ Runs on OpenCode only. Opt-in group. Credential: a [Kimi Code membership API key
 
 ### Z.AI Coding Plan
 
-Runs on OpenCode only. Opt-in group. Credential: `ZHIPU_API_KEY` as a global or repository secret.
+Runs on OpenCode only. Opt-in group. Credential: a Z.AI Coding Plan key connected under Settings › Model Providers.
 
 | Model ID                        | Display name  | Reasoning efforts | Default effort |
 | ------------------------------- | ------------- | ----------------- | -------------- |
@@ -220,7 +220,7 @@ Runs on OpenCode only. Opt-in group. Credential: `ZHIPU_API_KEY` as a global or 
 
 ### DeepSeek
 
-Runs on OpenCode only. Opt-in group. Credential: `DEEPSEEK_API_KEY` as a global or repository secret.
+Runs on OpenCode only. Opt-in group. Credential: a DeepSeek API key connected under Settings › Model Providers.
 
 | Model ID                   | Display name        | Reasoning efforts | Default effort |
 | -------------------------- | ------------------- | ----------------- | -------------- |
@@ -260,10 +260,10 @@ For a refused GitHub launch, retry a mention with a compatible `!model`, update 
   <Accordion title='"Model not found" when a prompt runs'>
     The sandbox has no usable credential for the selected model. Check the session's authentication
     mode first. In provider-account mode, verify the account and confirm it is entitled to the
-    model. In API-key mode, add the provider's key to the session's secret scope:
-    `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`, `KIMI_API_KEY`,
-    `ZHIPU_API_KEY`, or `OPENCODE_API_KEY` (an `opencode-go/*` model additionally needs an active
-    Go subscription on that key). See [Secrets](/configure/secrets).
+    model. In API-key mode, connect the provider's key under Settings › Model Providers (an
+    `opencode-go/*` model additionally needs an active Go subscription on the OpenCode key). Keys
+    saved as scoped secrets under provider key names are ignored. See
+    [Model providers](/models/provider-accounts).
 
 </Accordion>
   <Accordion title="A model is missing from the selector">
@@ -288,5 +288,5 @@ For a refused GitHub launch, retry a mention with a compatible `!model`, update 
 ## Next steps
 
 - [Agent harnesses: OpenCode, Claude Agent, and Codex](/models/agent-harnesses)
-- [Provider accounts and API keys](/models/provider-accounts)
+- [Model providers](/models/provider-accounts)
 - [Secrets](/configure/secrets)

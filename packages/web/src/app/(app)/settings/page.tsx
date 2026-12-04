@@ -14,13 +14,18 @@ import { useSettingsIsMobile } from "@/components/settings/settings-viewport-con
 import { supportsRepoImages } from "@/lib/sandbox-provider";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
 import { useMeTeams } from "@/hooks/use-teams";
-import { getSettingsPanel, resolveSettingsCategory } from "@/components/settings/settings-registry";
+import {
+  getSettingsPanel,
+  normalizeSettingsTab,
+  resolveSettingsCategory,
+} from "@/components/settings/settings-registry";
 import { useConfirmSettingsNavigation } from "@/components/settings/settings-navigation-guard";
 
 function SettingsPageContent() {
   const confirmNavigation = useConfirmSettingsNavigation();
   const searchParams = useSearchParams();
-  const tabParam = searchParams.get("tab");
+  const rawTabParam = searchParams.get("tab");
+  const tabParam = normalizeSettingsTab(rawTabParam);
   const repoImagesEnabled = supportsRepoImages();
   const isMobile = useSettingsIsMobile();
   const { hasPermission, loading } = useCurrentUserAuthorization();
@@ -84,7 +89,9 @@ function SettingsPageContent() {
     if (!isMobile) return;
 
     const syncFromHistory = () => {
-      const requestedCategory = new URLSearchParams(window.location.search).get("tab");
+      const requestedCategory = normalizeSettingsTab(
+        new URLSearchParams(window.location.search).get("tab")
+      );
       const nextCategory = isSettingsCategory(requestedCategory, repoImagesEnabled)
         ? resolveSettingsCategory(requestedCategory, repoImagesEnabled, hasPermission, canEditTeam)
         : null;
@@ -106,6 +113,13 @@ function SettingsPageContent() {
     window.addEventListener("popstate", syncFromHistory);
     return () => window.removeEventListener("popstate", syncFromHistory);
   }, [canEditTeam, hasPermission, isMobile, repoImagesEnabled]);
+
+  // Rewrite a renamed tab id in the address bar so the canonical URL is shared and bookmarked.
+  useEffect(() => {
+    if (rawTabParam !== null && rawTabParam !== tabParam && tabParam !== null) {
+      window.history.replaceState(window.history.state, "", `/settings?tab=${tabParam}`);
+    }
+  }, [rawTabParam, tabParam]);
 
   // Sync state when searchParams change via client-side navigation
   useEffect(() => {

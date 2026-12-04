@@ -9,7 +9,7 @@ import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import { repositoryParams } from "./repository-params";
 import { RepoSecretsStore } from "../db/repo-secrets";
 import { GlobalSecretsStore } from "../db/global-secrets";
-import { SecretsValidationError, normalizeKey, validateKey } from "../db/secrets-validation";
+import { SecretsValidationError, normalizeKey } from "../db/secrets-validation";
 import type { Env } from "../types";
 import { createLogger } from "../logger";
 import { authorizeWorkspaceRepositories } from "./workspace-repository-authorization";
@@ -209,8 +209,8 @@ async function handleDeleteRepoSecret(
   const store = new RepoSecretsStore(ctx.db, env.REPO_SECRETS_ENCRYPTION_KEY);
 
   try {
+    // No validateKey: rows with now-reserved provider names must stay deletable.
     const normalizedKey = normalizeKey(key);
-    validateKey(normalizedKey);
 
     const deleted = await store.deleteSecret(resolved.repoId, key);
     if (!deleted) {
@@ -357,8 +357,8 @@ async function handleDeleteGlobalSecret(
   const store = new GlobalSecretsStore(ctx.db, env.REPO_SECRETS_ENCRYPTION_KEY);
 
   try {
+    // No validateKey: rows with now-reserved provider names must stay deletable.
     const normalizedKey = normalizeKey(key);
-    validateKey(normalizedKey);
 
     const deleted = await store.deleteSecret(key);
     if (!deleted) {

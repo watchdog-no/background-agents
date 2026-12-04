@@ -7,6 +7,7 @@ import {
   type KeyboardShortcutPreferences,
 } from "@open-inspect/shared/types/keyboard-shortcuts";
 import type { TeamResponse } from "@/hooks/use-teams";
+import type { ModelProviderConnectionStatus } from "@open-inspect/shared/model-providers";
 import type { TeamRole } from "@open-inspect/shared/types/teams";
 
 expect.extend(matchers);
@@ -78,6 +79,7 @@ const mocks = vi.hoisted(() => {
       archivedAt: null;
     }>,
     providerAccountsLoadingValue: false,
+    modelProvidersValue: [] as ModelProviderConnectionStatus[],
     skillPreview: {
       skills: [
         {
@@ -176,7 +178,9 @@ vi.mock("@/components/model-reasoning-selector", () => ({
     harness,
     onHarnessChange,
     onModelChange,
+    availableHarnesses,
   }: {
+    availableHarnesses?: readonly string[];
     disabled?: boolean;
     harness?: string | null;
     onHarnessChange?: (harness: "opencode" | "claude") => void;
@@ -188,6 +192,7 @@ vi.mock("@/components/model-reasoning-selector", () => ({
         disabled={disabled}
         aria-label={harness ? `Agent, model and effort: ${harness}` : "Model and effort"}
         data-agent-editable={onHarnessChange ? "true" : "false"}
+        data-available-harnesses={availableHarnesses?.join(",")}
       >
         Model and effort
       </button>
@@ -251,6 +256,15 @@ vi.mock("@/hooks/use-provider-accounts", () => ({
   }),
 }));
 
+vi.mock("@/hooks/use-model-providers", () => ({
+  useModelProviders: () => ({
+    providers: mocks.modelProvidersValue,
+    loading: false,
+    error: undefined,
+    refresh: vi.fn(),
+  }),
+}));
+
 vi.mock("@/hooks/use-managed-skills", () => ({
   useSkillProfiles: () => ({ profiles: [], loading: false }),
   useSkillResolutionPreview: mocks.skillResolutionPreview,
@@ -275,6 +289,7 @@ beforeEach(() => {
   ];
   mocks.providerAccountsValue = [];
   mocks.providerAccountsLoadingValue = false;
+  mocks.modelProvidersValue = [];
   mocks.keyboardShortcuts = DEFAULT_KEYBOARD_SHORTCUTS;
   mocks.canCreateSession = true;
   mocks.userId = "user-1";

@@ -58,10 +58,10 @@ All three harnesses emit the same session events (tokens, tool calls, steps, war
 | Personal MCP servers           | On runtime generation 80 or later                                                                  | On runtime generation 80 or later                                                                                                                                                                                                                  | Not loaded; each prompt records an `mcp` warning naming them                                          |
 
 <Callout type="info" title="Installation default Anthropic account">
-  A default Claude account set under Settings › Accounts (provider accounts) takes effect only on
-  Claude Agent sessions, including automations and Linear, Slack, and GitHub sessions configured for
-  Claude Agent. OpenCode sessions, and the bot and integration sessions that run on OpenCode, keep
-  using `ANTHROPIC_API_KEY`, so setting a default never breaks a session that cannot use it.
+  A default Claude account set under Settings › Model Providers takes effect only on Claude Agent
+  sessions, including automations and Linear, Slack, and GitHub sessions configured for Claude
+  Agent. OpenCode sessions, and the bot and integration sessions that run on OpenCode, keep using
+  the connected Anthropic API key, so setting a default never breaks a session that cannot use it.
 </Callout>
 
 ## Choose a harness in the composer
@@ -125,12 +125,12 @@ Claude Agent reports the SDK's client-side cost estimate per turn (the running t
 
 ## When a bound Claude account changes
 
-| Change in Settings › Accounts | Effect on sessions bound to that account                                                                                                            |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Disable**                   | The next prompt fails before a sandbox spawns, with guidance to reconnect the account. The next start of the agent on any bound session is refused. |
-| **Archive**                   | The next prompt fails with guidance to start a new session with another account or an API key. An archived account cannot be reconnected.           |
-| **Reconnect**                 | The account stays active with the new credential. Bound sessions carry on, and their next agent start fetches the new token.                        |
-| Recorded expiry approaching   | The account is fenced to **Reconnect required**; the next prompt fails with reconnect guidance.                                                     |
+| Change in Settings › Model Providers | Effect on sessions bound to that account                                                                                                            |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Disable**                          | The next prompt fails before a sandbox spawns, with guidance to reconnect the account. The next start of the agent on any bound session is refused. |
+| **Archive**                          | The next prompt fails with guidance to start a new session with another account or an API key. An archived account cannot be reconnected.           |
+| **Reconnect**                        | The account stays active with the new credential. Bound sessions carry on, and their next agent start fetches the new token.                        |
+| Recorded expiry approaching          | The account is fenced to **Reconnect required**; the next prompt fails with reconnect guidance.                                                     |
 
 In every case a sandbox that already holds a token keeps it in memory until it exits (inactivity timeout, hard timeout, or a stop), so a turn already running finishes on the old token. To end that sooner, stop the session from the session page. A runtime authentication failure fails the prompt with reconnect guidance and posts an error event; quota and rate-limit warnings keep the account active and appear on the timeline.
 
@@ -196,14 +196,14 @@ The timeline shows tools under their earlier names, for example `shell` as Bash 
 </Accordion>
   <Accordion title="A Claude Agent prompt fails asking you to reconnect the account">
     The bound account is disabled, fenced for expiry, or hit an authentication failure at runtime.
-    Reconnect it under Settings › Accounts (provider accounts) and send the prompt again. If the
+    Reconnect it under Settings › Model Providers and send the prompt again. If the
     account is archived, start a new session with another account or an API key.
 
 </Accordion>
   <Accordion title='A Codex prompt fails with "check Settings before retrying"'>
     The full message is `Codex rejected this session's configuration or credential; check Settings
     before retrying`. Check that an API-key session has `OPENAI_API_KEY` in scope, that a bound
-    ChatGPT account is active under Settings › Accounts, that the repository has no
+    ChatGPT account is active under Settings › Model Providers, that the repository has no
     `.codex/config.toml`, and that the sandbox image does not set a custom OpenAI endpoint
     variable. Then send the prompt
     again. `Codex could not obtain a credential right now; retry shortly` is a transient token fetch
@@ -214,6 +214,6 @@ The timeline shows tools under their earlier names, for example `shell` as Bash 
 
 ## Next steps
 
-- [Provider accounts and API keys](/models/provider-accounts)
+- [Model providers](/models/provider-accounts)
 - [Choosing a model and reasoning effort](/models/choosing-a-model)
 - [Child sessions](/sessions/child-sessions)
