@@ -5,6 +5,7 @@ import useSWR from "swr";
 import { toast } from "sonner";
 import type { McpPersonalConnection } from "@open-inspect/shared/types/integrations";
 import { browserApiFetch } from "@/lib/browser-api-fetch";
+import { describeMcpConnectionFailure } from "@/lib/mcp-connection-errors";
 import { Button } from "@/components/ui/button";
 
 const labels = {
@@ -29,18 +30,25 @@ export function McpConnectionsSettings() {
     }
   }, []);
   const [busy, setBusy] = useState<string | null>(null);
-  async function act(serverId: string, disconnect: boolean) {
+  async function act(connection: McpPersonalConnection, disconnect: boolean) {
+    const { serverId } = connection;
     setBusy(serverId);
     try {
       const response = await browserApiFetch(
         `/api/mcp-connections/${encodeURIComponent(serverId)}${disconnect ? "" : "/connect"}`,
         { method: disconnect ? "DELETE" : "POST" }
       );
-      if (!response.ok)
-        throw new Error("Connection unavailable. Try again or contact your administrator.");
+      if (!response.ok) {
+        throw new Error(
+          await describeMcpConnectionFailure(response, {
+            serverName: connection.name,
+            action: disconnect ? "disconnect" : "connect",
+          })
+        );
+      }
       if (disconnect) {
         await mutate();
-        toast.success("Disconnected from Open Inspect");
+        toast.success("Disconnected");
       } else {
         const { authorizationUrl } = (await response.json()) as { authorizationUrl: string };
         const url = new URL(authorizationUrl);
@@ -84,7 +92,7 @@ export function McpConnectionsSettings() {
           <div className="flex gap-2">
             <Button
               disabled={busy !== null || !connection.enabled}
-              onClick={() => void act(connection.serverId, false)}
+              onClick={() => void act(connection, false)}
             >
               {connection.status === "not_connected" || connection.status === "disconnected"
                 ? "Connect"
@@ -94,7 +102,7 @@ export function McpConnectionsSettings() {
               <Button
                 variant="outline"
                 disabled={busy !== null}
-                onClick={() => void act(connection.serverId, true)}
+                onClick={() => void act(connection, true)}
               >
                 Disconnect
               </Button>

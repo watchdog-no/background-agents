@@ -10,6 +10,7 @@ export type McpErrorCode =
   | "mcp_runtime_restart_required"
   | "mcp_context_changed"
   | "mcp_unavailable"
+  | "mcp_registration_rejected"
   | "mcp_denied"
   | "mcp_unsupported"
   | "mcp_request_too_large";

@@ -95,3 +95,29 @@ describe.each(routes)("$name", ({ call, forwarded, body, failure }) => {
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   });
 });
+
+describe("POST /api/mcp-connections/[serverId]/connect error responses", () => {
+  const call = () =>
+    connect(
+      new Request("http://localhost/api/mcp-connections/server-1/connect", { method: "POST" }),
+      params
+    );
+
+  it.each([
+    { status: 403, code: "mcp_reconnect_required" },
+    { status: 403, code: "mcp_denied" },
+    { status: 502, code: "mcp_unavailable" },
+  ])("relays the $status $code body and request id", async ({ status, code }) => {
+    const body = { error: code, code, connectionUrl: "/settings?tab=mcp-connections" };
+    vi.mocked(controlPlaneUserFetch).mockResolvedValue(
+      Response.json(body, { status, headers: { "x-request-id": "3cc69483" } })
+    );
+
+    const response = await call();
+
+    expect(response.status).toBe(status);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(response.headers.get("x-request-id")).toBe("3cc69483");
+    await expect(response.json()).resolves.toEqual(body);
+  });
+});

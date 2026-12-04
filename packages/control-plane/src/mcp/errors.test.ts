@@ -25,6 +25,14 @@ describe("mcpErrorResponse", () => {
     });
   });
 
+  it("keeps the status of an upstream failure and still sends a body", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const response = mcpErrorResponse(new McpError("mcp_unavailable", 502), "server-1");
+    expect(response.status).toBe(502);
+    expect(response.headers.get("Content-Type")).toContain("application/json");
+    await expect(response.json()).resolves.toMatchObject({ code: "mcp_unavailable" });
+  });
+
   it("logs an unexpected error as unavailable, naming only its type", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const response = mcpErrorResponse(new TypeError("secret detail"));
