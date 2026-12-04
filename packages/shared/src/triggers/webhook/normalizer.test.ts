@@ -80,6 +80,16 @@ describe("resolveJsonPath", () => {
   it("handles null in path", () => {
     expect(resolveJsonPath("$.a.b", { a: null })).toBeUndefined();
   });
+
+  it("does not resolve keys inherited from the prototype", () => {
+    expect(resolveJsonPath("$.constructor", {})).toBeUndefined();
+    expect(resolveJsonPath("$.a.toString", { a: {} })).toBeUndefined();
+    expect(resolveJsonPath("$.__proto__", {})).toBeUndefined();
+  });
+
+  it("resolves a payload's own key that shares a prototype member's name", () => {
+    expect(resolveJsonPath("$.constructor", { constructor: "own" })).toBe("own");
+  });
 });
 
 describe("evaluateJsonPathFilter", () => {
@@ -166,6 +176,9 @@ describe("evaluateJsonPathFilter", () => {
       true
     );
     expect(evaluateJsonPathFilter({ path: "$.event.missing", comparison: "exists" }, body)).toBe(
+      false
+    );
+    expect(evaluateJsonPathFilter({ path: "$.constructor", comparison: "exists" }, body)).toBe(
       false
     );
   });

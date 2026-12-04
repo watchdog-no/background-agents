@@ -1,0 +1,39 @@
+# Fails a pull request that adds a known-vulnerable dependency to a lockfile.
+#
+# OSV-Scanner scans every npm and uv lockfile on the base branch and on the pull
+# request, and reports only the vulnerabilities the pull request introduces, so
+# an advisory published against a dependency already on main never blocks an
+# unrelated change. Those are Dependabot's: its security alerts and updates
+# cover every ecosystem (see .github/dependabot.yml).
+#
+# The scan runs only when a lockfile changes. Making it a required check would
+# leave other pull requests waiting on it: drop the path filter first.
+name: OSV-Scanner
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "**/package-lock.json"
+      - "**/uv.lock"
+      - ".github/workflows/osv-scanner.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: New vulnerabilities
+    permissions:
+      # The reusable workflow's job asks for these; with upload-sarif off it
+      # writes nothing to code scanning, which a fork's token could not do anyway.
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    with:
+      upload-sarif: false
