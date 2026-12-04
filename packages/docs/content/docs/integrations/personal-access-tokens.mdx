@@ -42,7 +42,9 @@ A token's permissions are always the overlap of the permissions you granted it a
 - The picker lists only permissions your role includes and your workspace allows. Workspace administration permissions, such as managing members, roles, secrets, and integrations, can never be granted to a token.
 - **Manage skills** works only alongside **Read skills**, so selecting it selects **Read skills** too. **Collaborate in sessions** and **Manage session lifecycle** work only alongside **Read sessions**, so selecting either selects **Read sessions** too.
 
-A token also reaches only the parts of the API that accept tokens: today, specific session, automation, and skill routes explicitly marked to accept them, including every route the [MCP server](/integrations/mcp-server) uses. Everything else refuses it, whatever it was granted. A token can never create, list, or revoke tokens, so a leaked token cannot issue itself a replacement.
+A token also reaches only the parts of the API that accept tokens: today, specific session, automation, and skill routes explicitly marked to accept them, and the lists a new session is started from, including every route the [MCP server](/integrations/mcp-server) uses. Everything else refuses it, whatever it was granted. A token can never create, list, or revoke tokens, so a leaked token cannot issue itself a replacement.
+
+Your teams and the workspace's model list are open to everyone signed in to the web UI, whatever their role. A token reads them only to choose where a new session goes, so it also needs **Create sessions** for them. The repository and environment lists need **Read repositories** and **Read environments**, as they do in the browser.
 
 Within a granted permission, your role still decides what you see. For example, an administrator's token with **Read sessions** can read the sessions that administrator can read.
 

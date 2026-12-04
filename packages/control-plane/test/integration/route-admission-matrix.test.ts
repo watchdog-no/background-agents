@@ -663,7 +663,7 @@ describe("route admission sentinel", { timeout: MATRIX_TIMEOUT_MS }, () => {
       const identity = `${route.method} ${route.path}`;
       const response = await send(sentinelUrl(route), route.method, token);
       expect(await reachedSentinel(response, identity), `${identity} [personal access token]`).toBe(
-        route.personalAccessTokens === "accept"
+        route.personalAccessTokens !== undefined
       );
     }
   });

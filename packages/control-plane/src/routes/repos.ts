@@ -359,6 +359,7 @@ reposRoutes.get(
     authorization: requirePermission("repositories.read", {
       actorlessGrants: [{ service: "slack-bot" }, { service: "linear-bot" }],
     }),
+    personalAccessTokens: "accept",
   }),
   (c) => dispatch(c, handleListRepos)
 );

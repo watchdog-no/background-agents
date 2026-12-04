@@ -41,10 +41,14 @@ export interface StepUpContext {
  * would only send the user round the same refusal again.
  *
  * The challenge names everything the token should hold, its grant and what the call needs, since a
- * client may not carry an earlier step-up's scopes into the next. It also marks the token: a
- * sign-in from the same app within the window that grants a write replaces it, if it is the only
- * one of that app's tokens marked then. With two or more marked, which device is signing in is
- * unknown and none is replaced (OAuth carries nothing from the challenge to the sign-in).
+ * client may not carry an earlier step-up's scopes into the next. A call that only prepares for
+ * another (finding where a session can start) also names what that one needs, where the user can
+ * grant it, so the two take one sign-in.
+ *
+ * The challenge also marks the token: a sign-in from the same app within the window that grants a
+ * write replaces it, if it is the only one of that app's tokens marked then. With two or more
+ * marked, which device is signing in is unknown and none is replaced (OAuth carries nothing from
+ * the challenge to the sign-in).
  */
 export async function stepUpChallenge(context: StepUpContext): Promise<Response | null> {
   const { principal, endpoints, policy } = context;
@@ -74,9 +78,15 @@ export async function stepUpChallenge(context: StepUpContext): Promise<Response 
   // What would let the next call look further is asked for only where the user can grant it.
   const asked = [...missing, ...lookUp.filter(grantableNow)];
   if (asked.length === 0) return null;
-  const scope = withGrantPrerequisites([...principal.grant, ...needs.needed, ...asked]).filter(
-    (permission) => personalAccessTokenPolicyAllows(policy, permission)
-  );
+  // Now that the user is signing in again anyway, what the call prepares for, so the next step
+  // does not need another sign-in.
+  const alongside = (needs.alongside ?? []).filter(grantableNow);
+  const scope = withGrantPrerequisites([
+    ...principal.grant,
+    ...needs.needed,
+    ...asked,
+    ...alongside,
+  ]).filter((permission) => personalAccessTokenPolicyAllows(policy, permission));
   // Marks this token as the one asking, for the sign-in this starts (see STEP_UP_REPLACEMENT_WINDOW_MS).
   await new PersonalAccessTokenStore(context.db).recordStepUpRequest(principal.tokenId, Date.now());
   const response = json(

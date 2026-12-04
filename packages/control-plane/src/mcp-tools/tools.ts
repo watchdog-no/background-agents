@@ -20,22 +20,6 @@ import {
   sentryClientSecretSchema,
   type CreateAutomationRequest,
 } from "@open-inspect/shared/types/automations";
-import type {
-  importSkillInputSchema,
-  reimportSkillInputSchema,
-  reimportSkillPreviewInputSchema,
-  skillImportPreviewInputSchema,
-} from "@open-inspect/shared/types/skills";
-import {
-  reimportSkillResponseSchema,
-  SKILL_LIST_PAGE_SIZE,
-  skillImportPreviewResponseSchema,
-  skillImportProvenanceSchema,
-  skillImportSourceSchema,
-  skillImportWarningSchema,
-  skillResponseSchema,
-  skillSchema,
-} from "@open-inspect/shared/types/skills";
 import { promptContentSchema } from "@open-inspect/shared/types/prompts";
 import {
   ANALYTICS_DAYS,
@@ -49,19 +33,21 @@ import {
   type SendPromptRequest,
 } from "@open-inspect/shared/types/session-api";
 import { sessionVisibilitySchema } from "@open-inspect/shared/types/teams";
-import type { PermissionId } from "@open-inspect/shared/rbac";
-import type { PersonalAccessTokenGrantablePermission } from "@open-inspect/shared/types/personal-access-tokens";
 import { z } from "zod";
 import { MAX_SESSION_TITLE_LENGTH } from "../session/title";
 import { costReport, dashboardSchema, reliabilityReport } from "./analytics";
 import { ControlPlaneError, type ControlPlaneClient } from "./client";
 import {
-  automationTargetsSchema,
-  listed,
-  NO_FURTHER_NEEDS,
-  targetUse,
-  type ToolNeeds,
-} from "./permissions";
+  cursor,
+  defineTool,
+  parseResponse,
+  repoName,
+  repoOwner,
+  type ToolDefinition,
+} from "./definition";
+import { DISCOVERY_TOOLS } from "./discovery";
+import { SKILL_TOOLS } from "./skill-tools";
+import { automationTargetsSchema, NO_FURTHER_NEEDS, targetUse } from "./permissions";
 
 /**
  * Page caps, matching what the control-plane handlers themselves enforce.
@@ -75,90 +61,6 @@ const MAX_MESSAGE_LIMIT = 100;
 
 const MAX_SESSION_LIMIT = 100;
 const DEFAULT_SESSION_LIMIT = 20;
-
-/** Every paged tool takes the same continuation argument. */
-const cursor = z
-  .string()
-  .optional()
-  .describe("Continuation cursor from a previous page of this same call");
-
-/** A tool as the server registers it, whatever the shape of its arguments. */
-export interface ToolDefinition {
-  name: string;
-  title: string;
-  description: string;
-  /** The permissions every call needs. */
-  scopes: readonly PersonalAccessTokenGrantablePermission[];
-  /** The grant a token needs for this tool, as the tool description states it. */
-  requires: string;
-  /**
-   * What a call with these arguments needs, looked up through `client` with the caller's own
-   * token, whose grant is `grant`: what a client signed in with OAuth is asked to step up to when
-   * its token lacks it. Null for arguments the tool refuses, which would fail whatever the token
-   * held. Where `requires` offers alternatives the call cannot decide (whose automation it is),
-   * this names the narrower one, and the route the tool calls names the other if it is needed.
-   */
-  needs(
-    client: ControlPlaneClient,
-    args: unknown,
-    grant: readonly PermissionId[]
-  ): Promise<ToolNeeds | null>;
-  /** Drives the MCP `readOnlyHint`, a hint a client may use to decide what to prompt for. */
-  readOnly: boolean;
-  /**
-   * Drives the MCP `destructiveHint`, which means additive-only when false.
-   * Set it on a write that replaces something a later reader will act on, even
-   * where the previous value remains recoverable. Meaningless on a read tool.
-   */
-  destructive?: true;
-  inputSchema: z.ZodRawShape;
-  /** Validates `args` against `inputSchema`, then runs the tool on what that produced. */
-  run(client: ControlPlaneClient, args: unknown): Promise<unknown>;
-}
-
-/** A tool as it is written: its handler receives exactly what its schema produces. */
-interface ToolSpec<Shape extends z.ZodRawShape> extends Omit<
-  ToolDefinition,
-  "inputSchema" | "run" | "requires" | "needs"
-> {
-  inputSchema: Shape;
-  /** What else a call may need that the tool cannot know in advance, in words. */
-  alternatives?: string;
-  /**
-   * Further permissions a call needs for its targets: those its arguments name, or those the
-   * control plane must look up.
-   */
-  targetNeeds?(
-    client: ControlPlaneClient,
-    args: z.output<z.ZodObject<Shape>>,
-    grant: readonly PermissionId[]
-  ): ToolNeeds | Promise<ToolNeeds>;
-  run(client: ControlPlaneClient, args: z.output<z.ZodObject<Shape>>): Promise<unknown>;
-}
-
-/**
- * The one place a tool's argument type is erased for the registry. Parsing here rather than
- * trusting the caller keeps the handler's type true for every caller: the SDK validates first,
- * but a test or a future caller that does not still cannot hand the handler something else.
- * `needs` parses once, and finds nothing needed of arguments that do not parse.
- */
-function defineTool<const Shape extends z.ZodRawShape>(spec: ToolSpec<Shape>): ToolDefinition {
-  const schema = z.object(spec.inputSchema);
-  const { alternatives, targetNeeds, ...rest } = spec;
-  return {
-    ...rest,
-    requires: alternatives ? `${listed(spec.scopes)}, plus ${alternatives}` : listed(spec.scopes),
-    needs: async (client, args, grant) => {
-      const parsed = schema.safeParse(args);
-      if (!parsed.success) return null;
-      const further = targetNeeds
-        ? await targetNeeds(client, parsed.data, grant)
-        : NO_FURTHER_NEEDS;
-      return { needed: [...spec.scopes, ...further.needed], lookUp: further.lookUp };
-    },
-    run: async (client, args) => spec.run(client, schema.parse(args)),
-  };
-}
 
 const sessionId = z
   .string()
@@ -190,105 +92,6 @@ const automationId = z
   .string()
   .min(1)
   .describe("Automation id, as returned by list_automations or create_automation");
-
-/**
- * The control plane's skill responses, projected from its own schemas onto what these tools read.
- *
- * Unknown keys are stripped at every level rather than refused, since this server is built on a
- * laptop and may talk to a deployment a version ahead; every field the tools do read still has to
- * match its shared contract.
- */
-const importPreviewSchema = skillImportPreviewResponseSchema
-  .pick({ name: true, nameAvailable: true, revisionSha256: true, totalBytes: true })
-  .extend({
-    source: skillImportSourceSchema.strip(),
-    // Shown to the model and never acted on, so a code a newer deployment adds passes through.
-    warnings: z.array(skillImportWarningSchema.extend({ code: z.string() }).strip()),
-    // Paths only: the contents are what the report deliberately leaves out.
-    files: z.array(
-      skillImportPreviewResponseSchema.shape.files.element.pick({ path: true }).strip()
-    ),
-  })
-  .strip();
-
-type ImportPreview = z.output<typeof importPreviewSchema>;
-
-/** A stored skill's identity and recorded provenance, without its body or files. */
-const storedSkillSchema = skillSchema
-  .pick({
-    id: true,
-    name: true,
-    description: true,
-    enabled: true,
-    currentRevisionId: true,
-    revisionNumber: true,
-  })
-  .extend({ source: skillImportProvenanceSchema.strip().nullable().optional().default(null) })
-  .strip();
-
-type StoredSkill = z.output<typeof storedSkillSchema>;
-
-const skillReadSchema = skillResponseSchema.extend({ skill: storedSkillSchema }).strip();
-const reimportResultSchema = reimportSkillResponseSchema
-  .extend({ skill: storedSkillSchema })
-  .strip();
-
-function parseResponse<Schema extends z.ZodType>(
-  schema: Schema,
-  value: unknown,
-  what: string
-): z.output<Schema> {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) {
-    throw new Error(`Control plane returned an unrecognized ${what}: ${parsed.error.message}`);
-  }
-  return parsed.data;
-}
-
-/**
- * Pin a confirmation to the bytes the preview showed.
- *
- * The control plane re-reads the source when it applies an import and refuses
- * to store anything that no longer matches these digests. Previewing and
- * confirming in one tool call leaves only a race to catch, and a moved source
- * surfaces as a 409 rather than as an unreviewed import.
- */
-function confirmation(preview: ImportPreview) {
-  return {
-    expectedCommitSha: preview.source.commitSha,
-    expectedSourceSha256: preview.source.sourceSha256,
-    expectedRevisionSha256: preview.revisionSha256,
-  };
-}
-
-/**
- * What both write tools report back, without the skill body or file contents. Provenance is
- * the skill's as stored: a re-import whose content is unchanged keeps the revision, and the
- * commit, it already had, so the previewed commit would claim a move that never happened.
- */
-function importReport(skill: StoredSkill, preview: ImportPreview) {
-  const { source, ...identity } = skill;
-  return {
-    skill: identity,
-    source,
-    files: preview.files.map((file) => file.path),
-    totalBytes: preview.totalBytes,
-    warnings: preview.warnings,
-  };
-}
-
-const repoOwner = z
-  .string()
-  .min(1)
-  .describe(
-    "Repository owner. May contain `/` where the provider nests namespaces, as GitLab subgroups do."
-  );
-const repoName = z.string().min(1).describe("Repository name, a single path segment");
-const importRef = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("Branch, tag, or commit to read. Defaults to the repository's default branch.");
 
 /** The analytics dashboard's window and scope filters, as the web dashboard offers them. */
 const analyticsFilters = {
@@ -441,6 +244,8 @@ export const TOOLS: ToolDefinition[] = [
           `/${encodeURIComponent(args.revision_id)}/files/${encodeURIComponent(args.file_id)}`
       ),
   }),
+  // Where a new session can go, and the models it can run: read before create_session.
+  ...DISCOVERY_TOOLS,
   defineTool({
     name: "create_session",
     scopes: ["sessions.create", "sessions.read", "sessions.collaborate"],
@@ -461,7 +266,8 @@ export const TOOLS: ToolDefinition[] = [
       "branch so the session starts from it. Returns the sessionId; follow progress with " +
       "get_session and get_session_events, and steer with send_prompt. Target one repository " +
       "(repo_owner and repo_name, optionally branch) or one environment, not both; with neither, " +
-      "the session has no repository. Not idempotent: if the call fails without returning a " +
+      "the session has no repository. list_session_targets lists the targets each of the " +
+      "owner's teams can use, and list_models the models. Not idempotent: if the call fails without returning a " +
       "sessionId, look for the session with list_sessions before creating another.",
     inputSchema: {
       prompt: promptContent,
@@ -485,8 +291,9 @@ export const TOOLS: ToolDefinition[] = [
         .min(1)
         .optional()
         .describe(
-          "Team (team_…) that will own the session, which the owner must belong to. Required " +
-            "where the workspace requires a team on creation; omitted, the session is personal."
+          "Team (team_…) that will own the session, which the owner must belong to, from " +
+            "list_session_targets. Its target must be one the team can use. Required where the " +
+            "workspace requires a team on creation; omitted, the session belongs to no team."
         ),
       visibility: sessionVisibilitySchema
         .optional()
@@ -499,12 +306,15 @@ export const TOOLS: ToolDefinition[] = [
         .string()
         .min(1)
         .optional()
-        .describe("Model the session uses. Defaults to the installation's default model."),
+        .describe(
+          "Model the session uses, an id from list_models for the same harness. Defaults to the " +
+            "deployment's default model."
+        ),
       reasoning_effort: z
         .string()
         .min(1)
         .optional()
-        .describe("Reasoning effort, where the selected model takes one"),
+        .describe("Reasoning effort, one of the model's reasoningEfforts from list_models"),
     },
     run: async (client, args) => {
       const created = z.object({ sessionId: z.string().min(1) }).safeParse(
@@ -1028,149 +838,7 @@ export const TOOLS: ToolDefinition[] = [
     run: (client, args) =>
       client.post(`/automations/${encodeURIComponent(args.automation_id)}/trigger`, {}),
   }),
-  defineTool({
-    name: "list_skills",
-    scopes: ["skills.read"],
-    title: "List managed skills",
-    readOnly: true,
-    description:
-      "List the installation's managed skills alphabetically. Use to find a skill id before " +
-      "updating it, to see which skills are enabled, and to see which repository each was " +
-      "imported from. Returns one page; pass the response's nextCursor back to continue.",
-    inputSchema: {
-      limit: z.number().int().min(1).max(SKILL_LIST_PAGE_SIZE).optional(),
-      cursor,
-    },
-    run: (client, args) =>
-      client.get("/skills", {
-        limit: args.limit,
-        cursor: args.cursor,
-      }),
-  }),
-  defineTool({
-    name: "import_skill_from_git",
-    scopes: ["skills.read", "skills.manage"],
-    title: "Create a skill from a repository",
-    readOnly: false,
-    description:
-      "Create a managed skill from a SKILL.md in a Git repository. Previews the source and " +
-      "stores it in one step. Fails if a skill of that name already exists — use " +
-      "update_skill_from_git to re-import that one instead. The skill is created enabled, but " +
-      "its assignments are what decide which sessions load it.",
-    inputSchema: {
-      repo_owner: repoOwner,
-      repo_name: repoName,
-      ref: importRef,
-      subdirectory: z
-        .string()
-        .optional()
-        .describe("Directory holding SKILL.md, relative to the repository root"),
-      name: z
-        .string()
-        .optional()
-        .describe("Overrides the name derived from the source's own frontmatter"),
-      assignments: z
-        .array(
-          z.union([
-            z.object({ type: z.literal("global") }),
-            z.object({
-              type: z.literal("repository"),
-              repository: z.object({ repoOwner, repoName }),
-            }),
-            z.object({ type: z.literal("environment"), environmentId: z.string().min(1) }),
-          ])
-        )
-        .optional()
-        .describe(
-          "Where the skill applies. Omitted, it is stored unassigned and no session loads it."
-        ),
-    },
-    run: async (client, args) => {
-      const request = {
-        source: {
-          repository: { repoOwner: args.repo_owner, repoName: args.repo_name },
-          ref: args.ref ?? null,
-          subdirectory: args.subdirectory ?? null,
-        },
-        name: args.name ?? null,
-      } satisfies z.input<typeof skillImportPreviewInputSchema>;
-
-      const preview = parseResponse(
-        importPreviewSchema,
-        await client.post("/skills/import/preview", request),
-        "import preview"
-      );
-      if (!preview.nameAvailable) {
-        // Importing would 409 on the name. Say which tool takes it from here
-        // rather than making the model read that out of a status code.
-        throw new Error(
-          `A skill named "${preview.name}" already exists. Find its id with list_skills and ` +
-            "call update_skill_from_git to re-import it, or pass a different name."
-        );
-      }
-
-      const imported = await client.post("/skills/import", {
-        ...request,
-        assignments: args.assignments ?? [],
-        ...confirmation(preview),
-      } satisfies z.input<typeof importSkillInputSchema>);
-      return importReport(parseResponse(skillReadSchema, imported, "skill").skill, preview);
-    },
-  }),
-  defineTool({
-    name: "update_skill_from_git",
-    scopes: ["skills.read", "skills.manage"],
-    title: "Update a skill from its repository",
-    readOnly: false,
-    // Not additive: this moves the skill's current revision, and that is what
-    // future sessions load. The old revision surviving in the history makes it
-    // recoverable, not additive.
-    destructive: true,
-    description:
-      "Re-import an existing skill from the repository it was imported from, adding a revision " +
-      "with whatever the source says now. The repository and subdirectory come from the skill's " +
-      "recorded provenance; only the ref may move. Reports revisionCreated false when the source " +
-      "had not changed. Fails on a skill that was authored in the editor rather than imported.",
-    inputSchema: {
-      skill_id: z.string().min(1).describe("Skill id, as returned by list_skills"),
-      ref: importRef,
-    },
-    run: async (client, args) => {
-      const skillId = encodeURIComponent(args.skill_id);
-      const ref = args.ref ?? null;
-
-      // Read the revision first: it is the If-Match the re-import needs, and
-      // pinning it here means a concurrent edit fails the write rather than
-      // silently losing itself in a new revision.
-      const current = parseResponse(
-        skillReadSchema,
-        await client.get(`/skills/${skillId}`),
-        "skill"
-      ).skill;
-      const preview = parseResponse(
-        importPreviewSchema,
-        await client.post(`/skills/${skillId}/reimport/preview`, {
-          ref,
-        } satisfies z.input<typeof reimportSkillPreviewInputSchema>),
-        "import preview"
-      );
-
-      const applied = parseResponse(
-        reimportResultSchema,
-        await client.post(
-          `/skills/${skillId}/reimport`,
-          { ref, ...confirmation(preview) } satisfies z.input<typeof reimportSkillInputSchema>,
-          { headers: { "If-Match": `"${current.currentRevisionId}"` } }
-        ),
-        "re-import result"
-      );
-      return {
-        ...importReport(applied.skill, preview),
-        previousRevisionId: current.currentRevisionId,
-        revisionCreated: applied.revisionCreated,
-      };
-    },
-  }),
+  ...SKILL_TOOLS,
   // Analytics: the web dashboard's Cost and Reliability tabs, over the sessions the owner can see.
   defineTool({
     name: "get_cost_analytics",

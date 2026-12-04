@@ -17,7 +17,9 @@ export type AuthorizationDecisionRequirement =
   | { kind: "actorless-service-grant"; service: ServiceName }
   | { kind: "principal-type" }
   | { kind: "service-capability" }
-  | { kind: "sandbox-admission"; sessionId: string };
+  | { kind: "sandbox-admission"; sessionId: string }
+  /** A permission the route's token opt-in requires of a token alone. */
+  | { kind: "personal-access-token-permission"; permission: PermissionId };
 
 interface AuthorizationDecisionEvidence {
   requirements: AuthorizationDecisionRequirement[];

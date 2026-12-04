@@ -1,6 +1,6 @@
 ---
 title: MCP server
-description: Let Claude, Claude Code, or another MCP client investigate sessions, automation runs, and cost and reliability analytics, and optionally start, steer, stop, archive, and rename sessions, create and run automations, or import skills, signing in with OAuth or using a personal access token.
+description: Let Claude, Claude Code, or another MCP client investigate sessions, automation runs, and cost and reliability analytics, and optionally find where to start sessions and start, steer, stop, archive, and rename them, create and run automations, or import skills, signing in with OAuth or using a personal access token.
 audience: user
 owner: integrations
 status: published
@@ -12,6 +12,7 @@ relatedCode:
   - packages/web/src/app/oauth/authorize/page.tsx
   - packages/web/src/components/settings/personal-access-tokens-settings.tsx
   - packages/control-plane/src/mcp-tools/tools.ts
+  - packages/control-plane/src/mcp-tools/discovery.ts
   - packages/control-plane/src/mcp-tools/client.ts
   - packages/control-plane/src/mcp-tools/analytics.ts
   - packages/mcp-server/README.md
@@ -19,7 +20,7 @@ relatedCode:
   - packages/control-plane/src/router.policy.test.ts
 ---
 
-The OpenInspect MCP server lets an MCP client such as Claude or Claude Code read your sessions, their child sessions, automation runs, and cost and reliability analytics, and optionally start, steer, stop, archive, and rename sessions, create and run automations, or import skills, without opening the web UI. Your control plane serves it at `/mcp`. A client signs in with OAuth, or uses a [personal access token](/integrations/personal-access-tokens) you give it.
+The OpenInspect MCP server lets an MCP client such as Claude or Claude Code read your sessions, their child sessions, automation runs, and cost and reliability analytics, and optionally find where to start sessions and start, steer, stop, archive, and rename them, create and run automations, or import skills, without opening the web UI. Your control plane serves it at `/mcp`. A client signs in with OAuth, or uses a [personal access token](/integrations/personal-access-tokens) you give it.
 
 ## Connect with OAuth
 
@@ -103,6 +104,8 @@ Its control plane URL must use `https://`; plain `http://` is accepted only for 
 | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `list_sessions`, `get_session`, `get_session_events`, `get_session_messages`, `get_session_diff`, `get_session_diff_file` | **Read sessions**                                                                               |
 | `list_session_children`, `get_session_child`                                                                              | **Read sessions**                                                                               |
+| `list_session_targets`                                                                                                    | **Create sessions**, **Read repositories**, and **Read environments**                           |
+| `list_models`                                                                                                             | **Create sessions**                                                                             |
 | `create_session`                                                                                                          | **Create sessions**, **Read sessions**, **Collaborate in sessions**, and use of its target      |
 | `send_prompt`                                                                                                             | **Read sessions** and **Collaborate in sessions**                                               |
 | `stop_session`, `archive_session`, `unarchive_session`, `rename_session`                                                  | **Read sessions** and **Manage session lifecycle**                                              |
@@ -112,6 +115,8 @@ Its control plane URL must use `https://`; plain `http://` is accepted only for 
 | `create_automation`                                                                                                       | **Create automations**, **Create sessions**, and use of its targets                             |
 | `trigger_automation`                                                                                                      | **Run your automations** or **Run any automation**, **Create sessions**, and use of its targets |
 | `import_skill_from_git`, `update_skill_from_git`                                                                          | **Manage skills** (administrators), which always comes with **Read skills**                     |
+
+`list_session_targets` lists where a new session can start, as the new-session picker in the web UI offers it: each of your teams with the repositories and environments its sessions can use, and, unless your workspace requires a team, what a session without a team can use. If you belong to no team, it is one list. A team granted every repository says so rather than listing them all again. Each list shows up to 50 entries (up to 200 on request) with how many matched in all, and the whole answer is kept small enough for an MCP client to hold; the assistant narrows a long list with a search term or one team. `list_models` lists the models enabled for your workspace that a harness can run, with the reasoning efforts each takes. Both need **Create sessions**, since they read your teams and the model list only to choose where a new session goes. A read-only connection that calls either is asked to step up once, for everything starting a session takes (what **Hand off work** grants), so finding a target and starting the session there need one sign-in. On a GitLab deployment, both answer that the source control provider is not implemented, as the other tools do.
 
 `stop_session` ends only the prompt a session is working on, not the session: prompts queued behind it then run, and the session takes new ones. A session with a prompt in progress or queued cannot be archived, so wait for its queue to drain before archiving it; stopping alone does not clear the queue. `list_session_children` and `get_session_child` read the child sessions an agent started from a session, including a child's final response and its event history. `get_cost_analytics` and `get_reliability_analytics` report the totals, per-day series, and by-source tables of the [Analytics](/administration/analytics) Cost and Reliability tabs, for a range of 7, 14, 30, or 90 days and the same Human, Agents, Automations, or All scope, counting only the sessions you can see.
 

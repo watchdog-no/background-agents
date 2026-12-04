@@ -7,7 +7,7 @@
  */
 
 import { ControlPlaneError, MISSING_PERMISSION_HINT, type ControlPlaneClient } from "./client";
-import type { ToolDefinition } from "./tools";
+import type { ToolDefinition } from "./definition";
 
 /** The name and version both servers report to clients. */
 export const MCP_SERVER_INFO = { name: "open-inspect", version: "0.1.0" } as const;

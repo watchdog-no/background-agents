@@ -181,6 +181,73 @@ describe("personalAccessTokenRouteViolation", () => {
   });
 });
 
+describe("personalAccessTokenRouteViolation with a token-only requirement", () => {
+  const forCreating = { accept: true, requires: ["sessions.create"] } as const;
+
+  it("accepts an active-global route, which only the token-only requirement narrows", () => {
+    expect(
+      personalAccessTokenRouteViolation(
+        policy({ authorization: activeGlobal(), personalAccessTokens: forCreating })
+      )
+    ).toBeNull();
+  });
+
+  it("accepts an active-user route, whose own requirements still apply", () => {
+    expect(
+      personalAccessTokenRouteViolation(
+        policy({
+          authorization: requirePermission("repositories.read"),
+          personalAccessTokens: forCreating,
+        })
+      )
+    ).toBeNull();
+    expect(
+      personalAccessTokenRouteViolation(
+        policy({ authorization: requireTeam("read"), personalAccessTokens: forCreating })
+      )
+    ).toMatch(/team need "read" admits only a browser user/);
+  });
+
+  it("refuses an active-self route, whose resource is the account the token belongs to", () => {
+    expect(
+      personalAccessTokenRouteViolation(
+        policy({ authorization: ACTIVE_SELF, personalAccessTokens: forCreating })
+      )
+    ).toMatch(/authorization "active-self" requires no permission/);
+  });
+
+  it("refuses a token-only requirement that names nothing, or a permission withheld from tokens", () => {
+    expect(
+      personalAccessTokenRouteViolation(
+        policy({
+          authorization: activeGlobal(),
+          personalAccessTokens: { accept: true, requires: [] } as never,
+        })
+      )
+    ).toMatch(/names no permission/);
+    expect(
+      personalAccessTokenRouteViolation(
+        policy({
+          authorization: activeGlobal(),
+          personalAccessTokens: { accept: true, requires: ["global_secrets.manage"] } as never,
+        })
+      )
+    ).toMatch(/"global_secrets.manage", which is withheld/);
+  });
+
+  it("refuses an authentication that never verifies a token, whatever the opt-in requires", () => {
+    expect(
+      personalAccessTokenRouteViolation(
+        policy({
+          ...SCM_AGNOSTIC_WEB_SERVICE_ROUTE,
+          authorization: activeGlobal(),
+          personalAccessTokens: forCreating,
+        })
+      )
+    ).toMatch(/never verifies a personal access token/);
+  });
+});
+
 describe("restrictAuthorizationToGrant", () => {
   const owner: EffectiveAuthorization = {
     userId: "user-1",

@@ -3,9 +3,9 @@
  *
  * Two independent conditions bound a token, and both must hold:
  *
- * - The route accepts tokens. Reach is opt-in per route (`personalAccessTokens: "accept"`), so a
- *   route added later is closed to tokens until someone decides otherwise, and a token's reach
- *   never follows from which other principals a route happens to accept.
+ * - The route accepts tokens. Reach is opt-in per route (`personalAccessTokens`), so a route added
+ *   later is closed to tokens until someone decides otherwise, and a token's reach never follows
+ *   from which other principals a route happens to accept.
  * - The token holds the permission the route requires. Admission replaces the owner's permissions
  *   with their intersection with the token's grant, so every permission check downstream narrows
  *   without knowing tokens exist.
@@ -13,6 +13,10 @@
  * For the second condition to mean anything, every requirement of a route that accepts tokens must
  * be decided by permissions a token can be granted. `personalAccessTokenRouteViolation` holds every
  * opted-in route to that, one requirement at a time, when the app is built.
+ *
+ * A route every active user may call has no requirement a grant could narrow. Its opt-in may carry
+ * its own (`{ accept: true, requires }`), which applies to tokens alone: the token is admitted for
+ * the purpose those permissions stand for, and browser users and services keep the route as it is.
  *
  * Workspace-role visibility is not narrowed: an administrator's token holding `sessions.read` sees
  * the sessions its owner sees. The grant decides which kinds of resource a token reaches; the
@@ -25,7 +29,11 @@ import {
   withGrantPrerequisitesMet,
 } from "@open-inspect/shared/types/personal-access-tokens";
 import type { SessionAction } from "@open-inspect/shared";
-import type { RouteAdmissionPolicy, RouteAuthorizationRequirement } from "../routes/shared";
+import {
+  personalAccessTokenRequirements,
+  type RouteAdmissionPolicy,
+  type RouteAuthorizationRequirement,
+} from "../routes/shared";
 
 /** Route authentication kinds that verify the credentials a token is presented with. */
 const TOKEN_AUTHENTICATIONS: ReadonlySet<RouteAdmissionPolicy["authentication"]["kind"]> = new Set([
@@ -98,18 +106,30 @@ export function requirementNarrowing(
 
 /**
  * Why a route policy may not accept personal access tokens, or null when it may. A route that
- * declares `personalAccessTokens: "accept"` must authenticate the bearer, authorize an active
- * user, and have at least one requirement, each of which is decided by permissions a token can
- * be granted.
+ * declares `personalAccessTokens` must authenticate the bearer and authorize an active user, and
+ * require something of a token, all of it decided by permissions a token can be granted: an
+ * active-user route's own requirements, or an active-global route's token-only `requires`.
  */
 export function personalAccessTokenRouteViolation(policy: RouteAdmissionPolicy): string | null {
   if (!TOKEN_AUTHENTICATIONS.has(policy.authentication.kind)) {
     return `authentication "${policy.authentication.kind}" never verifies a personal access token`;
   }
+  const tokenRequires = personalAccessTokenRequirements(policy.personalAccessTokens);
+  if (typeof policy.personalAccessTokens === "object" && tokenRequires.length === 0) {
+    return "its token-only requirement names no permission";
+  }
+  const withheldFromTokens = tokenRequires.find(
+    (permission) => !isPersonalAccessTokenGrantable(permission)
+  );
+  if (withheldFromTokens) {
+    return `it requires "${withheldFromTokens}", which is withheld from personal access tokens`;
+  }
+  // An active-global route admits every active user, so only a token-only requirement narrows it.
+  if (policy.authorization.kind === "active-global" && tokenRequires.length > 0) return null;
   if (policy.authorization.kind !== "active-user") {
     return `authorization "${policy.authorization.kind}" requires no permission a grant could narrow`;
   }
-  if (policy.authorization.allOf.length === 0) {
+  if (policy.authorization.allOf.length === 0 && tokenRequires.length === 0) {
     return "it has no requirement, so a grant could not narrow it";
   }
   for (const requirement of policy.authorization.allOf) {

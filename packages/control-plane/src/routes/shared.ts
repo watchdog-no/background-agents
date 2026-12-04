@@ -8,6 +8,7 @@ import { HttpError } from "../http/responses";
 import type { Env } from "../types";
 import type { Logger } from "../logger";
 import type { PermissionId } from "@open-inspect/shared/rbac";
+import type { PersonalAccessTokenGrantablePermission } from "@open-inspect/shared/types/personal-access-tokens";
 import type { ServiceName } from "@open-inspect/shared/service-auth";
 import type { TeamAdmissionNeed, TeamAdmissionRequirement } from "../routing/team-admission";
 import type { SessionAction } from "@open-inspect/shared";
@@ -340,7 +341,7 @@ export type RouteContext<
   Authentication extends RouteAuthentication,
   PersonalAccessTokens extends PersonalAccessTokenAdmission | undefined = undefined,
 > = RequestContext & {
-  principal: PersonalAccessTokens extends "accept"
+  principal: PersonalAccessTokens extends PersonalAccessTokenAdmission
     ? RoutePrincipal<Authentication> | PersonalAccessTokenPrincipal
     : RoutePrincipal<Authentication>;
 };
@@ -348,17 +349,41 @@ export type RouteContext<
 export type UserRouteContext = RouteContext<{ kind: "user" }>;
 export type SandboxRouteContext = RouteContext<{ kind: "sandbox" } & SandboxSessionBinding>;
 
-/** Whether a route admits personal access tokens. Omitted, it refuses them. */
-export type PersonalAccessTokenAdmission = "accept";
+/**
+ * Whether a route admits personal access tokens. Omitted, it refuses them.
+ *
+ * - `"accept"` admits a token under the route's own requirements, which its grant narrows.
+ * - `{ accept: true, requires }` also requires every permission in `requires` of a token, and of
+ *   no other principal. A route every active user may call (one with no permission requirement)
+ *   admits a token only this way, for the purpose its grant states, without changing what a
+ *   browser user or service needs.
+ */
+export type PersonalAccessTokenAdmission =
+  | "accept"
+  | {
+      readonly accept: true;
+      readonly requires: readonly [
+        PersonalAccessTokenGrantablePermission,
+        ...PersonalAccessTokenGrantablePermission[],
+      ];
+    };
+
+/** The permissions a route requires of a token beyond its own requirements. */
+export function personalAccessTokenRequirements(
+  admission: PersonalAccessTokenAdmission | undefined
+): readonly PermissionId[] {
+  return admission === undefined || admission === "accept" ? [] : admission.requires;
+}
 
 export interface RoutePolicy {
   authentication: RouteAuthentication;
   supportedScmProviders: "all" | readonly SourceControlProviderName[];
   /**
    * Admit personal access tokens, which then act with their owner's permissions narrowed to the
-   * token's grant. Only an active-user route gated by a permission a token can be granted may
-   * declare it; `admit()` refuses any other policy when the app is built. Omitted, the route
-   * refuses tokens whatever else it accepts.
+   * token's grant. Only a route gated by permissions a token can be granted may declare it: an
+   * active-user route's own requirements, or an active-global route's token-only `requires`.
+   * `admit()` refuses any other policy when the app is built. Omitted, the route refuses tokens
+   * whatever else it accepts.
    */
   personalAccessTokens?: PersonalAccessTokenAdmission;
 }

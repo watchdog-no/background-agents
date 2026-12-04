@@ -413,6 +413,7 @@ environmentRoutes.get(
     authorization: requirePermission("environments.read", {
       actorlessGrants: [{ service: "slack-bot" }, { service: "linear-bot" }],
     }),
+    personalAccessTokens: "accept",
   }),
   (c) => dispatch(c, handleListEnvironments)
 );

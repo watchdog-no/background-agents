@@ -175,6 +175,9 @@ modelPreferencesRoutes.get(
     authorization: activeGlobal({
       actorlessGrants: [{ service: "slack-bot" }, { service: "github-bot" }],
     }),
+    // Every active browser user reads the model list. A token reads it only to choose a model for
+    // a new session, so it needs sessions.create; browser users are unaffected.
+    personalAccessTokens: { accept: true, requires: ["sessions.create"] },
     cacheControl: "private, no-store",
   }),
   (c) => dispatch(c, getModelPreferences)

@@ -56,7 +56,7 @@ export function describeToolSurface(server: string, connect: ConnectToolServer):
         "unarchive_session",
         "update_skill_from_git",
       ]);
-      expect(tools).toHaveLength(24);
+      expect(tools).toHaveLength(26);
       // Re-import moves the skill's current revision, which is what later
       // sessions load; a client reads this to decide how hard to prompt.
       const hints = Object.fromEntries(
@@ -80,6 +80,9 @@ export function describeToolSurface(server: string, connect: ConnectToolServer):
       }
       expect(hints.list_session_children).toBe(false);
       expect(hints.get_session_child).toBe(false);
+      // Discovery changes nothing, though a token needs sessions.create for it.
+      expect(hints.list_session_targets).toBe(false);
+      expect(hints.list_models).toBe(false);
 
       // The nested unions are the shapes most likely to fail: the import tool's
       // assignments, and the shared trigger-condition union that create_automation

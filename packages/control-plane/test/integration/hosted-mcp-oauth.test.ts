@@ -8,16 +8,17 @@
 import { createExecutionContext, env } from "cloudflare:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PermissionId } from "@open-inspect/shared/rbac";
 import type {
   OAuthAuthorizationRequest,
   OAuthConsentResponse,
 } from "@open-inspect/shared/types/oauth";
-import type {
-  ListPersonalAccessTokensResponse,
-  ListWorkspacePersonalAccessTokensResponse,
-  PersonalAccessTokenPolicy,
+import {
+  PERSONAL_ACCESS_TOKEN_HAND_OFF_PERMISSIONS,
+  type ListPersonalAccessTokensResponse,
+  type ListWorkspacePersonalAccessTokensResponse,
+  type PersonalAccessTokenPolicy,
 } from "@open-inspect/shared/types/personal-access-tokens";
 import { hashToken } from "../../src/auth/crypto";
 import { OAuthAuthorizationCodeStore } from "../../src/db/oauth-authorization-codes";
@@ -25,10 +26,13 @@ import { AutomationStore } from "../../src/db/automation-store";
 import { PersonalAccessTokenPolicyStore } from "../../src/db/personal-access-token-policy";
 import { PersonalAccessTokenStore } from "../../src/db/personal-access-tokens";
 import { STEP_UP_REPLACEMENT_WINDOW_MS } from "../../src/oauth/authorization";
+import { REPOS_CACHE_KEY, reposCacheIdentity } from "../../src/repos/cache";
+import { GitHubSourceControlProvider } from "../../src/source-control/providers/github-provider";
 import { s256CodeChallenge } from "../../src/oauth/pkce";
 import { TEST_CLIENT_ORIGIN } from "../fixtures/oauth-client-metadata";
 import { makeAutomation } from "./invocation-fixtures";
 import { cleanD1Tables } from "./cleanup";
+import { seedEnvironment } from "./ownership-test-helpers";
 import {
   initSession,
   routeRequest,
@@ -232,6 +236,20 @@ function callTool(token: string, name: string, args: Record<string, unknown>) {
       params: { name, arguments: args },
     }),
   });
+}
+
+/** The tool result in a raw `tools/call` answer, sent as JSON or as one server-sent event. */
+async function toolResultOf(
+  response: Response
+): Promise<{ isError?: boolean; content: { type: string; text: string }[] }> {
+  const body = await response.text();
+  const data = body.trimStart().startsWith("{")
+    ? body
+    : body
+        .split("\n")
+        .find((line) => line.startsWith("data: "))!
+        .slice("data: ".length);
+  return JSON.parse(data).result;
 }
 
 async function tokenRows(userId = OWNER) {
@@ -949,6 +967,90 @@ describe("OAuth step-up", () => {
     expect(scope.split(" ")).not.toContain("repositories.use");
   });
 
+  it("asks a read-only connection, finding where to start a session, for everything starting one takes, once", async () => {
+    const readOnly = ["automations.read", "sessions.read", "skills.read"] as const;
+    const token = await signIn([...readOnly]);
+    const scopeOf = (response: Response) =>
+      /scope="([^"]*)"/.exec(response.headers.get("WWW-Authenticate")!)![1].split(" ");
+    const handOff = [...readOnly, ...PERSONAL_ACCESS_TOKEN_HAND_OFF_PERMISSIONS];
+
+    // Either discovery tool is refused for sessions.create, and the challenge also asks for what
+    // creating a session takes: the consent page's Hand off work.
+    const models = await callTool(token, "list_models", {});
+    expect(models.status).toBe(403);
+    expect(models.headers.get("WWW-Authenticate")).toContain('error="insufficient_scope"');
+    expect(scopeOf(models).sort()).toEqual([...new Set(handOff)].sort());
+    const targets = await callTool(token, "list_session_targets", {});
+    expect(targets.status).toBe(403);
+    const scope = scopeOf(targets);
+    expect(scope.sort()).toEqual([...new Set(handOff)].sort());
+
+    // The client signs in again with the challenge's own scope, and the user approves what the
+    // consent page offers by default. It replaces the challenged token.
+    const { request, verifier } = await authorizationRequest({ scope: scope.join(" ") });
+    const consent = await check(request);
+    if (consent.kind !== "consent") throw new Error("expected the consent page");
+    expect([...consent.requested].sort()).toEqual(scope.sort());
+    expect(consent.replaces?.id).toBe(await rowIdOf(token));
+    const stepped = await tokenFor(request, verifier, consent.requested, consent.replaces!.id);
+
+    // A repository the installation serves, and a workspace environment of it, to start from.
+    await env.REPOS_CACHE.put(
+      REPOS_CACHE_KEY,
+      JSON.stringify({
+        repos: [
+          {
+            id: 12345,
+            owner: "acme",
+            name: "web",
+            fullName: "acme/web",
+            description: null,
+            private: true,
+            archived: false,
+            defaultBranch: "main",
+          },
+        ],
+        cachedAt: "2026-10-01T00:00:00.000Z",
+        freshUntil: Date.now() + 60_000,
+        scmIdentity: await reposCacheIdentity(env),
+      })
+    );
+    vi.spyOn(GitHubSourceControlProvider.prototype, "checkRepositoryAccess").mockResolvedValue({
+      repoId: 12345,
+      repoOwner: "acme",
+      repoName: "web",
+      defaultBranch: "main",
+    });
+    await seedEnvironment("env_1", null, [
+      { position: 0, repo_owner: "acme", repo_name: "web", repo_id: 12345, base_branch: "main" },
+    ]);
+
+    // Finding a target and starting a session there take no further sign-in, and each call
+    // succeeds: a tool's failure is a 200 too, so the result itself is checked.
+    try {
+      for (const [name, args] of [
+        ["list_models", {}],
+        ["list_session_targets", {}],
+        ["create_session", { prompt: "Start", repo_owner: "acme", repo_name: "web" }],
+        ["create_session", { prompt: "Start", environment_id: "env_1" }],
+      ] as const) {
+        const response = await callTool(stepped, name, args);
+        expect(response.status, name).toBe(200);
+        expect(response.headers.get("WWW-Authenticate"), name).toBeNull();
+        const result = await toolResultOf(response);
+        expect(result.isError, `${name}: ${result.content[0]?.text}`).toBeFalsy();
+      }
+    } finally {
+      await env.REPOS_CACHE.delete(REPOS_CACHE_KEY);
+      vi.restoreAllMocks();
+    }
+    // Both sessions exist, owned by the user.
+    const { results } = await env.DB.prepare("SELECT user_id FROM sessions").all<{
+      user_id: string;
+    }>();
+    expect(results).toEqual([{ user_id: OWNER }, { user_id: OWNER }]);
+  });
+
   it("gives a pasted token a tool error rather than a challenge", async () => {
     const { sessionName } = await initSession({ userId: OWNER });
     const token = await pastedToken(["sessions.read"]);
@@ -1309,6 +1411,12 @@ describe("OAuth step-up", () => {
     // The user could not grant it, so signing in again would only end at the same refusal.
     expect(prompt.status).toBe(200);
     expect(await prompt.text()).toContain('"isError":true');
+    // Nor can a viewer create sessions, so discovery names what is missing instead.
+    const models = await callTool(token, "list_models", {});
+    expect(models.status).toBe(200);
+    const text = await models.text();
+    expect(text).toContain('"isError":true');
+    expect(text).toContain("sessions.create");
   });
 });
 

@@ -16,7 +16,8 @@ import { ControlPlaneError, MISSING_PERMISSION_HINT, type ControlPlaneClient } f
 import { callTool } from "./registration";
 import { PERMISSION_IDS } from "@open-inspect/shared/rbac";
 import { TOOL_READ_SCOPES } from "./permissions";
-import { TOOLS, type ToolDefinition } from "./tools";
+import type { ToolDefinition } from "./definition";
+import { TOOLS } from "./tools";
 import { fakeToolClient as fakeClient } from "./tool-surface.test-support";
 
 function tool(name: string): ToolDefinition {
@@ -931,15 +932,21 @@ describe("tool scopes", () => {
     }
   });
 
-  it("asks a read tool for reads only", () => {
+  it("asks a read tool for reads, and for sessions.create only to choose where a session goes", () => {
+    // A discovery tool writes nothing, but it reads teams and models only for creating a session,
+    // and a token reaches them only with sessions.create.
+    const discovery = new Set(["list_session_targets", "list_models"]);
     for (const tool of TOOLS.filter((candidate) => candidate.readOnly)) {
-      expect(tool.scopes.every(isPersonalAccessTokenReadOnlyPermission), tool.name).toBe(true);
+      const writes = tool.scopes.filter((scope) => !isPersonalAccessTokenReadOnlyPermission(scope));
+      expect(writes, tool.name).toEqual(discovery.has(tool.name) ? ["sessions.create"] : []);
     }
   });
 
-  it("lists exactly the read tools' scopes as the reads sign-in asks for", () => {
+  it("lists exactly the scopes of the tools a read-only connection can use as the reads sign-in asks for", () => {
     const reads = new Set<string>(
-      TOOLS.filter((tool) => tool.readOnly).flatMap((tool) => [...tool.scopes])
+      TOOLS.filter(
+        (tool) => tool.readOnly && tool.scopes.every(isPersonalAccessTokenReadOnlyPermission)
+      ).flatMap((tool) => [...tool.scopes])
     );
     expect(TOOL_READ_SCOPES).toEqual(PERMISSION_IDS.filter((permission) => reads.has(permission)));
   });

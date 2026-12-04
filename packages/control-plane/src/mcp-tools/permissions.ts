@@ -18,14 +18,21 @@ import { z } from "zod";
 export interface ToolNeeds {
   readonly needed: readonly PermissionId[];
   readonly lookUp: readonly PermissionId[];
+  /**
+   * What a challenge for this call also asks for, where the user can grant it: what the step the
+   * call prepares for will need, so one sign-in covers both. Never a reason to challenge by itself.
+   */
+  readonly alongside?: readonly PermissionId[];
 }
 
 /** A call that needs nothing beyond its tool's own scopes. */
 export const NO_FURTHER_NEEDS: ToolNeeds = { needed: [], lookUp: [] };
 
 /**
- * The read permissions the read-only tools use, in registry order: what a client signing in with
- * OAuth is first asked for.
+ * The read permissions of the tools a read-only connection can use, those that need nothing but
+ * reads, in registry order: what a client signing in with OAuth is first asked for. The discovery
+ * tools read too, but only to choose where a new session goes, so they need `sessions.create`
+ * and are asked for at step-up, when the user decides to start one.
  */
 export const TOOL_READ_SCOPES: readonly PersonalAccessTokenGrantablePermission[] = [
   "analytics.read",

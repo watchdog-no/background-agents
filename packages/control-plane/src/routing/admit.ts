@@ -113,7 +113,7 @@ export function admit<const Policy extends AdmissionPolicy>(
   if (principalless && policy.authorization.kind !== "none") {
     throw new Error("Route without a verified principal cannot require authorization");
   }
-  if (policy.personalAccessTokens === "accept") {
+  if (policy.personalAccessTokens !== undefined) {
     const violation = personalAccessTokenRouteViolation(policy);
     if (violation) throw new Error(`Route cannot accept personal access tokens: ${violation}`);
   }

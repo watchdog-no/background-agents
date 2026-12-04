@@ -165,6 +165,23 @@ export function isPersonalAccessTokenReadOnlyPermission(
   );
 }
 
+/**
+ * What handing work off to sessions takes: reading, starting, and prompting sessions on the
+ * repositories and environments one may use, and listing them to choose from. The consent page's
+ * second choice, and what a step-up for finding where a session can start also asks for, so one
+ * sign-in covers finding a target and starting the session.
+ */
+export const PERSONAL_ACCESS_TOKEN_HAND_OFF_PERMISSIONS: readonly PersonalAccessTokenGrantablePermission[] =
+  [
+    "sessions.read",
+    "sessions.create",
+    "sessions.collaborate",
+    "repositories.read",
+    "repositories.use",
+    "environments.read",
+    "environments.use",
+  ];
+
 /** Every permission a token may be granted, in registry order. */
 export const PERSONAL_ACCESS_TOKEN_GRANTABLE_PERMISSIONS: readonly PersonalAccessTokenGrantablePermission[] =
   PERMISSION_IDS.filter(isPersonalAccessTokenGrantable);

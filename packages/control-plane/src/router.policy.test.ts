@@ -949,6 +949,12 @@ describe("route principal policy", () => {
     expect(
       enforceRoutePrincipal({ authentication, personalAccessTokens: "accept" }, token)
     ).toBeNull();
+    expect(
+      enforceRoutePrincipal(
+        { authentication, personalAccessTokens: { accept: true, requires: ["sessions.create"] } },
+        token
+      )
+    ).toBeNull();
   });
 
   it("never admits a browser user or service through the token opt-in alone", () => {
@@ -967,7 +973,7 @@ describe("personal access token reach", () => {
     // gated by permissions a grant can narrow, which admit() enforces when the app is built.
     expect(
       routes
-        .filter((route) => route.personalAccessTokens === "accept")
+        .filter((route) => route.personalAccessTokens !== undefined)
         .map((route) => `${route.method} ${route.path}`)
         .sort()
     ).toEqual(
@@ -977,6 +983,10 @@ describe("personal access token reach", () => {
         "GET /automations/:id",
         "GET /automations/:id/invocations",
         "GET /automations/:id/runs/:runId",
+        "GET /environments",
+        "GET /me/teams",
+        "GET /model-preferences",
+        "GET /repos",
         "GET /sessions",
         "GET /sessions/:id",
         "GET /sessions/:id/children",
@@ -1001,6 +1011,31 @@ describe("personal access token reach", () => {
         "POST /skills/import/preview",
       ].sort()
     );
+  });
+
+  it("admits tokens to the discovery reads every browser user has only for creating sessions", () => {
+    // Teams and the model list have no permission requirement, since every active browser user
+    // needs them. A token reaches them only with sessions.create, the purpose it reads them for,
+    // and the requirement applies to tokens alone: the routes' authorization is unchanged.
+    for (const path of ["/me/teams", "/model-preferences"]) {
+      const route = routeFor("GET", path);
+      expect(route?.personalAccessTokens, path).toEqual({
+        accept: true,
+        requires: ["sessions.create"],
+      });
+      expect(route?.authorization, path).toMatchObject({ kind: "active-global" });
+    }
+    // The catalogs are gated by their own read permissions, which a grant narrows as usual.
+    expect(routeFor("GET", "/repos")?.personalAccessTokens).toBe("accept");
+    expect(routeFor("GET", "/repos")?.authorization).toMatchObject({
+      kind: "active-user",
+      allOf: [{ kind: "permission", permission: "repositories.read" }],
+    });
+    expect(routeFor("GET", "/environments")?.personalAccessTokens).toBe("accept");
+    expect(routeFor("GET", "/environments")?.authorization).toMatchObject({
+      kind: "active-user",
+      allOf: [{ kind: "permission", permission: "environments.read" }],
+    });
   });
 
   it("keeps destructive and administrative neighbours of opted-in routes closed to tokens", () => {
@@ -1031,6 +1066,22 @@ describe("personal access token reach", () => {
       ["PUT", "/sessions/session-1/visibility"],
       ["PUT", "/sessions/session-1/collaborators/user-1"],
       ["DELETE", "/sessions/session-1/collaborators/user-1"],
+      // Neighbours of the discovery reads: the team directory and a team's own routes, editing
+      // model preferences, and reading or changing one repository or environment stay closed.
+      ["GET", "/teams"],
+      ["GET", "/teams/team-1"],
+      ["GET", "/teams/team-1/members"],
+      ["GET", "/teams/team-1/repository-grants"],
+      ["PUT", "/model-preferences"],
+      ["PATCH", "/model-preferences"],
+      ["GET", "/model-providers"],
+      ["GET", "/repos/acme/widgets/metadata"],
+      ["PUT", "/repos/acme/widgets/metadata"],
+      ["GET", "/repos/acme/widgets/branches"],
+      ["POST", "/environments"],
+      ["GET", "/environments/env-1"],
+      ["PUT", "/environments/env-1"],
+      ["DELETE", "/environments/env-1"],
     ] as const) {
       // A path that matched no route would pass vacuously.
       expect(routeFor(method, path), `${method} ${path}`).toBeDefined();
