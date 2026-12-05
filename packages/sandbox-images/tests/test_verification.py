@@ -36,6 +36,59 @@ def test_deployed_image_verification_rejects_missing_model_prices(monkeypatch):
         )
 
 
+def browser_probe(
+    *, failing: dict[str, str], pages: str = "2: about:blank#openinspect-image-verify"
+):
+    """A probe whose commands succeed, except those named in FAILING (command word -> error)."""
+    probe = Mock()
+
+    def run(command, **_kwargs):
+        for word, error in failing.items():
+            if word in command:
+                raise RuntimeError(error)
+        if command[:2] == ["chrome-devtools", "list_pages"]:
+            return pages
+        return "ws://127.0.0.1:9222/devtools/browser/1"
+
+    probe.run.side_effect = run
+    return probe
+
+
+def ran(probe, *words):
+    return any(all(word in call.args[0] for word in words) for call in probe.run.call_args_list)
+
+
+# A broken `stop` is one of the documented DevTools commands, so it fails the image.
+def test_browser_check_fails_when_devtools_cannot_detach():
+    probe = browser_probe(failing={"stop": "chrome-devtools stop failed"})
+    with pytest.raises(RuntimeError, match="chrome-devtools stop failed"):
+        verification["verify_browser"](probe)
+    assert ran(probe, "agent-browser", "close")
+
+
+# After an earlier failure, a failed `stop` must not replace the error worth reporting.
+def test_browser_check_reports_the_first_failure():
+    probe = browser_probe(failing={"stop": "chrome-devtools stop failed"}, pages="1: about:blank")
+    with pytest.raises(RuntimeError, match="did not see agent-browser's page"):
+        verification["verify_browser"](probe)
+    assert ran(probe, "agent-browser", "close")
+
+
+def test_browser_check_detaches_only_what_attached():
+    probe = browser_probe(failing={"start": "attach refused"})
+    with pytest.raises(RuntimeError, match="attach refused"):
+        verification["verify_browser"](probe)
+    assert not ran(probe, "chrome-devtools", "stop")
+    assert ran(probe, "agent-browser", "close")
+
+
+def test_browser_check_passes_when_devtools_sees_the_page():
+    probe = browser_probe(failing={})
+    verification["verify_browser"](probe)
+    assert ran(probe, "chrome-devtools", "stop")
+    assert ran(probe, "agent-browser", "close")
+
+
 @pytest.mark.parametrize("command", ["install", "verify"])
 def test_smoke_test_uses_exit_status_without_success_report(monkeypatch, capsys, command):
     main = verification["main"]
@@ -103,6 +156,7 @@ def test_smoke_test_preserves_failures(monkeypatch):
             "15.2.0",
         ),
         ("google-chrome", "Google Chrome for Testing 152.0.7977.82", "152.0.7977.82"),
+        ("chrome-devtools-mcp", "1.15.0", "1.15.0"),
     ],
 )
 def test_records_normalized_observed_tool_versions(command, output, expected):

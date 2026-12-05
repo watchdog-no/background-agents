@@ -1,5 +1,6 @@
 """Shared payload staging and conservative build invalidation."""
 
+import ast
 import json
 import re
 import shutil
@@ -67,6 +68,61 @@ def test_binary_checksum_and_minimum_tool_version_are_required():
     del tools["agentBrowserSha256"]
     with pytest.raises(ValueError, match="agent-browser"):
         validate_toolchain(tools)
+
+
+def test_chrome_devtools_requires_an_exact_version():
+    tools = json.loads((REPO_ROOT / "packages/sandbox-images/toolchain.json").read_text())
+    tools["chromeDevtoolsMcp"] = "^1.15.0"
+    with pytest.raises(ValueError, match="exact release versions"):
+        validate_toolchain(tools)
+
+
+# Chrome DevTools inspects agent-browser's Chrome for the agent (console, network bodies, performance traces). It is
+# installed from the reviewed npm lock at the pinned version and linked like the other pinned tools.
+def test_chrome_devtools_installs_from_the_lock_at_its_pin():
+    tools = json.loads((REPO_ROOT / "packages/sandbox-images/toolchain.json").read_text())
+    for name in ("package.json", "package-lock.json"):
+        manifest = json.loads(
+            (REPO_ROOT / "packages/sandbox-images/locks/tools" / name).read_text()
+        )
+        dependencies = manifest.get("dependencies") or manifest["packages"][""]["dependencies"]
+        assert dependencies["chrome-devtools-mcp"] == tools["chromeDevtoolsMcp"]
+    script = (REPO_ROOT / "packages/sandbox-images/install/tools.sh").read_text()
+    loop = next(line for line in script.splitlines() if line.startswith("for command in "))
+    commands = loop.removeprefix("for command in ").removesuffix("; do").split()
+    assert "chrome-devtools" in commands
+
+
+# By default it sends usage statistics to Google and posts trace URLs to Google's CrUX API.
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_chrome_devtools_sends_nothing_to_google(provider):
+    config = json.loads(
+        (REPO_ROOT / "packages/sandbox-images/install/chrome-devtools.json").read_text()
+    )
+    # Only these two. chrome-devtools-mcp 1.15.0 refuses executablePath (or channel) together with --wsEndpoint, and
+    # reads this file before every start, so a Chrome named here made the attach in the agent-browser skill fail.
+    assert config == {"usageStatistics": False, "performanceCrux": False}
+    filesystem = (REPO_ROOT / "packages/sandbox-images/install/filesystem.sh").read_text()
+    assert '"$OI_RUNTIME_HOME/.config/cd4a/config.json"' in filesystem
+    environment = plan_image(REPO_ROOT, provider)["runtimeEnv"]
+    assert environment["XDG_CONFIG_HOME"] == f"{environment['HOME']}/.config"
+
+
+# The runtime refuses to start a session when the image's baked settings name anything outside IMAGE_ENV_KEYS
+# (build-owned launch paths only). A key the plan adds there builds, passes the image checks, and then fails every
+# session, so the two lists are compared here.
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_runtime_accepts_every_baked_setting(provider):
+    source = (
+        REPO_ROOT / "packages/sandbox-runtime/src/sandbox_runtime/image_environment.py"
+    ).read_text()
+    assignment = next(
+        node
+        for node in ast.parse(source).body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "IMAGE_ENV_KEYS"
+    )
+    accepted = ast.literal_eval(assignment.value.args[0])
+    assert set(plan_image(REPO_ROOT, provider)["runtimeEnv"]) <= accepted
 
 
 def test_npm_overrides_require_exact_versions():

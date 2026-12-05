@@ -51,6 +51,7 @@ Every provider's image installs the shared toolchain with Node.js 24. The Vercel
 | Node.js            | Node.js 24 with `npm` and `npx`, plus `pnpm`, `bun`, and `bunx`                                                                             |
 | Python             | Python 3.12 with `uv` and `uvx`. `python` and `python3` point at the same interpreter                                                       |
 | Browser automation | The `agent-browser` CLI with a headless Chrome for Testing build at `/usr/local/bin/google-chrome`                                          |
+| Browser DevTools   | The `chrome-devtools` CLI (Chrome DevTools) for performance analysis, memory and Lighthouse; it attaches to agent-browser's Chrome          |
 | Agent harnesses    | OpenCode; the Claude Agent SDK, whose wheel bundles the `claude` binary; and the pinned Codex CLI under `/opt/openinspect/codex`            |
 | Sandbox tools      | `code-server` (browser VS Code), `ttyd` (web terminal), and Xvfb, Fluxbox, x11vnc, and noVNC for the VNC desktop                            |
 

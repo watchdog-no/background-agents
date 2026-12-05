@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import json
 import os
 import pwd
@@ -264,6 +265,7 @@ def observed_tool_version(command: str, expected: str, output: str) -> str:
         "ttyd": r"ttyd version\s+",
         "rg": r"ripgrep\s+",
         "google-chrome": r"Google Chrome(?: for Testing)?\s+",
+        "chrome-devtools-mcp": r"",
     }
     # ttyd's pinned release appends its source commit, not a prerelease label.
     suffix = r"(?:-[a-f0-9]{7,40})?" if command == "ttyd" else ""
@@ -293,6 +295,22 @@ def inspect_image(plan: dict[str, Any], tools: dict[str, Any], *, services: bool
     ):
         observed = probe.run([command, "--version"])
         observed_tool_version(command, version, observed)
+    # Chrome DevTools: the pinned package, on the PATH, and configured to send nothing to Google.
+    devtools = probe.run(
+        [
+            "node",
+            "-p",
+            "require('/opt/openinspect/tools/node_modules/chrome-devtools-mcp/package.json').version",
+        ]
+    )
+    observed_tool_version("chrome-devtools-mcp", tools["chromeDevtoolsMcp"], devtools)
+    probe.run(
+        [
+            "python3",
+            "-c",
+            "import json, pathlib, shutil; assert shutil.which('chrome-devtools'); c = json.loads((pathlib.Path.home() / '.config/cd4a/config.json').read_text()); assert c['usageStatistics'] is False and c['performanceCrux'] is False",
+        ]
+    )
     installed_runtime = probe.run(
         [
             "python3",
@@ -351,22 +369,32 @@ def inspect_image(plan: dict[str, Any], tools: dict[str, Any], *, services: bool
             "/healthz",
         )
         probe.service(["ttyd", "--interface", "127.0.0.1", "--port", "{port}", "bash"])
+        verify_browser(probe)
+
+
+def verify_browser(probe: Probe) -> None:
+    """agent-browser drives the image's Chrome, and Chrome DevTools attaches to it as the agent-browser skill says."""
+    session = ["agent-browser", "--session", "openinspect-image-verify"]
+    try:
+        probe.run([*session, "open", "about:blank#openinspect-image-verify"])
+        probe.run([*session, "screenshot", "/tmp/openinspect-image-verify.png"])
+        cdp_url = probe.run([*session, "get", "cdp-url"])
+        probe.run(["chrome-devtools", "start", f"--wsEndpoint={cdp_url}", "--no-performance-crux"])
         try:
-            probe.run(
-                ["agent-browser", "--session", "openinspect-image-verify", "open", "about:blank"]
-            )
-            probe.run(
-                [
-                    "agent-browser",
-                    "--session",
-                    "openinspect-image-verify",
-                    "screenshot",
-                    "/tmp/openinspect-image-verify.png",
-                ]
-            )
-        finally:
-            probe.run(["agent-browser", "--session", "openinspect-image-verify", "close"])
-            Path("/tmp/openinspect-image-verify.png").unlink(missing_ok=True)
+            # The address agent-browser opened, not Chrome's own blank tab, which is about:blank too.
+            if "about:blank#openinspect-image-verify" not in probe.run(
+                ["chrome-devtools", "list_pages"]
+            ):
+                raise RuntimeError("Chrome DevTools did not see agent-browser's page")
+        except BaseException:
+            # Detach, but a failure there must not replace the error that brought us here.
+            with contextlib.suppress(RuntimeError):
+                probe.run(["chrome-devtools", "stop"])
+            raise
+        probe.run(["chrome-devtools", "stop"])
+    finally:
+        probe.run([*session, "close"])
+        Path("/tmp/openinspect-image-verify.png").unlink(missing_ok=True)
 
 
 def main() -> None:

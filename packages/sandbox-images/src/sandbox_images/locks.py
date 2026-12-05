@@ -20,6 +20,9 @@ def update_locks(root: Path, *, check: bool = False) -> None:
             "@opencode/cli": tools["opencode"],
             "pnpm": tools["pnpm"],
             "bun": tools["bun"],
+            # Chrome DevTools for what agent-browser can't do (why a page is slow, memory, Lighthouse, CSS),
+            # attached to agent-browser's Chrome; the agent-browser skill says how.
+            "chrome-devtools-mcp": tools["chromeDevtoolsMcp"],
         },
     }
     generated = {}

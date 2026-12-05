@@ -20,6 +20,25 @@ agent-browser diff screenshot --baseline /tmp/before.png -o /tmp/diff.png
 
 Prefer `--json` when you need machine-readable output such as a saved path.
 
+## Performance, Memory and Lighthouse: Chrome DevTools
+
+Use `chrome-devtools` only to find out why a page is slow, take a memory snapshot, run a Lighthouse
+audit, or inspect CSS rules. It attaches to agent-browser's Chrome and sees only what happens after
+it attaches.
+
+```bash
+chrome-devtools start --wsEndpoint="$(agent-browser get cdp-url)"
+chrome-devtools list_pages      # your page's id
+chrome-devtools performance_start_trace <page-id>   # reloads the page
+chrome-devtools performance_analyze_insight <page-id> <insight-set-id> <insight>  # ids from the trace
+chrome-devtools stop            # agent-browser's Chrome stays open
+```
+
+The trace, `navigate_page` and `lighthouse_audit` (unless `--mode snapshot`) reload the page and
+lose unsaved input. Always `start` with `--wsEndpoint` first: it has no Chrome of its own. For
+memory snapshots, Lighthouse and CSS, see
+`/opt/openinspect/tools/node_modules/chrome-devtools-mcp/skills/chrome-devtools-cli/SKILL.md`.
+
 ## Uploading Screenshots
 
 Screenshots only appear in the Open-Inspect session after upload.

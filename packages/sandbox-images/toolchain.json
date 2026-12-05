@@ -32,6 +32,7 @@
   "opencodeMinimumReason": "The runtime drives OpenCode 2's /api server, session event stream and plugin format, and is tested against 2.2.5. OpenCode 1.x speaks none of them.",
   "agentBrowser": "0.45.0",
   "agentBrowserSha256": "5eff2baaabb337ec728e4571ccfb228ad1fb6babce529fcaf7a6062fcdec6087",
+  "chromeDevtoolsMcp": "1.15.0",
   "pnpm": "10.34.5",
   "bun": "1.4.5",
   "npmOverrides": {},

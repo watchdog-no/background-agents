@@ -83,7 +83,7 @@ def validate_toolchain(tools: dict[str, Any]) -> None:
         raise ValueError("OpenCode is below the image toolchain minimum")
     if version(tools["opencode"])[0] != 2:
         raise ValueError("OpenCode must pin an OpenCode 2 release")
-    for name in ("agentBrowser", "pnpm", "bun", "python"):
+    for name in ("agentBrowser", "chromeDevtoolsMcp", "pnpm", "bun", "python"):
         version(tools[name])
     for pin in tools["npmOverrides"].values():
         version(pin)
