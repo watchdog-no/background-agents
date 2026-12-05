@@ -31,6 +31,7 @@ import {
   slackGlobalSettingsSchema,
   slackRepoSettingsSchema,
   integrationSettingsSchemas,
+  integrationConfigurationStatusSchema,
   slackIntegrationSettingsRoutingResponseSchema,
   validateSandboxChildSessionLimits,
   validateSandboxResourceLimits,
@@ -93,6 +94,37 @@ describe("Linear unbound channel policy", () => {
     for (const settings of [{ mentionsPolicy: "allow" }, { agentNotificationsEnabled: true }]) {
       expect(linearBotGlobalSettingsSchema.safeParse(settings).success).toBe(false);
     }
+  });
+});
+
+describe("classificationModel setting", () => {
+  it("is accepted only at the global level of Slack and Linear", () => {
+    const defaults = { classificationModel: "anthropic/claude-haiku-5-5" };
+    expect(slackGlobalSettingsSchema.parse(defaults)).toEqual(defaults);
+    expect(linearBotGlobalSettingsSchema.parse(defaults)).toEqual(defaults);
+    expect(slackRepoSettingsSchema.safeParse(defaults).success).toBe(false);
+    expect(linearBotSettingsSchema.safeParse(defaults).success).toBe(false);
+    expect(integrationSettingsSchemas.github.global.safeParse({ defaults }).success).toBe(false);
+  });
+
+  it("stays optional so rows stored before it existed still read", () => {
+    expect(integrationSettingsSchemas.slack.global.parse({ defaults: {} })).toEqual({
+      defaults: {},
+    });
+  });
+});
+
+describe("integrationConfigurationStatusSchema", () => {
+  it("parses a not configured status", () => {
+    const status = {
+      configured: false,
+      botDeployed: true,
+      issues: [{ code: "classification_not_configured", message: "No classification model" }],
+    };
+    expect(integrationConfigurationStatusSchema.parse(status)).toEqual(status);
+    expect(
+      integrationConfigurationStatusSchema.safeParse({ ...status, issues: [{ code: "x" }] }).success
+    ).toBe(false);
   });
 });
 

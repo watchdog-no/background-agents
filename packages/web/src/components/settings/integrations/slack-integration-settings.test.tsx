@@ -8,8 +8,10 @@ import * as matchers from "@testing-library/jest-dom/matchers";
 import type { EnrichedRepository } from "@open-inspect/shared/types/repository-catalog";
 import type { Environment } from "@open-inspect/shared/types/environments";
 import { HARNESS_IDS, getHarnessLabel } from "@open-inspect/shared/harnesses";
+import type { ProviderConnection } from "@open-inspect/shared/model-providers";
 import {
   MAX_SLACK_ROUTING_RULES,
+  type IntegrationConfigurationStatus,
   type SlackGlobalConfig,
   type SlackRepoSettings,
 } from "@open-inspect/shared/types/integrations";
@@ -36,14 +38,22 @@ const { slackModelOptions } = vi.hoisted(() => ({
   ],
 }));
 
+const modelState = vi.hoisted(() => ({
+  providerConnections: undefined as ProviderConnection[] | undefined,
+  loading: false,
+}));
+
 vi.mock("@/hooks/use-enabled-models", () => ({
   useEnabledModels: () => ({
     enabledModels: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.4"],
     enabledModelOptions: slackModelOptions,
-    providerConnections: undefined,
-    loading: false,
+    providerConnections: modelState.providerConnections,
+    loading: modelState.loading,
   }),
 }));
+
+/** The classification model setupSWR adds to saved global settings unless told otherwise. */
+const CLASSIFIER_MODEL = "anthropic/claude-haiku-4-5";
 
 vi.mock("@/hooks/use-provider-accounts", () => ({
   useProviderAccounts: () => ({ accounts: [], defaults: [], loading: false }),
@@ -81,8 +91,27 @@ vi.mock("sonner", () => ({
 
 const fetchMock = vi.fn();
 
+/** The cache value a `mutate(key, updater)` call seeds, applied to the current SWR data. */
+function seeded(key: string, update: unknown) {
+  const current = (useSWRMock.getMockImplementation()?.(key) as { data?: unknown } | undefined)
+    ?.data;
+  return (typeof update === "function" ? update(current) : update) as {
+    settings: SlackGlobalConfig | null;
+    status?: IntegrationConfigurationStatus;
+  };
+}
+
+/** What the latest global-settings `mutate` call seeded, or undefined before one. */
+function lastSeeded(key: string) {
+  const call = mutateMock.mock.calls.filter(([calledKey]) => calledKey === key).at(-1);
+  return call && seeded(call[0] as string, call[1]);
+}
+
 function setupSWR(opts: {
   global?: SlackGlobalConfig | null;
+  /** Added to non-null global defaults; null leaves them without one (a pre-upgrade row). */
+  classificationModel?: string | null;
+  status?: IntegrationConfigurationStatus;
   repos?: RepoSettingsEntry[];
   availableRepos?: EnrichedRepository[];
   environments?: Environment[];
@@ -93,7 +122,13 @@ function setupSWR(opts: {
   useSWRMock.mockImplementation((key: string) => {
     if (key === "/api/integration-settings/slack") {
       return {
-        data: opts.global === undefined ? undefined : { settings: opts.global },
+        data:
+          opts.global === undefined
+            ? undefined
+            : {
+                settings: withClassifier(opts.global, opts.classificationModel),
+                status: opts.status,
+              },
         isLoading: opts.globalLoading ?? false,
       };
     }
@@ -122,6 +157,22 @@ function setupSWR(opts: {
   });
 }
 
+function withClassifier(
+  global: SlackGlobalConfig | null,
+  classificationModel: string | null = CLASSIFIER_MODEL
+): SlackGlobalConfig | null {
+  if (!global || !classificationModel || global.defaults?.classificationModel) return global;
+  return { ...global, defaults: { classificationModel, ...global.defaults } };
+}
+
+async function chooseClassificationModel(
+  user: ReturnType<typeof userEvent.setup>,
+  name = "Claude Haiku 4.5"
+) {
+  await user.click(screen.getByRole("combobox", { name: "Classification model" }));
+  await user.click(await within(await screen.findByRole("listbox")).findByRole("option", { name }));
+}
+
 function environment(id: string, name: string): Environment {
   return {
     id,
@@ -146,6 +197,8 @@ function repo(fullName: string): EnrichedRepository {
 
 beforeEach(() => {
   authorization.canManageGlobal = true;
+  modelState.providerConnections = undefined;
+  modelState.loading = false;
   fetchMock.mockReset();
   toastSuccess.mockReset();
   toastError.mockReset();
@@ -268,18 +321,18 @@ describe("SlackIntegrationSettings", () => {
       availableRepos: [repo("acme/web")],
     });
     fetchMock.mockResolvedValue(okJson({}));
-    mutateMock.mockImplementation((_key: string, data: { settings: SlackGlobalConfig }) => {
-      setupSWR({ global: data.settings, availableRepos: [repo("acme/web")] });
+    mutateMock.mockImplementation((key: string, update: unknown) => {
+      setupSWR({ global: seeded(key, update).settings, availableRepos: [repo("acme/web")] });
     });
     const { rerender } = render(<SlackIntegrationSettings />);
     await user.click(screen.getByRole("button", { name: "Reset to defaults" }));
     await user.click(screen.getByRole("button", { name: "Reset" }));
     expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
-      settings: { defaults: { routingRules } },
+      settings: { defaults: { routingRules, classificationModel: CLASSIFIER_MODEL } },
     });
     await waitFor(() =>
-      expect(mutateMock).toHaveBeenCalledWith("/api/integration-settings/slack", {
-        settings: { defaults: { routingRules } },
+      expect(lastSeeded("/api/integration-settings/slack")).toEqual({
+        settings: { defaults: { routingRules, classificationModel: CLASSIFIER_MODEL } },
       })
     );
     rerender(<SlackIntegrationSettings />);
@@ -296,6 +349,7 @@ describe("SlackIntegrationSettings", () => {
     fetchMock.mockResolvedValue(okJson({}));
 
     render(<SlackIntegrationSettings />);
+    await chooseClassificationModel(user);
 
     await user.click(screen.getByRole("switch", { name: /enable agent notifications/i }));
     await user.click(screen.getByRole("button", { name: /^save$/i }));
@@ -306,12 +360,13 @@ describe("SlackIntegrationSettings", () => {
     expect(init.method).toBe("PUT");
     const body = JSON.parse(init.body as string) as { settings: SlackGlobalConfig };
     expect(body.settings.defaults).toEqual({
+      classificationModel: CLASSIFIER_MODEL,
       agentNotificationsEnabled: true,
       mentionsPolicy: "allow",
       unboundChannels: "workspace",
     });
     // The routing editor merges against this saved cache snapshot.
-    expect(mutateMock).toHaveBeenCalledWith("/api/integration-settings/slack", body);
+    expect(lastSeeded("/api/integration-settings/slack")).toEqual(body);
   });
 
   it("changing mentions policy radio sends the new value on save", async () => {
@@ -320,6 +375,7 @@ describe("SlackIntegrationSettings", () => {
     fetchMock.mockResolvedValue(okJson({}));
 
     render(<SlackIntegrationSettings />);
+    await chooseClassificationModel(user);
 
     await user.click(screen.getByRole("radio", { name: /escape/i }));
     await user.click(screen.getByRole("button", { name: /^save$/i }));
@@ -335,6 +391,7 @@ describe("SlackIntegrationSettings", () => {
     fetchMock.mockResolvedValue(okJson({}));
 
     render(<SlackIntegrationSettings />);
+    await chooseClassificationModel(user);
 
     const modelSection = screen.getByText("Default model").closest("div")!;
     await user.click(within(modelSection).getByRole("combobox"));
@@ -380,6 +437,7 @@ describe("SlackIntegrationSettings", () => {
     const [, init] = fetchMock.mock.calls[0];
     const body = JSON.parse(init.body as string) as { settings: SlackGlobalConfig };
     expect(body.settings.defaults).toEqual({
+      classificationModel: CLASSIFIER_MODEL,
       agentNotificationsEnabled: true,
       mentionsPolicy: "strip",
       routingRules: [{ keyword: "frontend", target: "acme/web" }],
@@ -416,6 +474,7 @@ describe("SlackIntegrationSettings", () => {
     const [, init] = fetchMock.mock.calls[0];
     const body = JSON.parse(init.body as string) as { settings: SlackGlobalConfig };
     expect(body.settings.defaults).toEqual({
+      classificationModel: CLASSIFIER_MODEL,
       agentNotificationsEnabled: true,
       mentionsPolicy: "strip",
       model: "openai/gpt-5.4",
@@ -446,6 +505,7 @@ describe("SlackIntegrationSettings", () => {
     const [, init] = fetchMock.mock.calls[0];
     const body = JSON.parse(init.body as string) as { settings: SlackGlobalConfig };
     expect(body.settings.defaults).toEqual({
+      classificationModel: CLASSIFIER_MODEL,
       agentNotificationsEnabled: true,
       mentionsPolicy: "strip",
       unboundChannels: "workspace",
@@ -758,6 +818,7 @@ describe("SlackIntegrationSettings", () => {
       // The UI sends the keyword as-typed (trimmed); the control plane is the
       // sole normalizer that lowercases on write.
       expect(body.settings.defaults).toEqual({
+        classificationModel: CLASSIFIER_MODEL,
         agentNotificationsEnabled: true,
         mentionsPolicy: "allow",
         unboundChannels: "reject",
@@ -790,6 +851,7 @@ describe("SlackIntegrationSettings", () => {
         settings: SlackGlobalConfig;
       };
       expect(body.settings.defaults).toEqual({
+        classificationModel: CLASSIFIER_MODEL,
         agentNotificationsEnabled: true,
         mentionsPolicy: "allow",
       });
@@ -1043,6 +1105,7 @@ describe("SlackIntegrationSettings harness", () => {
     );
 
     expect(await savedDefaults(user)).toEqual({
+      classificationModel: CLASSIFIER_MODEL,
       agentNotificationsEnabled: false,
       harness: "claude",
       model: "anthropic/claude-sonnet-4-6",
@@ -1076,5 +1139,485 @@ describe("SlackIntegrationSettings harness", () => {
     render(<SlackIntegrationSettings />);
 
     expect(screen.getByText(/Choose a default model Claude Agent can run/)).toBeInTheDocument();
+  });
+});
+
+describe("SlackIntegrationSettings classification model", () => {
+  async function classifierOptionNames(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("combobox", { name: "Classification model" }));
+    const names = within(screen.getByRole("listbox"))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    await user.keyboard("{Escape}");
+    return names;
+  }
+
+  it("offers only models of providers connected by API key and explains subscriptions", async () => {
+    const user = userEvent.setup();
+    modelState.providerConnections = [
+      { id: "anthropic", apiKey: true, subscription: false },
+      { id: "openai", apiKey: false, subscription: true },
+    ];
+    setupSWR({ global: null });
+    render(<SlackIntegrationSettings />);
+
+    const names = await classifierOptionNames(user);
+    expect(names).toContain("Claude Haiku 4.5");
+    expect(names.some((name) => name?.startsWith("GPT"))).toBe(false);
+    expect(names.some((name) => name?.startsWith("Noop"))).toBe(false);
+    expect(
+      screen.getByText(/OpenAI is connected by subscription only, so its models are not offered/)
+    ).toBeInTheDocument();
+  });
+
+  it("offers noop models only when the control plane lists noop as connected", async () => {
+    const user = userEvent.setup();
+    modelState.providerConnections = [{ id: "noop", apiKey: true, subscription: false }];
+    setupSWR({ global: null });
+    render(<SlackIntegrationSettings />);
+
+    expect(await classifierOptionNames(user)).toEqual(["Noop", "Noop Reasoning", "Noop Codex"]);
+  });
+
+  it("shows an empty state linking to Model Providers when nothing is selectable", () => {
+    modelState.providerConnections = [{ id: "anthropic", apiKey: false, subscription: true }];
+    setupSWR({ global: null });
+    render(<SlackIntegrationSettings />);
+
+    const notice = screen.getByText(/No model can be used for classification/);
+    expect(notice).toHaveTextContent("Classification needs an API key for Anthropic or OpenAI");
+    expect(
+      within(notice).getByRole("link", { name: "Settings › Model Providers" })
+    ).toHaveAttribute("href", "/settings?tab=model-providers");
+    expect(screen.getByRole("combobox", { name: "Classification model" })).toBeDisabled();
+  });
+
+  it("requires a classification model before saving", async () => {
+    const user = userEvent.setup();
+    setupSWR({ global: null });
+    fetchMock.mockResolvedValue(okJson({}));
+    render(<SlackIntegrationSettings />);
+
+    await user.click(screen.getByRole("switch", { name: /enable agent notifications/i }));
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeDisabled();
+    expect(screen.getByText("Choose a classification model to save these settings.")).toBeVisible();
+
+    await chooseClassificationModel(user);
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.settings.defaults.classificationModel).toBe(CLASSIFIER_MODEL);
+  });
+
+  it("keeps a saved model that is no longer usable visible and flagged", async () => {
+    const user = userEvent.setup();
+    modelState.providerConnections = [
+      { id: "anthropic", apiKey: true, subscription: false },
+      { id: "openai", apiKey: false, subscription: true },
+    ];
+    setupSWR({
+      global: { defaults: { mentionsPolicy: "strip" } },
+      classificationModel: "openai/gpt-5.4",
+    });
+    fetchMock.mockResolvedValue(okJson({}));
+    render(<SlackIntegrationSettings />);
+
+    expect(screen.getByRole("combobox", { name: "Classification model" })).toHaveTextContent(
+      "GPT 5.4 (OpenAI API key needed)"
+    );
+    expect(
+      screen.getByText(/subscriptions can't be used for classification/, {
+        selector: "p[role=status]",
+      })
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("radio", { name: /escape/i }));
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.settings.defaults.classificationModel).toBe("openai/gpt-5.4");
+  });
+
+  it.each([
+    ["classification_model_required", "A classification model is required."],
+    ["classification_model_unsupported", 'Model "x" cannot be used for classification.'],
+    ["provider_not_connected", "Classification needs an API key for OpenAI."],
+  ])("shows the %s save error beside the picker", async (code, error) => {
+    const user = userEvent.setup();
+    setupSWR({ global: { defaults: { mentionsPolicy: "strip" } } });
+    fetchMock.mockResolvedValue({ ok: false, status: 400, json: async () => ({ error, code }) });
+    render(<SlackIntegrationSettings />);
+
+    await user.click(screen.getByRole("radio", { name: /escape/i }));
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(error);
+    expect(toastError).toHaveBeenCalledWith(error);
+  });
+
+  it("clears a provider save error when the session model or harness changes", async () => {
+    const user = userEvent.setup();
+    const error = 'Model "openai/gpt-5.4" needs a connection for OpenAI.';
+    setupSWR({ global: { defaults: { mentionsPolicy: "strip", model: "openai/gpt-5.4" } } });
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({ error, code: "provider_not_connected" }),
+    });
+    render(<SlackIntegrationSettings />);
+
+    const failSave = async (radio: RegExp) => {
+      await user.click(screen.getByRole("radio", { name: radio }));
+      await user.click(screen.getByRole("button", { name: /^save$/i }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(error);
+    };
+
+    await failSave(/escape/i);
+    await user.click(screen.getByRole("combobox", { name: "Default model" }));
+    await user.click(await screen.findByRole("option", { name: "Claude Sonnet 4.6" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await failSave(/allow/i);
+    await user.click(screen.getByRole("combobox", { name: "Agent harness" }));
+    await user.click(await screen.findByRole("option", { name: getHarnessLabel("claude") }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps an API-key pin for a classifier provider Codex doesn't run through save and a harness change", async () => {
+    const user = userEvent.setup();
+    const anthropicKeyPin = { mode: "api_key" as const, accountId: "k".repeat(32) };
+    setupSWR({
+      global: {
+        defaults: {
+          harness: "codex",
+          model: "openai/gpt-5.4",
+          providerSelections: { anthropic: anthropicKeyPin },
+        },
+      },
+    });
+    fetchMock.mockResolvedValue(okJson({}));
+    render(<SlackIntegrationSettings />);
+    expect(screen.getByText(/Used for classification only/)).toBeVisible();
+
+    const savedPins = (call: number) =>
+      JSON.parse(fetchMock.mock.calls[call][1].body as string).settings.defaults.providerSelections;
+
+    await user.click(screen.getByRole("radio", { name: /escape/i }));
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(savedPins(0)).toEqual({ anthropic: anthropicKeyPin });
+
+    // Through a harness round trip in the form the pin survives. Codex cannot run the mocked
+    // OpenAI models, so save on OpenCode (which runs Anthropic, so the pin is a session pin there).
+    const harness = screen.getByRole("combobox", { name: "Agent harness" });
+    await user.click(harness);
+    await user.click(await screen.findByRole("option", { name: getHarnessLabel("opencode") }));
+    expect(screen.queryByText(/Used for classification only/)).not.toBeInTheDocument();
+    await user.click(harness);
+    await user.click(await screen.findByRole("option", { name: getHarnessLabel("codex") }));
+    expect(screen.getByText(/Used for classification only/)).toBeVisible();
+    await user.click(harness);
+    await user.click(await screen.findByRole("option", { name: getHarnessLabel("opencode") }));
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(savedPins(1)).toEqual({ anthropic: anthropicKeyPin });
+  });
+
+  it("drops a subscription pin for a classifier provider Codex doesn't run", async () => {
+    const user = userEvent.setup();
+    setupSWR({
+      global: {
+        defaults: {
+          harness: "codex",
+          model: "openai/gpt-5.4",
+          providerSelections: {
+            anthropic: { mode: "provider_account", accountId: "a".repeat(32) },
+          },
+        },
+      },
+    });
+    fetchMock.mockResolvedValue(okJson({}));
+    render(<SlackIntegrationSettings />);
+
+    await user.click(screen.getByRole("radio", { name: /escape/i }));
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.settings.defaults).not.toHaveProperty("providerSelections");
+  });
+
+  it("disables every Defaults control while a save is in flight", async () => {
+    const user = userEvent.setup();
+    setupSWR({ global: { defaults: { mentionsPolicy: "strip" } } });
+    let finishSave: (response: Response) => void = () => {};
+    fetchMock.mockReturnValue(
+      new Promise<Response>((resolve) => {
+        finishSave = resolve;
+      })
+    );
+    render(<SlackIntegrationSettings />);
+    const controls = [
+      screen.getByRole("combobox", { name: "Classification model" }),
+      screen.getByRole("switch"),
+      screen.getByRole("combobox", { name: /unbound channels/i }),
+      screen.getByRole("combobox", { name: "Default model" }),
+      screen.getByLabelText("Session Instructions"),
+      ...screen.getAllByRole("radio"),
+    ];
+
+    await chooseClassificationModel(user, "GPT 5.4");
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => controls.forEach((control) => expect(control).toBeDisabled()));
+
+    await act(async () => finishSave(okJson({})));
+    await waitFor(() => controls.forEach((control) => expect(control).toBeEnabled()));
+  });
+
+  it("reset keeps the classification model even without routing rules", async () => {
+    const user = userEvent.setup();
+    setupSWR({ global: { defaults: { mentionsPolicy: "strip" } } });
+    fetchMock.mockResolvedValue(okJson({}));
+    render(<SlackIntegrationSettings />);
+
+    await user.click(screen.getByRole("button", { name: "Reset to defaults" }));
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body as string)).toEqual({
+      settings: { defaults: { classificationModel: CLASSIFIER_MODEL } },
+    });
+  });
+
+  it("reset resends an unsupported saved model unchanged and keeps the status issue", async () => {
+    const user = userEvent.setup();
+    const key = "/api/integration-settings/slack";
+    const status: IntegrationConfigurationStatus = {
+      configured: false,
+      botDeployed: true,
+      issues: [
+        {
+          code: "classification_model_unsupported",
+          message: "Noop cannot be used for classification.",
+        },
+      ],
+    };
+    modelState.providerConnections = [{ id: "anthropic", apiKey: true, subscription: false }];
+    setupSWR({
+      global: { defaults: { mentionsPolicy: "strip" } },
+      classificationModel: "noop/default",
+      status,
+    });
+    fetchMock.mockResolvedValue(okJson({}));
+    render(<SlackIntegrationSettings />);
+    expect(screen.getByRole("status", { name: "Not configured" })).toHaveTextContent(
+      "Noop cannot be used for classification."
+    );
+
+    await user.click(screen.getByRole("button", { name: "Reset to defaults" }));
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+      settings: { defaults: { classificationModel: "noop/default" } },
+    });
+    await waitFor(() => expect(lastSeeded(key)?.status).toEqual(status));
+  });
+
+  it("reset deletes the row when neither rules nor a classification model are saved", async () => {
+    const user = userEvent.setup();
+    setupSWR({ global: { defaults: { mentionsPolicy: "strip" } }, classificationModel: null });
+    fetchMock.mockResolvedValue(okJson({}));
+    render(<SlackIntegrationSettings />);
+
+    await user.click(screen.getByRole("button", { name: "Reset to defaults" }));
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+
+    expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
+  });
+
+  it("reset of a pre-upgrade row with routing rules waits for a classification model", async () => {
+    const user = userEvent.setup();
+    const routingRules = [{ keyword: "frontend", target: "acme/web" }];
+    setupSWR({
+      global: { defaults: { routingRules } },
+      classificationModel: null,
+      availableRepos: [repo("acme/web")],
+    });
+    fetchMock.mockResolvedValue(okJson({}));
+    render(<SlackIntegrationSettings />);
+
+    expect(screen.getByRole("button", { name: /save routing rules/i })).toBeDisabled();
+    expect(
+      screen.getByText("Save a classification model under Defaults before saving routing rules.")
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Reset to defaults" }));
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Choose a classification model before resetting"
+    );
+
+    await chooseClassificationModel(user);
+    await user.click(screen.getByRole("button", { name: "Reset to defaults" }));
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+      settings: { defaults: { routingRules, classificationModel: CLASSIFIER_MODEL } },
+    });
+  });
+
+  it("shows a not-configured notice from the status when the bot is deployed", () => {
+    setupSWR({
+      global: null,
+      status: {
+        configured: false,
+        botDeployed: true,
+        issues: [
+          { code: "classification_not_configured", message: "No classification model is set." },
+        ],
+      },
+    });
+    render(<SlackIntegrationSettings />);
+
+    const notice = screen.getByRole("status", { name: "Not configured" });
+    expect(notice).toHaveTextContent(
+      "No classification model is set. Fix it under Classification model below."
+    );
+    expect(within(notice).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["provider_not_connected", "Add an API key for Anthropic."],
+    ["provider_auth_failed", "The Anthropic API key was rejected."],
+  ])("points a %s issue to Model Providers with the backend message", (code, message) => {
+    setupSWR({
+      global: null,
+      status: {
+        configured: false,
+        botDeployed: true,
+        // An issue code this build may not know yet is still shown as is.
+        issues: [{ code, message } as IntegrationConfigurationStatus["issues"][number]],
+      },
+    });
+    render(<SlackIntegrationSettings />);
+
+    const notice = screen.getByRole("status", { name: "Not configured" });
+    expect(notice).toHaveTextContent(message);
+    expect(
+      within(notice).getByRole("link", { name: "Settings › Model Providers" })
+    ).toHaveAttribute("href", "/settings?tab=model-providers");
+  });
+
+  it.each([
+    ["the bot is not deployed", { configured: false, botDeployed: false }],
+    ["it is configured", { configured: true, botDeployed: true }],
+  ])("hides the not-configured notice when %s", (_label, flags) => {
+    setupSWR({ global: null, status: { ...flags, issues: [] } });
+    render(<SlackIntegrationSettings />);
+    expect(screen.queryByRole("status", { name: "Not configured" })).not.toBeInTheDocument();
+  });
+
+  function routingSection() {
+    return screen.getByRole("heading", { name: /routing rules/i }).closest("section")!;
+  }
+
+  it("reset deletes the row instead of saving an unsaved pick when no rules exist", async () => {
+    const user = userEvent.setup();
+    setupSWR({ global: { defaults: { mentionsPolicy: "strip" } }, classificationModel: null });
+    fetchMock.mockResolvedValue(okJson({}));
+    render(<SlackIntegrationSettings />);
+
+    await chooseClassificationModel(user);
+    await user.click(screen.getByRole("button", { name: "Reset to defaults" }));
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
+  });
+
+  it("gates routing rules on a saved classification model", async () => {
+    const user = userEvent.setup();
+    setupSWR({ global: null, availableRepos: [repo("acme/web")] });
+    render(<SlackIntegrationSettings />);
+    await user.click(within(routingSection()).getByRole("button", { name: /add rule/i }));
+    expect(
+      within(routingSection()).getByRole("button", { name: /save routing rules/i })
+    ).toBeDisabled();
+    expect(
+      within(routingSection()).getByText(
+        "Save a classification model under Defaults before saving routing rules."
+      )
+    ).toBeVisible();
+  });
+
+  it("saves routing rules with the saved classification model", async () => {
+    const user = userEvent.setup();
+    setupSWR({
+      global: { defaults: {} },
+      classificationModel: "openai/gpt-5.4",
+      availableRepos: [repo("acme/web")],
+    });
+    fetchMock.mockResolvedValue(okJson({}));
+    render(<SlackIntegrationSettings />);
+    const section = routingSection();
+    expect(
+      within(section).queryByText(
+        "Save a classification model under Defaults before saving routing rules."
+      )
+    ).not.toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: /add rule/i }));
+    await user.type(within(section).getByRole("textbox", { name: /keyword/i }), "web");
+    await user.click(within(section).getByRole("combobox", { name: /routing target/i }));
+    await user.click(await screen.findByRole("option", { name: "acme/web" }));
+    await user.click(within(section).getByRole("button", { name: /save routing rules/i }));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.settings.defaults.classificationModel).toBe("openai/gpt-5.4");
+  });
+
+  it("disables the picker while connections load", () => {
+    modelState.loading = true;
+    setupSWR({ global: null });
+    render(<SlackIntegrationSettings />);
+
+    expect(screen.getByRole("combobox", { name: "Classification model" })).toBeDisabled();
+    expect(screen.queryByText(/Connection status is unavailable/)).not.toBeInTheDocument();
+  });
+
+  it("offers unfiltered models with a hint when connections are unknown", async () => {
+    const user = userEvent.setup();
+    setupSWR({ global: null });
+    render(<SlackIntegrationSettings />);
+
+    expect(
+      screen.getByText(
+        "Connection status is unavailable, so the list is not filtered. Saving checks the model."
+      )
+    ).toBeVisible();
+    const names = await classifierOptionNames(user);
+    expect(names).toEqual(expect.arrayContaining(["Claude Haiku 4.5", "GPT 5.4"]));
+    expect(names.some((name) => name?.startsWith("Noop"))).toBe(false);
+  });
+
+  it("keeps the cached status after a save that leaves the model unchanged, drops it otherwise", async () => {
+    const user = userEvent.setup();
+    const key = "/api/integration-settings/slack";
+    const status: IntegrationConfigurationStatus = {
+      configured: false,
+      botDeployed: true,
+      issues: [{ code: "provider_not_connected", message: "Add an API key for Anthropic." }],
+    };
+    setupSWR({ global: { defaults: { mentionsPolicy: "strip" } }, status });
+    fetchMock.mockResolvedValue(okJson({}));
+    render(<SlackIntegrationSettings />);
+
+    await user.click(screen.getByRole("radio", { name: /escape/i }));
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(lastSeeded(key)?.status).toEqual(status));
+
+    await chooseClassificationModel(user, "GPT 5.4");
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() =>
+      expect(lastSeeded(key)?.settings?.defaults?.classificationModel).toBe("openai/gpt-5.4")
+    );
+    expect(lastSeeded(key)?.status).toBeUndefined();
   });
 });

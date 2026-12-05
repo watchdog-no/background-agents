@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { isClassificationIntegrationId } from "@open-inspect/shared/classification";
 import { ChevronRightIcon } from "@/components/ui/icons";
+import { IntegrationStatusBadge } from "./integrations/classification-model-field";
 import { visibleIntegrationDefinitions } from "./integrations/integration-settings-registry";
 
 export function IntegrationsSettings() {
@@ -21,7 +23,14 @@ export function IntegrationsSettings() {
                 className="w-full flex items-start justify-between gap-2 px-4 py-3 text-muted-foreground hover:text-foreground hover:bg-muted/50 transition"
               >
                 <div>
-                  <p className="text-sm font-medium">{integration.name}</p>
+                  <p className="text-sm font-medium flex items-center gap-2">
+                    {integration.name}
+                    {isClassificationIntegrationId(integration.id) && (
+                      <IntegrationStatusBadge
+                        settingsKey={`/api/integration-settings/${integration.id}`}
+                      />
+                    )}
+                  </p>
                   <p className="text-xs mt-1">{integration.description}</p>
                 </div>
                 <ChevronRightIcon className="w-4 h-4 shrink-0 self-center text-muted-foreground" />

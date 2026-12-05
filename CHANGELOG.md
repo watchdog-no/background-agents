@@ -6,6 +6,29 @@ New features, integrations, and notable improvements to Open-Inspect — newest 
 
 **Chrome DevTools CLI in sandboxes.** Agents can profile pages and run Lighthouse.
 
+**Slack and Linear classification through Model Providers.** The model that picks a repository for a
+Slack message or Linear issue is now the **Classification model** in **Settings > Integrations >
+Slack** and **Linear**, and it runs in the control plane on an API key connected under **Settings >
+Model Providers**. Anthropic and OpenAI models are supported; a subscription does not count. See
+[Slack](packages/docs/content/docs/integrations/slack.mdx#classification-model) and
+[Model providers](packages/docs/content/docs/models/provider-accounts.mdx).
+
+**Upgrade note (classification).**
+
+1. Connect an API key for the classification model's provider under **Settings > Model Providers**.
+2. Pick a **Classification model** in **Settings > Integrations > Slack** and in **Linear**. Saving
+   either integration's settings now requires one. Until it is picked, the bots ask the user for the
+   repository and post a notice for an administrator.
+3. The deploy-time classifier settings are removed: `ANTHROPIC_API_KEY`,
+   `CLASSIFICATION_ANTHROPIC_API_KEY`, `CLASSIFICATION_OPENAI_API_KEY`,
+   `CLASSIFICATION_BEDROCK_API_KEY`, `CLASSIFICATION_MODEL`, and `CLASSIFICATION_REASONING_EFFORT`.
+   The Cloudflare deploy deletes the `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `BEDROCK_API_KEY`
+   secrets from the Slack and Linear bot Workers. Delete the old values from `deploy.env` and from
+   your GitHub secrets and variables.
+4. Classification through Amazon Bedrock is unavailable until Bedrock support lands. Deployments
+   that set `CLASSIFICATION_MODEL=bedrock/...` should pick an Anthropic or OpenAI model, or the bots
+   ask for the repository each time.
+
 ## December 4, 2026
 
 **Models only from connected providers.** Sessions, child sessions, automations, integration
@@ -493,8 +516,9 @@ them when a draft is marked ready without a new push. See
 
 **Classify on Amazon Bedrock.** The Slack and Linear target classifiers can call Claude through
 Amazon Bedrock. Set `classification_model` to `bedrock/<aws-region>/<inference-profile-id>` and
-`classification_bedrock_api_key`; no Anthropic key is needed. Coding sessions are unchanged. See
-[Classify on Amazon Bedrock](docs/GETTING_STARTED.md#classify-on-amazon-bedrock-optional).
+`classification_bedrock_api_key`; no Anthropic key is needed. Coding sessions are unchanged.
+(Removed in the December 5, 2026 release; see
+[Slack and Linear Classification](docs/GETTING_STARTED.md#slack-and-linear-classification).)
 
 **Slack model and target safeguards.** A new Slack request whose model has been disabled is refused
 with recovery steps in the thread instead of running on a different model, and App Home marks a

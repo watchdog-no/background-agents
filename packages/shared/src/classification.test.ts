@@ -1,318 +1,398 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
+  CLASSIFICATION_INTEGRATION_IDS,
+  CLASSIFICATION_PROVIDER_IDS,
   CLASSIFICATION_REQUEST_TIMEOUT_MS,
-  MESSAGES_CLASSIFICATION_MAX_TOKENS,
-  OPENAI_CLASSIFICATION_MAX_COMPLETION_TOKENS,
-  buildClassificationMessagesRequest,
-  callOpenAIStructured,
-  extractClassificationToolInput,
-  openAiChatCompletionEnvelopeSchema,
-  parseClassificationModel,
-  resolveClassificationTarget,
-  type OpenAIChatTarget,
+  CLASSIFICATION_ROUTE_TIMEOUT_MS,
+  CLASSIFICATION_TOOLS,
+  CLASSIFY_CONFIGURATION_ERROR_CODES,
+  CLASSIFY_ERROR_CODES,
+  CLASSIFY_ERROR_STATUS,
+  CLASSIFY_RESPONSE_SCHEMAS,
+  CLASSIFICATION_OUTPUT_SCHEMAS,
+  MAX_CLASSIFICATION_PROMPT_CHARS,
+  checkClassificationModel,
+  checkClassificationSettings,
+  classificationConfigurationIssueSchema,
+  pinnedApiKeyUnavailableIssue,
+  pinnedClassificationApiKeyId,
+  classificationRoutePath,
+  classifyErrorResponseSchema,
+  classifyRequestSchema,
+  filterClassificationModelOptions,
+  isClassificationIntegrationId,
+  isClassificationModelSelectable,
+  isClassifyConfigurationErrorCode,
+  linearClassificationOutputSchema,
+  noopClassificationOutput,
+  selectRelevantCandidates,
+  slackClassificationOutputSchema,
 } from "./classification";
-import { z } from "zod";
-import modelIdFixtures from "../test-fixtures/classification-model-ids.json";
+import type { ProviderConnection } from "./model-providers";
+import { getModelOptions, TEST_MODELS } from "./models";
 
-const SCHEMA = {
-  name: "classify",
-  schema: { type: "object", properties: {}, required: [], additionalProperties: false },
+const NOOP_KEY: ProviderConnection = { id: "noop", apiKey: true, subscription: false };
+const ANTHROPIC_KEY: ProviderConnection = { id: "anthropic", apiKey: true, subscription: false };
+const ANTHROPIC_SUBSCRIPTION: ProviderConnection = {
+  id: "anthropic",
+  apiKey: false,
+  subscription: true,
 };
 
-const OPENAI_TARGET: OpenAIChatTarget = {
-  protocol: "openai-chat",
-  provider: "openai",
-  apiKey: "sk-test",
-  model: "gpt-5.4-mini",
-};
-
-// Terraform's classifier_provider.tftest.hcl reads the same file, so both
-// grammars must agree on every id in it.
-const MODEL_ID_FIXTURES = z
-  .array(
-    z.strictObject({
-      id: z.string(),
-      parsed: z
-        .discriminatedUnion("provider", [
-          z.strictObject({ provider: z.literal("anthropic"), model: z.string() }),
-          z.strictObject({ provider: z.literal("openai"), model: z.string() }),
-          z.strictObject({ provider: z.literal("bedrock"), region: z.string(), model: z.string() }),
-        ])
-        .nullable(),
-    })
-  )
-  .parse(modelIdFixtures);
-
-describe("parseClassificationModel", () => {
-  it.each(MODEL_ID_FIXTURES.filter((f) => f.parsed))("parses $id", ({ id, parsed }) => {
-    expect(parseClassificationModel(id)).toEqual(parsed);
-  });
-
-  it.each(MODEL_ID_FIXTURES.filter((f) => !f.parsed))("rejects $id", ({ id }) => {
-    expect(() => parseClassificationModel(id)).toThrow(`Unrecognized classification model: ${id}`);
-  });
-});
-
-describe("resolveClassificationTarget", () => {
-  const KEYS = {
-    ANTHROPIC_API_KEY: "anthropic-key",
-    OPENAI_API_KEY: "openai-key",
-    BEDROCK_API_KEY: "bedrock-key",
-  };
-
-  it("targets the Anthropic API with the Anthropic key by default", () => {
-    expect(resolveClassificationTarget(KEYS)).toEqual({
-      protocol: "anthropic-messages",
-      provider: "anthropic",
-      baseUrl: "https://api.anthropic.com",
-      apiKey: "anthropic-key",
-      model: "claude-haiku-5-5",
+describe("checkClassificationModel", () => {
+  it.each([undefined, null, "", "  "])("reports %j as not configured", (model) => {
+    expect(checkClassificationModel(model, [NOOP_KEY])).toMatchObject({
+      code: "classification_not_configured",
     });
   });
 
-  it("targets Claude in Amazon Bedrock in the model's region with the Bedrock key", () => {
-    expect(
-      resolveClassificationTarget({
-        ...KEYS,
-        CLASSIFICATION_MODEL: "bedrock/eu-west-1/eu.anthropic.claude-haiku-4-5-20251001-v1:0",
-      })
-    ).toEqual({
-      protocol: "anthropic-messages",
-      provider: "bedrock",
-      baseUrl: "https://bedrock-runtime.eu-west-1.amazonaws.com/anthropic",
-      apiKey: "bedrock-key",
-      model: "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
-    });
+  it("accepts a catalog model whose provider is connected by API key", () => {
+    expect(checkClassificationModel(TEST_MODELS.default, [NOOP_KEY])).toBeNull();
+    expect(checkClassificationModel("anthropic/claude-haiku-5-5", [ANTHROPIC_KEY])).toBeNull();
+    // Bare legacy ids normalize to the catalog id.
+    expect(checkClassificationModel("claude-haiku-5-5", [ANTHROPIC_KEY])).toBeNull();
   });
 
-  it("targets OpenAI chat completions with the OpenAI key", () => {
-    expect(
-      resolveClassificationTarget({ ...KEYS, CLASSIFICATION_MODEL: "openai/gpt-5.4-mini" })
-    ).toEqual({
-      protocol: "openai-chat",
+  it("refuses a provider connected only by subscription, and says why", () => {
+    const issue = checkClassificationModel("anthropic/claude-haiku-5-5", [ANTHROPIC_SUBSCRIPTION]);
+    expect(issue).toMatchObject({ code: "provider_not_connected", provider: "anthropic" });
+    expect(issue?.message).toContain("subscriptions can't be used for classification");
+    expect(issue?.message).toContain("Settings › Model Providers");
+  });
+
+  it("refuses a provider that is not connected at all", () => {
+    expect(checkClassificationModel("openai/gpt-6-sol", [ANTHROPIC_KEY])).toMatchObject({
+      code: "provider_not_connected",
       provider: "openai",
-      apiKey: "openai-key",
-      model: "gpt-5.4-mini",
+      message: expect.stringContaining("none is connected"),
+    });
+    // noop is in the connections only when the control plane enables it.
+    expect(checkClassificationModel(TEST_MODELS.default, [])).toMatchObject({
+      code: "provider_not_connected",
+      provider: "noop",
     });
   });
 
-  it.each([
-    { model: "claude-haiku-5-5", binding: "ANTHROPIC_API_KEY" },
-    { model: "gpt-5.4-mini", binding: "OPENAI_API_KEY" },
-    {
-      model: "bedrock/us-east-1/us.anthropic.claude-haiku-4-5-20251001-v1:0",
-      binding: "BEDROCK_API_KEY",
-    },
-  ])("throws naming $binding when $model is selected without it", ({ model, binding }) => {
-    const env = { ...KEYS, CLASSIFICATION_MODEL: model, [binding]: undefined };
-
-    expect(() => resolveClassificationTarget(env)).toThrow(
-      `Classification model "${model}" requires ${binding} to be set`
-    );
-  });
-
-  it("does not serve a Bedrock model with the Anthropic key", () => {
-    expect(() =>
-      resolveClassificationTarget({
-        CLASSIFICATION_MODEL: "bedrock/us-east-1/us.anthropic.claude-haiku-4-5-20251001-v1:0",
-        ANTHROPIC_API_KEY: "anthropic-key",
-      })
-    ).toThrow(/requires BEDROCK_API_KEY/);
-  });
-
-  it("throws on an unrecognized model rather than defaulting to Anthropic", () => {
-    expect(() =>
-      resolveClassificationTarget({ ...KEYS, CLASSIFICATION_MODEL: "mistral/mistral-large" })
-    ).toThrow(/Unrecognized classification model/);
-  });
-});
-
-describe("openAiChatCompletionEnvelopeSchema", () => {
-  it("parses a response with the consumed message fields", () => {
-    const parsed = openAiChatCompletionEnvelopeSchema.safeParse({
-      choices: [{ message: { content: "{}", refusal: null } }],
-    });
-
-    expect(parsed.success).toBe(true);
-  });
-
-  it("rejects a response without choices", () => {
-    expect(openAiChatCompletionEnvelopeSchema.safeParse({}).success).toBe(false);
-  });
-});
-
-describe("buildClassificationMessagesRequest", () => {
-  it("preserves the caller's tool and constructs a compatible request", () => {
-    const tool = { name: "classify", description: "Choose a target", input_schema: SCHEMA.schema };
-    const request = buildClassificationMessagesRequest("claude-haiku-5-5", "prompt", tool);
-
-    expect(request).toEqual({
-      model: "claude-haiku-5-5",
-      max_tokens: MESSAGES_CLASSIFICATION_MAX_TOKENS,
-      system: "Answer by calling the classify tool exactly once. Do not reply in plain text.",
-      tools: [tool],
-      tool_choice: { type: "auto" },
-      messages: [{ role: "user", content: "prompt" }],
-    });
-    expect(request.tools[0]).toBe(tool);
-    expect(request).not.toHaveProperty("temperature");
-  });
-});
-
-describe("extractClassificationToolInput", () => {
-  it("selects the first matching tool, ignoring text and other tools", () => {
+  it("refuses a provider without a classification client, even with an API key", () => {
     expect(
-      extractClassificationToolInput(
-        {
-          content: [
-            { type: "text", text: "not structured output" },
-            { type: "tool_use", name: "other", input: { wrong: true } },
-            { type: "tool_use", name: "classify", input: { first: true } },
-            { type: "tool_use", name: "classify", input: { first: false } },
-          ],
-        },
-        "classify"
-      )
-    ).toEqual({ first: true });
+      checkClassificationModel("deepseek/deepseek-flash", [
+        { id: "deepseek", apiKey: true, subscription: false },
+      ])
+    ).toMatchObject({ code: "classification_model_unsupported", provider: "deepseek" });
   });
 
-  it.each([undefined, null, "invalid", 42, {}, { confidence: "certain" }])(
-    "leaves domain validation to the caller for %j",
-    (input) => {
-      expect(
-        extractClassificationToolInput(
-          { content: [{ type: "tool_use", name: "classify", input }] },
-          "classify"
-        )
-      ).toEqual(input);
-    }
-  );
-
-  it.each([null, {}, { content: null }, { content: [null] }, { content: [{ type: 1 }] }])(
-    "rejects a malformed envelope: %j",
-    (response) => {
-      expect(() => extractClassificationToolInput(response, "classify")).toThrow(
-        "Malformed Messages API response"
-      );
-    }
-  );
-
-  it.each([
-    { content: [] },
-    { content: [{ type: "text", text: '{"targetId":"acme/prod"}' }] },
-    { content: [{ type: "tool_use", name: "other", input: {} }] },
-    { content: [{ type: "text", name: "classify", input: {} }] },
-  ])("requires the named tool, not JSON-looking text: %j", ({ content }) => {
-    expect(() => extractClassificationToolInput({ content }, "classify")).toThrow(
-      "No classification tool_use block in Messages API response"
-    );
-  });
-});
-
-describe("callOpenAIStructured", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
-
-  function stubFetch(impl: typeof fetch) {
-    const fetchMock = vi.fn(impl);
-    vi.stubGlobal("fetch", fetchMock);
-    return fetchMock;
-  }
-
-  it("sends a strict structured-output request with no temperature", async () => {
-    const fetchMock = stubFetch(async () =>
-      Response.json({ choices: [{ message: { content: '{"ok":true}' } }] })
-    );
-
-    const result = await callOpenAIStructured(OPENAI_TARGET, "prompt", SCHEMA);
-
-    expect(result).toEqual({ ok: true });
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://api.openai.com/v1/chat/completions");
-    expect(init!.headers).toMatchObject({ Authorization: "Bearer sk-test" });
-
-    const body = JSON.parse(init!.body as string);
-    // gpt-5-family models reject an explicit temperature with HTTP 400.
-    expect(body).not.toHaveProperty("temperature");
-    // Without a configured effort OpenAI applies the model's default.
-    expect(body).not.toHaveProperty("reasoning_effort");
-    expect(body.model).toBe("gpt-5.4-mini");
-    expect(body.max_completion_tokens).toBe(OPENAI_CLASSIFICATION_MAX_COMPLETION_TOKENS);
-    expect(body.response_format).toEqual({
-      type: "json_schema",
-      json_schema: { name: SCHEMA.name, strict: true, schema: SCHEMA.schema },
+  it("refuses ids outside the catalog", () => {
+    expect(checkClassificationModel("gpt-5.4-mini", [])).toMatchObject({
+      code: "classification_model_unsupported",
     });
   });
 
-  it("sends a configured reasoning effort as reasoning_effort", async () => {
-    const fetchMock = stubFetch(async () =>
-      Response.json({ choices: [{ message: { content: "{}" } }] })
-    );
-
-    await callOpenAIStructured({ ...OPENAI_TARGET, model: "gpt-6.1-sol" }, "prompt", SCHEMA, "low");
-
-    const body = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
-    expect(body.reasoning_effort).toBe("low");
+  it("refuses noop as unsupported, without naming it, when noop is disabled", () => {
+    const issue = checkClassificationModel(TEST_MODELS.default, [NOOP_KEY], {
+      noopEnabled: false,
+    });
+    expect(issue).toMatchObject({ code: "classification_model_unsupported" });
+    expect(issue).not.toHaveProperty("provider");
+    expect(
+      checkClassificationModel(TEST_MODELS.default, [NOOP_KEY], { noopEnabled: true })
+    ).toBeNull();
   });
 
-  it("bounds the request with the shared timeout signal", async () => {
-    const fakeSignal = {} as AbortSignal;
-    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(fakeSignal);
-    const fetchMock = stubFetch(async () =>
-      Response.json({ choices: [{ message: { content: "{}" } }] })
+  it("resolves a retired id to its replacement", () => {
+    expect(checkClassificationModel("anthropic/claude-sonnet-4-5", [ANTHROPIC_KEY])).toBeNull();
+  });
+});
+
+describe("pinned classification API keys", () => {
+  const KEY = "b".repeat(32);
+
+  it("pin only an api_key selection with an account", () => {
+    expect(
+      pinnedClassificationApiKeyId("anthropic", { anthropic: { mode: "api_key", accountId: KEY } })
+    ).toBe(KEY);
+    expect(pinnedClassificationApiKeyId("anthropic", { anthropic: { mode: "api_key" } })).toBe(
+      undefined
     );
-
-    await callOpenAIStructured(OPENAI_TARGET, "prompt", SCHEMA);
-
-    expect(timeoutSpy).toHaveBeenCalledWith(CLASSIFICATION_REQUEST_TIMEOUT_MS);
-    expect(fetchMock.mock.calls[0][1]!.signal).toBe(fakeSignal);
-    timeoutSpy.mockRestore();
+    expect(
+      pinnedClassificationApiKeyId("anthropic", {
+        anthropic: { mode: "provider_account", accountId: KEY },
+      })
+    ).toBeUndefined();
+    expect(pinnedClassificationApiKeyId("noop", undefined)).toBeUndefined();
   });
 
-  it.each([
-    {
-      label: "an empty choices array",
-      respond: () => Response.json({ choices: [] }),
-      message: /No choices in OpenAI response/,
-    },
-    {
-      label: "a non-2xx response",
-      respond: () => new Response("server exploded", { status: 500 }),
-      message: /OpenAI API error 500: server exploded/,
-    },
-    {
-      label: "a malformed envelope",
-      respond: () => Response.json({ nope: true }),
-      message: /Malformed OpenAI response/,
-    },
-    {
-      label: "a refusal",
-      respond: () => Response.json({ choices: [{ message: { content: null, refusal: "no" } }] }),
-      message: /OpenAI refused to classify: no/,
-    },
-    {
-      label: "empty content",
-      respond: () => Response.json({ choices: [{ message: { content: null } }] }),
-      message: /Empty OpenAI response content/,
-    },
-    {
-      label: "non-JSON content",
-      respond: () => Response.json({ choices: [{ message: { content: "not json" } }] }),
-      message: /Failed to parse OpenAI response content as JSON/,
-    },
-  ])("throws on $label", async ({ respond, message }) => {
-    stubFetch(async () => respond());
+  it("report a gone pin with the route's code", () => {
+    const issue = pinnedApiKeyUnavailableIssue("openai");
+    expect(issue).toMatchObject({ code: "provider_selection_unavailable", provider: "openai" });
+    expect(classificationConfigurationIssueSchema.parse(issue)).toEqual(issue);
+  });
+});
 
-    await expect(callOpenAIStructured(OPENAI_TARGET, "prompt", SCHEMA)).rejects.toThrow(message);
+describe("checkClassificationSettings", () => {
+  const KEY = "c".repeat(32);
+  const model = "anthropic/claude-haiku-5-5";
+
+  it("reports a pinned key when the provider has no API key left", () => {
+    // Adding a key would not help: the pinned (deleted) key is still the one used.
+    const pinned = { anthropic: { mode: "api_key" as const, accountId: KEY } };
+    expect(
+      checkClassificationSettings({ classificationModel: model, providerSelections: pinned }, [])
+    ).toEqual(pinnedApiKeyUnavailableIssue("anthropic"));
+    expect(
+      checkClassificationSettings({ classificationModel: model, providerSelections: pinned }, [
+        ANTHROPIC_SUBSCRIPTION,
+      ])
+    ).toMatchObject({ code: "provider_selection_unavailable" });
   });
 
-  it("truncates a long error body", async () => {
-    stubFetch(async () => new Response("x".repeat(2000), { status: 400 }));
+  it("keeps the no-key error for the provider default and subscription pins", () => {
+    for (const providerSelections of [
+      undefined,
+      { anthropic: { mode: "api_key" as const } },
+      { anthropic: { mode: "provider_account" as const, accountId: KEY } },
+    ]) {
+      expect(
+        checkClassificationSettings({ classificationModel: model, providerSelections }, [])
+      ).toMatchObject({ code: "provider_not_connected", provider: "anthropic" });
+    }
+  });
 
-    await expect(callOpenAIStructured(OPENAI_TARGET, "prompt", SCHEMA)).rejects.toThrow(
-      `OpenAI API error 400: ${"x".repeat(500)}`
+  it("matches checkClassificationModel otherwise", () => {
+    const pinned = { anthropic: { mode: "api_key" as const, accountId: KEY } };
+    expect(
+      checkClassificationSettings({ classificationModel: model, providerSelections: pinned }, [
+        ANTHROPIC_KEY,
+      ])
+    ).toBeNull();
+    expect(checkClassificationSettings(undefined, [ANTHROPIC_KEY])).toMatchObject({
+      code: "classification_not_configured",
+    });
+  });
+});
+
+describe("classification model pickers", () => {
+  it("offer only models of classification providers connected by API key", () => {
+    const options = filterClassificationModelOptions(getModelOptions({ includeHidden: true }), [
+      NOOP_KEY,
+      ANTHROPIC_SUBSCRIPTION,
+      { id: "deepseek", apiKey: true, subscription: false },
+    ]);
+    const ids = options.flatMap((category) => category.models.map((model) => model.id));
+    expect(ids).toContain(TEST_MODELS.default);
+    expect(ids.every((id) => id.startsWith("noop/"))).toBe(true);
+    expect(options.every((category) => category.models.length > 0)).toBe(true);
+  });
+
+  it("isClassificationModelSelectable matches the rule", () => {
+    expect(isClassificationModelSelectable(TEST_MODELS.default, [NOOP_KEY])).toBe(true);
+    expect(isClassificationModelSelectable("anthropic/claude-haiku-5-5", [NOOP_KEY])).toBe(false);
+  });
+
+  it("support exactly the providers with a control-plane client", () => {
+    expect(CLASSIFICATION_PROVIDER_IDS).toEqual(["anthropic", "openai", "noop"]);
+  });
+});
+
+describe("classification tools and output schemas", () => {
+  it("define one strict tool per integration", () => {
+    expect(CLASSIFICATION_INTEGRATION_IDS).toEqual(["slack", "linear"]);
+    expect(CLASSIFICATION_TOOLS.slack.name).toBe("classify_target");
+    expect(CLASSIFICATION_TOOLS.linear.name).toBe("classify_repository");
+    for (const tool of Object.values(CLASSIFICATION_TOOLS)) {
+      expect(tool.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
+    }
+  });
+
+  it("normalize Slack output", () => {
+    expect(
+      slackClassificationOutputSchema.parse({
+        targetId: "  acme/api ",
+        confidence: " HIGH ",
+        reasoning: " named it ",
+        alternatives: ["acme/web", " acme/web "],
+      })
+    ).toEqual({
+      targetId: "acme/api",
+      confidence: "high",
+      reasoning: "named it",
+      alternatives: ["acme/web"],
+    });
+    expect(
+      slackClassificationOutputSchema.parse({
+        targetId: " ",
+        confidence: "low",
+        reasoning: "unclear",
+        alternatives: [],
+      }).targetId
+    ).toBeNull();
+  });
+
+  it("drop blank alternatives instead of rejecting the answer", () => {
+    for (const schema of [slackClassificationOutputSchema, linearClassificationOutputSchema]) {
+      const key = schema === slackClassificationOutputSchema ? "targetId" : "repoId";
+      expect(
+        schema.parse({
+          [key]: "acme/api",
+          confidence: "high",
+          reasoning: "named it",
+          alternatives: ["", "  ", "acme/web"],
+        }).alternatives
+      ).toEqual(["acme/web"]);
+      expect(
+        schema.safeParse({
+          [key]: "acme/api",
+          confidence: "high",
+          reasoning: "named it",
+          alternatives: [1],
+        }).success
+      ).toBe(false);
+    }
+  });
+
+  it("accept a blank Linear reasoning, but not a blank Slack one (Slack shows it)", () => {
+    expect(
+      linearClassificationOutputSchema.parse({
+        repoId: "acme/api",
+        confidence: "high",
+        reasoning: "  ",
+        alternatives: [],
+      })
+    ).toEqual({ repoId: "acme/api", confidence: "high", reasoning: "", alternatives: [] });
+    expect(
+      slackClassificationOutputSchema.safeParse({
+        targetId: "acme/api",
+        confidence: "high",
+        reasoning: "  ",
+        alternatives: [],
+      }).success
+    ).toBe(false);
+  });
+
+  it("reject malformed output", () => {
+    expect(
+      linearClassificationOutputSchema.safeParse({
+        repoId: "acme/api",
+        confidence: "sure",
+        reasoning: "x",
+        alternatives: [],
+      }).success
+    ).toBe(false);
+    expect(
+      slackClassificationOutputSchema.safeParse({ targetId: null, confidence: "low" }).success
+    ).toBe(false);
+  });
+
+  it("are idempotent, so a bot can re-parse the route's output", () => {
+    const once = linearClassificationOutputSchema.parse({
+      repoId: " acme/api ",
+      confidence: "Medium",
+      reasoning: " r ",
+      alternatives: ["a", "a"],
+    });
+    expect(linearClassificationOutputSchema.parse(once)).toEqual(once);
+  });
+});
+
+describe("noopClassificationOutput", () => {
+  it.each(CLASSIFICATION_INTEGRATION_IDS)(
+    "returns a null, low-confidence target for %s without the marker",
+    (integration) => {
+      const output = CLASSIFICATION_OUTPUT_SCHEMAS[integration].parse(
+        noopClassificationOutput(integration, "fix the login bug")
+      );
+      expect(output).toMatchObject({ confidence: "low", alternatives: [] });
+      expect(Object.values(output)[0]).toBeNull();
+    }
+  );
+
+  it("returns the marker's target with high confidence", () => {
+    expect(
+      slackClassificationOutputSchema.parse(
+        noopClassificationOutput("slack", "please noop-classify:acme/api now")
+      )
+    ).toMatchObject({ targetId: "acme/api", confidence: "high" });
+    expect(
+      linearClassificationOutputSchema.parse(
+        noopClassificationOutput("linear", "noop-classify:acme/web")
+      )
+    ).toMatchObject({ repoId: "acme/web", confidence: "high" });
+  });
+});
+
+describe("classify route contract", () => {
+  it("has one bot-only path per integration", () => {
+    expect(classificationRoutePath("slack")).toBe("/integrations/slack/classify");
+    expect(isClassificationIntegrationId("linear")).toBe(true);
+    expect(isClassificationIntegrationId("github")).toBe(false);
+  });
+
+  it("accepts only a bounded prompt", () => {
+    expect(classifyRequestSchema.safeParse({ prompt: "hi" }).success).toBe(true);
+    expect(classifyRequestSchema.safeParse({ prompt: "" }).success).toBe(false);
+    expect(classifyRequestSchema.safeParse({ prompt: "hi", model: "x" }).success).toBe(false);
+    expect(
+      classifyRequestSchema.safeParse({ prompt: "x".repeat(MAX_CLASSIFICATION_PROMPT_CHARS + 1) })
+        .success
+    ).toBe(false);
+  });
+
+  it("parses success and error responses", () => {
+    expect(
+      CLASSIFY_RESPONSE_SCHEMAS.slack.parse({
+        output: { targetId: null, confidence: "low", reasoning: "r", alternatives: [] },
+        provider: "noop",
+        model: TEST_MODELS.default,
+      }).provider
+    ).toBe("noop");
+    expect(
+      classifyErrorResponseSchema.parse({
+        error: "No classification model is set.",
+        code: "classification_not_configured",
+      }).code
+    ).toBe("classification_not_configured");
+  });
+
+  it("maps configuration codes to 409 and every code to a status", () => {
+    for (const code of CLASSIFY_ERROR_CODES) {
+      expect(CLASSIFY_ERROR_STATUS[code] === 409).toBe(isClassifyConfigurationErrorCode(code));
+    }
+    expect(CLASSIFY_CONFIGURATION_ERROR_CODES).toHaveLength(6);
+    expect(isClassifyConfigurationErrorCode("provider_auth_failed")).toBe(true);
+    expect(isClassifyConfigurationErrorCode("classification_model_unavailable")).toBe(true);
+    expect(isClassifyConfigurationErrorCode("classification_failed")).toBe(false);
+  });
+
+  it("gives bots more time than one upstream request", () => {
+    expect(CLASSIFICATION_ROUTE_TIMEOUT_MS).toBeGreaterThan(CLASSIFICATION_REQUEST_TIMEOUT_MS);
+  });
+});
+
+describe("selectRelevantCandidates", () => {
+  const pick = (items: string[], query: string, maxCount: number, maxChars = 1000) =>
+    selectRelevantCandidates(
+      items,
+      query,
+      (s) => s,
+      (s) => s.length,
+      { maxCount, maxChars }
     );
+
+  it("ranks by shared words and keeps the original order among ties", () => {
+    const items = ["acme/alpha", "acme/billing-ledger", "acme/beta", "acme/gamma"];
+    expect(pick(items, "fix the billing ledger", 4).selected).toEqual([
+      "acme/billing-ledger",
+      "acme/alpha",
+      "acme/beta",
+      "acme/gamma",
+    ]);
+  });
+
+  it("stops at the count and reports the total", () => {
+    const result = pick(["a1", "b2", "c3"], "none", 2);
+    expect(result).toEqual({ selected: ["a1", "b2"], total: 3 });
+  });
+
+  it("skips candidates that do not fit the character budget", () => {
+    expect(pick(["aaaaaa", "bb", "cc"], "none", 5, 6).selected).toEqual(["bb", "cc"]);
   });
 });

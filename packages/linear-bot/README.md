@@ -70,14 +70,14 @@ LINEAR_WEBHOOK_SECRET=your-webhook-signing-secret
 
 The worker also requires these secrets, which the deploy binds from the same settings:
 
-- Exactly one classifier credential selected by `CLASSIFICATION_MODEL`. Set the deploy setting
-  **`ANTHROPIC_API_KEY`** (or `CLASSIFICATION_ANTHROPIC_API_KEY`) for an Anthropic model (the
-  default), **`CLASSIFICATION_OPENAI_API_KEY`** for an OpenAI model, or
-  **`CLASSIFICATION_BEDROCK_API_KEY`** for a `bedrock/<aws-region>/<inference-profile-id>` model on
-  Claude in Amazon Bedrock; the deploy binds it to the Worker as `ANTHROPIC_API_KEY`,
-  `OPENAI_API_KEY` or `BEDROCK_API_KEY` (see
-  [Classify on Amazon Bedrock (Optional)](../../docs/GETTING_STARTED.md#classify-on-amazon-bedrock-optional))
 - **`SERVICE_AUTH_SECRET`** — per-service sig1 signing secret; also verifies CP callbacks
+
+The Worker holds no model provider key. Repository classification runs in the control plane on the
+**Classification model** picked in **Settings > Integrations > Linear**, which needs an API key for
+its provider under **Settings > Model Providers** (see
+[Slack and Linear Classification](../../docs/GETTING_STARTED.md#slack-and-linear-classification)).
+The deploy deletes the `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `BEDROCK_API_KEY` secrets that
+earlier releases bound to the Worker.
 
 Run `terraform apply`, then the Cloudflare deploy. On an existing deployment, set
 `ENABLE_SERVICE_BINDINGS=false` for that first deploy and `true` for the next, because the control
@@ -199,9 +199,11 @@ When an issue is triggered, the agent resolves the session target using a 5-step
    in the trigger comment or clarification reply
 4. **Linear's `issueRepositorySuggestions` API** — Linear's built-in repo suggestion (>= 70%
    confidence)
-5. **LLM classifier** — uses the model selected by `CLASSIFICATION_MODEL` (Anthropic by default) to
-   classify based on issue content, labels, and available repo descriptions. Asks the user to
-   clarify if confidence is low.
+5. **LLM classifier** — the bot sends a prompt built from the issue content, labels, and available
+   repo descriptions to the control plane (`POST /integrations/linear/classify`), which calls the
+   **Classification model** from the Linear integration settings. Asks the user to clarify if
+   confidence is low. If no model is configured, or its provider has no API key, the bot asks the
+   user for the repository and adds a note for an administrator.
 
 Environment sessions clone the environment's full repository set; integration settings (model,
 enabled-repos allowlist) resolve from the environment's primary repository until environment-level

@@ -6,7 +6,7 @@ import { ProviderDefaultStore } from "../../src/db/provider-account-defaults";
 import { SessionIndexStore } from "../../src/db/session-index";
 import { cleanD1Tables } from "./cleanup";
 import { connectProviderApiKey } from "./connected-providers";
-import { enrollSlackActor, serviceFetch } from "./helpers";
+import { enrollSlackActor, serviceFetch, withClassificationModel } from "./helpers";
 
 const BASE = "https://test.local";
 const SLACK_ACTOR = "slack:U0PROVIDERS";
@@ -15,7 +15,7 @@ const SUBSCRIPTION_ID = "5".repeat(32);
 async function putSlackSettings(defaults: Record<string, unknown>): Promise<Response> {
   return serviceFetch(`${BASE}/integration-settings/slack`, {
     method: "PUT",
-    body: JSON.stringify({ settings: { defaults } }),
+    body: JSON.stringify({ settings: withClassificationModel({ defaults }) }),
   });
 }
 

@@ -2005,3 +2005,189 @@ describe("IntegrationSettingsStore connection checks", () => {
     ).rejects.toThrow(IntegrationSettingsValidationError);
   });
 });
+
+describe("IntegrationSettingsStore classificationModel", () => {
+  let db: FakeD1Database;
+  let store: IntegrationSettingsStore;
+  const noopKey = { id: "noop" as const, apiKey: true, subscription: false };
+  const required = { providerConnections: [noopKey], requireClassificationModel: true };
+
+  beforeEach(() => {
+    db = new FakeD1Database();
+    store = new IntegrationSettingsStore(db as unknown as D1Database);
+  });
+
+  it.each(["slack", "linear"] as const)(
+    "requires it on %s global saves when asked, also without defaults",
+    async (integration) => {
+      for (const settings of [{}, { defaults: {} }, { defaults: { classificationModel: " " } }]) {
+        await expect(store.setGlobal(integration, settings, required)).rejects.toMatchObject({
+          code: "classification_model_required",
+          message: expect.stringContaining("classification model"),
+        });
+      }
+      await store.setGlobal(
+        integration,
+        { defaults: { classificationModel: TEST_MODELS.default } },
+        required
+      );
+      expect((await store.getGlobal(integration))?.defaults).toEqual({
+        classificationModel: TEST_MODELS.default,
+      });
+    }
+  );
+
+  it("does not require it unless asked, and drops a blank value", async () => {
+    await store.setGlobal("slack", { defaults: { classificationModel: "" } });
+    expect((await store.getGlobal("slack"))?.defaults).toEqual({});
+  });
+
+  it("normalizes a bare id and refuses ids outside the catalog or without a client", async () => {
+    await store.setGlobal(
+      "linear",
+      { defaults: { classificationModel: "claude-haiku-5-5" } },
+      {
+        providerConnections: [{ id: "anthropic", apiKey: true, subscription: false }],
+        requireClassificationModel: true,
+      }
+    );
+    expect((await store.getGlobal("linear"))?.defaults?.classificationModel).toBe(
+      "anthropic/claude-haiku-5-5"
+    );
+    await expect(
+      store.setGlobal("slack", { defaults: { classificationModel: "gpt-5.4-mini" } })
+    ).rejects.toMatchObject({ code: "classification_model_unsupported" });
+    await expect(
+      store.setGlobal("slack", { defaults: { classificationModel: "deepseek/deepseek-flash" } })
+    ).rejects.toMatchObject({ code: "classification_model_unsupported" });
+  });
+
+  it("refuses a new model whose provider has only a subscription, explaining why", async () => {
+    await expect(
+      store.setGlobal(
+        "slack",
+        { defaults: { classificationModel: "anthropic/claude-haiku-5-5" } },
+        {
+          providerConnections: [{ id: "anthropic", apiKey: false, subscription: true }],
+          requireClassificationModel: true,
+        }
+      )
+    ).rejects.toMatchObject({
+      code: "provider_not_connected",
+      message: expect.stringContaining("subscriptions can't be used for classification"),
+    });
+  });
+
+  it("checks the connection only when the value changes", async () => {
+    await store.setGlobal("slack", {
+      defaults: { classificationModel: "anthropic/claude-haiku-5-5" },
+    });
+    await expect(
+      store.setGlobal(
+        "slack",
+        {
+          defaults: { classificationModel: "claude-haiku-5-5", mentionsPolicy: "strip" },
+        },
+        required
+      )
+    ).resolves.toBeUndefined();
+    await expect(
+      store.setGlobal("slack", { defaults: { classificationModel: "openai/gpt-6-sol" } }, required)
+    ).rejects.toMatchObject({ code: "provider_not_connected" });
+  });
+
+  it("accepts a retired model with a replacement and stores it as given", async () => {
+    const anthropicKey = {
+      providerConnections: [{ id: "anthropic" as const, apiKey: true, subscription: false }],
+      requireClassificationModel: true,
+    };
+    // Saved before the model was retired: sending it back unchanged must keep working.
+    await store.setGlobal("slack", {
+      defaults: { classificationModel: "anthropic/claude-sonnet-4-5" },
+    });
+    await expect(
+      store.setGlobal(
+        "slack",
+        {
+          defaults: { classificationModel: "anthropic/claude-sonnet-4-5", mentionsPolicy: "strip" },
+        },
+        anthropicKey
+      )
+    ).resolves.toBeUndefined();
+    expect((await store.getGlobal("slack"))?.defaults?.classificationModel).toBe(
+      "anthropic/claude-sonnet-4-5"
+    );
+    // Its replacement's provider must still be connected when it is newly chosen.
+    await expect(
+      store.setGlobal(
+        "linear",
+        { defaults: { classificationModel: "anthropic/claude-sonnet-4-5" } },
+        required
+      )
+    ).rejects.toMatchObject({ code: "provider_not_connected" });
+  });
+
+  it("refuses noop as unsupported when the noop provider is disabled", async () => {
+    await expect(
+      store.setGlobal(
+        "slack",
+        { defaults: { classificationModel: TEST_MODELS.default } },
+        { ...required, noopProviderEnabled: false }
+      )
+    ).rejects.toMatchObject({ code: "classification_model_unsupported" });
+  });
+
+  it("keeps an unchanged stored model that became unsupported saveable (Reset sends it back)", async () => {
+    const noopDisabled = { ...required, noopProviderEnabled: false };
+    // Saved while noop was enabled; noop was disabled afterwards.
+    await store.setGlobal("slack", {
+      defaults: { classificationModel: TEST_MODELS.default, mentionsPolicy: "strip" },
+    });
+    await expect(
+      store.setGlobal(
+        "slack",
+        { defaults: { classificationModel: TEST_MODELS.default } },
+        noopDisabled
+      )
+    ).resolves.toBeUndefined();
+    expect((await store.getGlobal("slack"))?.defaults).toEqual({
+      classificationModel: TEST_MODELS.default,
+    });
+    // A stored id that left the catalog also saves unchanged, but is never newly accepted.
+    (db as unknown as { globalRows: Map<string, GlobalRow> }).globalRows.set("linear", {
+      integration_id: "linear",
+      settings: JSON.stringify({ defaults: { classificationModel: "gpt-5.4-mini" } }),
+      created_at: 1,
+      updated_at: 1,
+    });
+    await expect(
+      store.setGlobal("linear", { defaults: { classificationModel: "gpt-5.4-mini" } }, required)
+    ).resolves.toBeUndefined();
+    await expect(
+      store.setGlobal("slack", { defaults: { classificationModel: "gpt-5.4-mini" } }, required)
+    ).rejects.toMatchObject({ code: "classification_model_unsupported" });
+    await expect(
+      store.setGlobal(
+        "linear",
+        { defaults: { classificationModel: TEST_MODELS.default } },
+        noopDisabled
+      )
+    ).rejects.toMatchObject({ code: "classification_model_unsupported" });
+  });
+
+  it("is global-only", async () => {
+    await expect(
+      store.setRepoSettings("slack", "acme/app", {
+        classificationModel: TEST_MODELS.default,
+      } as never)
+    ).rejects.toThrow(IntegrationSettingsValidationError);
+    await expect(
+      store.setRepoSettings("linear", "acme/app", {
+        classificationModel: TEST_MODELS.default,
+      } as never)
+    ).rejects.toThrow(IntegrationSettingsValidationError);
+    await expect(
+      store.setGlobal("github", { defaults: { classificationModel: TEST_MODELS.default } } as never)
+    ).rejects.toThrow(IntegrationSettingsValidationError);
+  });
+});

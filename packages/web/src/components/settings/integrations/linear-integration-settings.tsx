@@ -10,6 +10,7 @@ import {
 import type { EnrichedRepository } from "@open-inspect/shared/types/repository-catalog";
 import {
   DEFAULT_LINEAR_UNBOUND_CHANNELS,
+  type IntegrationConfigurationStatus,
   type LinearBotGlobalSettings,
   type LinearBotSettings,
   type LinearGlobalConfig,
@@ -74,6 +75,12 @@ import {
   providerSelectionsForHarness,
   savedProviderSelections,
 } from "./integration-provider-auth-fields";
+import {
+  ClassificationModelField,
+  IntegrationNotConfiguredNotice,
+  seedSavedSettings,
+  settingsSaveValidationError,
+} from "./classification-model-field";
 
 const GLOBAL_SETTINGS_KEY = "/api/integration-settings/linear";
 const REPO_SETTINGS_KEY = "/api/integration-settings/linear/repos";
@@ -81,6 +88,8 @@ const INHERIT_MODEL_VALUE = "__inherit__";
 
 interface GlobalResponse {
   settings: LinearGlobalConfig | null;
+  /** Classification status; absent from older control planes or when it cannot be read. */
+  status?: IntegrationConfigurationStatus;
 }
 
 interface RepoSettingsEntry {
@@ -109,7 +118,7 @@ export function LinearIntegrationSettings() {
     useSWR<RepoListResponse>(REPO_SETTINGS_KEY);
   const { data: reposData } = useSWR<ReposResponse>("/api/repos");
   // Pickers offer only enabled models from connected providers.
-  const { enabledModelOptions, providerConnections } = useEnabledModels();
+  const { enabledModelOptions, providerConnections, loading: modelsLoading } = useEnabledModels();
 
   if (globalLoading || repoSettingsLoading) {
     return <IntegrationSettingsSkeleton />;
@@ -126,6 +135,8 @@ export function LinearIntegrationSettings() {
         Configure model defaults, repository scope, and runtime behavior for Linear-triggered
         sessions.
       </p>
+
+      <IntegrationNotConfiguredNotice status={globalData?.status} />
 
       <SettingsCardSection
         title="Connection"
@@ -151,6 +162,7 @@ export function LinearIntegrationSettings() {
           availableRepos={availableRepos}
           enabledModelOptions={enabledModelOptions}
           providerConnections={providerConnections}
+          modelsLoading={modelsLoading}
         />
       </fieldset>
 
@@ -180,6 +192,7 @@ function GlobalSettingsSection({
   availableRepos,
   enabledModelOptions,
   providerConnections,
+  modelsLoading = false,
 }: {
   settings: LinearGlobalConfig | null | undefined;
   canManageGlobal: boolean;
@@ -187,6 +200,7 @@ function GlobalSettingsSection({
   /** Every enabled model; pickers filter them by harness and provider connection. */
   enabledModelOptions: ModelCategory[];
   providerConnections?: readonly ProviderConnection[];
+  modelsLoading?: boolean;
 }) {
   const [harness, setHarness] = useState<HarnessId>(
     getValidHarnessOrDefault(settings?.defaults?.harness)
@@ -215,6 +229,10 @@ function GlobalSettingsSection({
   const [unboundChannels, setUnboundChannels] = useState<"workspace" | "reject">(
     settings?.defaults?.unboundChannels ?? DEFAULT_LINEAR_UNBOUND_CHANNELS
   );
+  const [classificationModel, setClassificationModel] = useState(
+    settings?.defaults?.classificationModel ?? ""
+  );
+  const [classificationError, setClassificationError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -222,6 +240,7 @@ function GlobalSettingsSection({
 
   useEffect(() => {
     if (settings === undefined || dirty || saving) return;
+    setClassificationModel(settings?.defaults?.classificationModel ?? "");
     setHarness(getValidHarnessOrDefault(settings?.defaults?.harness));
     setModel(settings?.defaults?.model ?? "");
     setEffort(settings?.defaults?.reasoningEffort ?? "");
@@ -241,7 +260,7 @@ function GlobalSettingsSection({
     (harnessNeedsModel && !model) ||
     (model !== "" && (!isValidModel(model) || shouldClearModelForHarness(harness, model)));
   const resetNotice =
-    "Reset all Linear settings to defaults? New sessions run on OpenCode, both label/user model overrides are enabled, and the default policy for unbound Linear teams is restored.";
+    "Reset all Linear settings to defaults? New sessions run on OpenCode, both label/user model overrides are enabled, and the default policy for unbound Linear teams is restored. The saved classification model is kept.";
 
   const handleReset = () => {
     setShowResetDialog(true);
@@ -252,11 +271,24 @@ function GlobalSettingsSection({
     setSaving(true);
     setError("");
 
+    // Keep the saved classification model, as Slack's Reset does: write a blob with just it
+    // (the API requires it on every PUT), or delete the row when none is saved.
+    const savedClassificationModel = settings?.defaults?.classificationModel;
+    const resetBody: LinearGlobalConfig | null = savedClassificationModel
+      ? { defaults: { classificationModel: savedClassificationModel } }
+      : null;
+
     try {
-      const res = await browserApiFetch(GLOBAL_SETTINGS_KEY, { method: "DELETE" });
+      const res = resetBody
+        ? await browserApiFetch(GLOBAL_SETTINGS_KEY, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ settings: resetBody }),
+          })
+        : await browserApiFetch(GLOBAL_SETTINGS_KEY, { method: "DELETE" });
 
       if (res.ok) {
-        mutate(GLOBAL_SETTINGS_KEY, { settings: null });
+        mutate(GLOBAL_SETTINGS_KEY, seedSavedSettings<GlobalResponse>(resetBody));
         setHarness(DEFAULT_HARNESS);
         setModel("");
         setEffort("");
@@ -268,10 +300,13 @@ function GlobalSettingsSection({
         setEmitToolProgressActivities(true);
         setIssueSessionInstructions("");
         setUnboundChannels(DEFAULT_LINEAR_UNBOUND_CHANNELS);
+        setClassificationModel(savedClassificationModel ?? "");
+        setClassificationError(null);
         setDirty(false);
         toast.success("Settings reset to defaults.");
       } else {
         const data = await res.json();
+        setClassificationError(settingsSaveValidationError(data));
         toast.error(data.error || "Failed to reset settings");
       }
     } catch {
@@ -282,11 +317,15 @@ function GlobalSettingsSection({
   };
 
   const handleSave = async () => {
-    if (!canManageGlobal || saving || !dirty || invalidModelSelection) return;
+    if (!canManageGlobal || saving || !dirty || invalidModelSelection || !classificationModel) {
+      return;
+    }
     setSaving(true);
     setError("");
+    setClassificationError(null);
 
     const defaults: LinearBotGlobalSettings = {
+      classificationModel,
       allowUserPreferenceOverride,
       allowLabelModelOverride,
       emitToolProgressActivities,
@@ -296,7 +335,7 @@ function GlobalSettingsSection({
     if (harness !== DEFAULT_HARNESS) defaults.harness = harness;
     if (model) defaults.model = model;
     if (effort) defaults.reasoningEffort = effort;
-    const pins = savedProviderSelections(harness, providerSelections);
+    const pins = savedProviderSelections(harness, providerSelections, classificationModel);
     if (pins) defaults.providerSelections = pins;
     if (issueSessionInstructions) defaults.issueSessionInstructions = issueSessionInstructions;
 
@@ -313,11 +352,12 @@ function GlobalSettingsSection({
       });
 
       if (res.ok) {
-        mutate(GLOBAL_SETTINGS_KEY, { settings: body });
+        mutate(GLOBAL_SETTINGS_KEY, seedSavedSettings<GlobalResponse>(body));
         toast.success("Settings saved.");
         setDirty(false);
       } else {
         const data = await res.json();
+        setClassificationError(settingsSaveValidationError(data));
         toast.error(data.error || "Failed to save settings");
       }
     } catch {
@@ -343,6 +383,23 @@ function GlobalSettingsSection({
     >
       <fieldset disabled={saving} className="min-w-0">
         {error && <Message tone="error" text={error} />}
+
+        <ClassificationModelField
+          id="linear-classification-model"
+          integrationName="Linear"
+          purpose="which repository an issue belongs to"
+          value={classificationModel}
+          providerConnections={providerConnections}
+          loading={modelsLoading}
+          disabled={!canManageGlobal || saving}
+          error={classificationError}
+          onChange={(next) => {
+            setClassificationModel(next);
+            setClassificationError(null);
+            setDirty(true);
+            setError("");
+          }}
+        />
 
         <div className="mb-4">
           <label
@@ -412,6 +469,7 @@ function GlobalSettingsSection({
               ) {
                 setEffort("");
               }
+              setClassificationError(null);
               setDirty(true);
               setError("");
             }}
@@ -428,6 +486,7 @@ function GlobalSettingsSection({
           onChange={(nextModel, nextEffort) => {
             setModel(nextModel);
             setEffort(nextEffort);
+            setClassificationError(null);
             setDirty(true);
             setError("");
           }}
@@ -443,10 +502,12 @@ function GlobalSettingsSection({
           <IntegrationProviderAuthFields
             harness={harness}
             value={providerSelections}
+            classificationModel={classificationModel}
             disabled={!canManageGlobal || saving}
             description="How each provider authenticates Linear sessions. Default follows the provider's Default connection in Model Providers. A pin the session's harness cannot use, such as after a model label picks another harness, falls back to Default."
             onChange={(next) => {
               setProviderSelections(next);
+              setClassificationError(null);
               setDirty(true);
               setError("");
             }}
@@ -535,7 +596,10 @@ function GlobalSettingsSection({
         />
 
         <div className="flex items-center gap-2">
-          <Button onClick={handleSave} disabled={saving || !dirty || invalidModelSelection}>
+          <Button
+            onClick={handleSave}
+            disabled={saving || !dirty || invalidModelSelection || !classificationModel}
+          >
             {saving ? "Saving..." : "Save"}
           </Button>
 

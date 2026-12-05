@@ -338,7 +338,7 @@ export async function resolveSessionTarget(
 
     await emitAgentActivity(client, agentSessionId, {
       type: "elicitation",
-      body: `I couldn't determine which repository to work on.\n\n${classification.reasoning}\n\n**Available repositories:**\n${altList || "None available"}\n\nPlease reply with the repository name (e.g., \`owner/repo\`).`,
+      body: `I couldn't determine which repository to work on.\n\n${classification.reasoning}\n\n**Available repositories:**\n${altList || "None available"}\n\nPlease reply with the repository name (e.g., \`owner/repo\`).${classification.adminNotice ? `\n\n**Admin notice:** ${classification.adminNotice}` : ""}`,
     });
 
     log.warn("agent_session.classification_uncertain", {
@@ -346,6 +346,7 @@ export async function resolveSessionTarget(
       issue_identifier: issue.identifier,
       confidence: classification.confidence,
       reasoning: classification.reasoning,
+      classification_not_configured: classification.adminNotice !== undefined,
     });
     return null;
   }

@@ -7,9 +7,26 @@ import {
   DEFAULT_MAX_TOTAL_CHILD_SESSIONS,
   DEFAULT_LINEAR_UNBOUND_CHANNELS,
   type EnvironmentSettingsIntegrationId,
+  type IntegrationConfigurationStatus,
   type IntegrationId,
 } from "@open-inspect/shared/types/integrations";
 import { getValidHarnessOrDefault } from "@open-inspect/shared/harnesses";
+import {
+  checkClassificationSettings,
+  isClassificationIntegrationId,
+  isClassificationProvider,
+  pinnedApiKeyUnavailableIssue,
+  pinnedClassificationApiKeyId,
+  type ClassificationConfigurationIssue,
+  type ClassificationIntegrationId,
+} from "@open-inspect/shared/classification";
+import {
+  getModelProviderId,
+  getValidModelOrReplacement,
+  isNoopProviderEnabled,
+} from "@open-inspect/shared/models";
+import type { ModelProviderSelections } from "@open-inspect/shared/types/provider-accounts";
+import { apiKeyExists } from "../db/provider-api-keys";
 import {
   IntegrationSettingsStore,
   IntegrationSettingsValidationError,
@@ -61,7 +78,65 @@ async function writeOptions(
   db: SqlDatabase
 ): Promise<IntegrationSettingsWriteOptions> {
   if (id !== "github" && id !== "linear" && id !== "slack") return {};
-  return { providerConnections: await getProviderConnections(db, env) };
+  return {
+    providerConnections: await getProviderConnections(db, env),
+    requireClassificationModel: isClassificationIntegrationId(id),
+    noopProviderEnabled: isNoopProviderEnabled(env),
+  };
+}
+
+/**
+ * Whether the deployment runs the integration's bot. The Cloudflare deploy binds SLACK_BOT /
+ * LINEAR_BOT only when that bot is enabled; the per-bot service secrets are always set, so they
+ * say nothing. Without a binding (a first deploy with service bindings off, or the Node host)
+ * this reports false, which only hides the "not configured" state.
+ */
+function isBotDeployed(id: ClassificationIntegrationId, env: Env): boolean {
+  return Boolean(id === "slack" ? env.SLACK_BOT : env.LINEAR_BOT);
+}
+
+type ClassificationStatusSettings = {
+  classificationModel?: string;
+  providerSelections?: ModelProviderSelections;
+};
+
+/**
+ * Configuration status of an integration whose bot classifies targets, from its stored settings
+ * and the live provider connections. Undefined when the connections cannot be read, so a settings
+ * read never fails because of it.
+ */
+async function configurationStatus(
+  id: ClassificationIntegrationId,
+  defaults: ClassificationStatusSettings | undefined,
+  env: Env,
+  ctx: RequestContext
+): Promise<IntegrationConfigurationStatus | undefined> {
+  let issue: ClassificationConfigurationIssue | null;
+  try {
+    // Same order as the classify route: a pin whose provider has no key left reports the pin.
+    issue = checkClassificationSettings(defaults, await getProviderConnections(ctx.db, env), {
+      noopEnabled: isNoopProviderEnabled(env),
+    });
+    // A pinned API key that is gone while others remain refuses classification too.
+    const model = getValidModelOrReplacement(defaults?.classificationModel);
+    const provider = model ? getModelProviderId(model) : undefined;
+    const pinnedKeyId =
+      !issue && isClassificationProvider(provider)
+        ? pinnedClassificationApiKeyId(provider, defaults?.providerSelections)
+        : undefined;
+    if (pinnedKeyId && !(await apiKeyExists(ctx.db, provider!, pinnedKeyId))) {
+      issue = pinnedApiKeyUnavailableIssue(provider!);
+    }
+  } catch (e) {
+    logger.warn("integration_settings.status_unavailable", {
+      integration_id: id,
+      error: e instanceof Error ? e.message : String(e),
+      request_id: ctx.request_id,
+      trace_id: ctx.trace_id,
+    });
+    return undefined;
+  }
+  return { configured: !issue, botDeployed: isBotDeployed(id, env), issues: issue ? [issue] : [] };
 }
 
 function validationErrorResponse(e: IntegrationSettingsValidationError): Response {
@@ -116,7 +191,10 @@ async function handleGetIntegrationSettings(
 
   const store = new IntegrationSettingsStore(ctx.db);
   const settings = await store.getGlobal(id);
-  return json({ integrationId: id, settings });
+  if (!isClassificationIntegrationId(id)) return json({ integrationId: id, settings });
+  const defaults = settings?.defaults as ClassificationStatusSettings | undefined;
+  const status = await configurationStatus(id, defaults, env, ctx);
+  return json({ integrationId: id, settings, ...(status ? { status } : {}) });
 }
 
 async function handleSetIntegrationSettings(

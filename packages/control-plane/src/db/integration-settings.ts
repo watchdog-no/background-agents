@@ -34,8 +34,17 @@ import {
   isValidHarnessReasoningEffort,
   type HarnessId,
 } from "@open-inspect/shared/harnesses";
-import { isValidModel, normalizeModelId } from "@open-inspect/shared/models";
+import {
+  getValidModelOrReplacement,
+  isValidModel,
+  normalizeModelId,
+} from "@open-inspect/shared/models";
 import type { ProviderConnection } from "@open-inspect/shared/model-providers";
+import {
+  checkClassificationModel,
+  isClassificationIntegrationId,
+  type ClassificationIntegrationId,
+} from "@open-inspect/shared/classification";
 import type { ModelProviderSelections } from "@open-inspect/shared/types/provider-accounts";
 import { normalizeSandboxSettings } from "../sandbox/settings";
 import {
@@ -56,11 +65,14 @@ type IntegrationSettingsAtLevel<
 
 const SLACK_MENTIONS_POLICIES = ["allow", "escape", "strip"] as const;
 
+/** Codes of settings rejections a client should recognize. */
+export type IntegrationSettingsValidationCode =
+  "provider_not_connected" | "classification_model_required" | "classification_model_unsupported";
+
 export class IntegrationSettingsValidationError extends Error {
   constructor(
     message: string,
-    /** Set for rejections a client should recognize; today only `provider_not_connected`. */
-    readonly code?: "provider_not_connected"
+    readonly code?: IntegrationSettingsValidationCode
   ) {
     super(message);
     this.name = "IntegrationSettingsValidationError";
@@ -71,6 +83,13 @@ export class IntegrationSettingsValidationError extends Error {
 export interface IntegrationSettingsWriteOptions {
   /** A newly saved default model's provider must be reachable through these by its harness. */
   providerConnections?: readonly ProviderConnection[];
+  /**
+   * Refuse global Slack or Linear settings without a `classificationModel`, as the settings API
+   * does. Stored rows without one still read; they report not configured.
+   */
+  requireClassificationModel?: boolean;
+  /** Whether the noop test provider is enabled; when false a noop classification model is refused. */
+  noopProviderEnabled?: boolean;
 }
 
 /** Settings fields that choose how an integration's sessions run. */
@@ -78,6 +97,11 @@ interface AgentSelectionSettings {
   model?: string;
   harness?: HarnessId;
   providerSelections?: ModelProviderSelections;
+}
+
+/** Settings field that chooses the model a bot classifies launch targets with. */
+interface ClassificationSettings {
+  classificationModel?: string;
 }
 
 const AGENT_SELECTION_INTEGRATIONS = new Set<string>(["github", "linear", "slack"]);
@@ -184,6 +208,20 @@ export class IntegrationSettingsStore {
         "global",
         options
       );
+    }
+
+    if (
+      isClassificationIntegrationId(integrationId) &&
+      (settings.defaults || options.requireClassificationModel)
+    ) {
+      settings = {
+        ...settings,
+        defaults: await this.validateClassificationModel(
+          integrationId,
+          (settings.defaults ?? {}) as ClassificationSettings,
+          options
+        ),
+      };
     }
 
     const now = Date.now();
@@ -554,6 +592,65 @@ export class IntegrationSettingsStore {
   }
 
   /**
+   * The classification model of global Slack or Linear settings: present when required, a catalog
+   * model of a provider with a classification client, and connected by API key. Like the agent
+   * connection checks, these are checked only when the value changed, so other edits (and Reset,
+   * which sends the stored model back) still save after a disconnect, or after noop is disabled
+   * under a stored noop model; the settings status and the classify route report it instead.
+   */
+  private async validateClassificationModel(
+    integrationId: ClassificationIntegrationId,
+    defaults: ClassificationSettings,
+    options: IntegrationSettingsWriteOptions
+  ): Promise<ClassificationSettings> {
+    const value = defaults.classificationModel;
+    if (value === undefined || !value.trim()) {
+      if (options.requireClassificationModel) {
+        throw new IntegrationSettingsValidationError(
+          "Choose a classification model: it picks the launch target for messages and issues. " +
+            "Use a model from a provider connected by API key under Settings › Model Providers.",
+          "classification_model_required"
+        );
+      }
+      if (value === undefined) return defaults;
+      const { classificationModel: _blank, ...rest } = defaults;
+      return rest;
+    }
+    // A retired id with a replacement is accepted, as the classify route and the settings status
+    // run it as its replacement. It is stored as given, not swapped (saved models are never
+    // swapped), so a save that only sends the stored value back never fails because of it.
+    const model = normalizeModelId(value);
+    const issue = getValidModelOrReplacement(value)
+      ? checkClassificationModel(model, options.providerConnections ?? [], {
+          noopEnabled: options.noopProviderEnabled,
+        })
+      : {
+          code: "classification_model_unsupported" as const,
+          message: `Invalid classification model ID: ${value}`,
+        };
+    const unsupported = issue?.code === "classification_model_unsupported";
+    // Without connections the connection check is skipped (no connection list to check against).
+    if (!issue || (!unsupported && !options.providerConnections)) {
+      return { ...defaults, classificationModel: model };
+    }
+    let stored: string | undefined;
+    try {
+      stored = ((await this.getGlobal(integrationId))?.defaults as ClassificationSettings)
+        ?.classificationModel;
+    } catch (e) {
+      // Unreadable stored settings are replaced by this write; check the new value.
+      if (!(e instanceof IntegrationSettingsValidationError)) throw e;
+    }
+    if (normalizeModelIdForCompare(stored) !== model) {
+      throw new IntegrationSettingsValidationError(
+        issue.message,
+        unsupported ? "classification_model_unsupported" : "provider_not_connected"
+      );
+    }
+    return { ...defaults, classificationModel: model };
+  }
+
+  /**
    * Model, reasoning effort and (where the integration has one) harness, checked
    * together. A harness and model saved at the same level must be compatible,
    * like an automation on save. Sparse values merged from other levels can
@@ -766,6 +863,7 @@ export class IntegrationSettingsStore {
             "unboundChannels",
             "routingRules",
             "sessionInstructions",
+            "classificationModel",
           ])
         : new Set(["agentNotificationsEnabled"]);
 

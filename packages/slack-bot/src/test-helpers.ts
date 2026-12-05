@@ -110,10 +110,8 @@ export function makeEnv() {
     CONTROL_PLANE_URL: "https://control-plane.test",
     WEB_APP_URL: "https://app.test",
     DEFAULT_MODEL: TEST_MODELS.default as string,
-    CLASSIFICATION_MODEL: "anthropic/claude-haiku-4-5",
     SLACK_BOT_TOKEN: "xoxb-test",
     SLACK_SIGNING_SECRET: "signing-secret",
-    ANTHROPIC_API_KEY: "test-key",
     SERVICE_AUTH_SECRET: "test-secret",
     LOG_LEVEL: "error",
   };

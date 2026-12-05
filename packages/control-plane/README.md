@@ -264,6 +264,40 @@ from the environment and to its image builds. Only the session-scoped integratio
 | ----------------------------------------------- | -------------- | ----------------------------------- |
 | `/integration-settings/:id/environments/:envId` | GET/PUT/DELETE | Environment-level setting overrides |
 
+### Target classification (Slack, Linear)
+
+The Slack and Linear bots pick a launch target with a model chosen in their global integration
+settings (`defaults.classificationModel`, required on every global save). The control plane makes
+the call with the provider's stored API key; subscriptions cannot be used.
+`GET /integration-settings/{slack,linear}` adds `status: { configured, botDeployed, issues }`.
+
+| Endpoint                        | Method | Description                                              |
+| ------------------------------- | ------ | -------------------------------------------------------- |
+| `/integrations/slack/classify`  | POST   | Classify a Slack prompt (`{ prompt }`); slack-bot only   |
+| `/integrations/linear/classify` | POST   | Classify a Linear prompt (`{ prompt }`); linear-bot only |
+
+Configuration errors answer 409 with a `code`, and the bots show the `error` text as an admin
+notice: `classification_not_configured`, `classification_model_unsupported`,
+`provider_not_connected`, `provider_selection_unavailable`, `provider_auth_failed` (the provider
+answered HTTP 401 or 403 to the stored key) and `classification_model_unavailable` (HTTP 404: the
+provider has no such model for the key). Other provider failures (a timeout, another status, a
+refusal, or malformed output) answer 502 `classification_failed`; a settings or credential storage
+failure answers 503 `classification_unavailable`. See `@open-inspect/shared/classification`.
+
+**Rolling back to an image without classification settings:** the previous image's strict settings
+schema rejects `defaults.classificationModel`, so every read of the Slack and Linear settings rows
+fails there once a model is saved. Before restoring that image, remove only that key from both rows,
+which keeps the other settings:
+
+```sql
+UPDATE integration_settings
+SET settings = json_remove(settings, '$.defaults.classificationModel')
+WHERE integration_id IN ('slack', 'linear');
+```
+
+Run it with `wrangler d1 execute <database> --remote --command "…"`. After rolling forward again,
+choose the classification model in each integration's settings.
+
 ### Image Builds
 
 One scope-generic route family manages prebuilt images for both scope kinds — `repo` (a

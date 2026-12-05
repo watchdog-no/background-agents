@@ -41,6 +41,19 @@ describe("route policy table", () => {
     expect(routeFor("GET", "/github/reviews/supersede")).toBeUndefined();
   });
 
+  it("restricts each classify route to its own bot", () => {
+    for (const integration of ["slack", "linear"]) {
+      expect(routeFor("POST", `/integrations/${integration}/classify`)).toMatchObject({
+        authentication: { kind: "service" },
+        authorization: { kind: "service", services: [`${integration}-bot`], actor: "optional" },
+        supportedScmProviders: "all",
+        cacheControl: "private, no-store",
+      });
+      expect(routeFor("GET", `/integrations/${integration}/classify`)).toBeUndefined();
+    }
+    expect(routeFor("POST", "/integrations/github/classify")).toBeUndefined();
+  });
+
   it("does not expose a member-facing team activity route", () => {
     expect(routeFor("GET", "/teams/team-1/activity")).toBeUndefined();
     expect(routeFor("GET", "/audit-events")?.authorization).toMatchObject({
@@ -50,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(279);
+    expect(routes).toHaveLength(281);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(215);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(279);
+    expect(new Set(paths).size).toBe(217);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(281);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",

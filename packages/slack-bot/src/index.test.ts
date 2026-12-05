@@ -22,19 +22,17 @@ const {
   mockPublishView,
   mockOpenView,
   mockGetUserInfo,
-  mockMessagesCreate,
+  mockRequestClassification,
 } = vi.hoisted(() => ({
   mockVerifySlackSignature: vi.fn(),
   mockPublishView: vi.fn(),
   mockOpenView: vi.fn(),
   mockGetUserInfo: vi.fn(),
-  mockMessagesCreate: vi.fn(),
+  mockRequestClassification: vi.fn(),
 }));
 
-vi.mock("@anthropic-ai/sdk", () => ({
-  default: vi.fn().mockImplementation(function () {
-    return { messages: { create: mockMessagesCreate } };
-  }),
+vi.mock("./classifier/classify-route", () => ({
+  requestSlackClassification: mockRequestClassification,
 }));
 
 vi.mock("@open-inspect/shared/slack", async () => {
@@ -118,20 +116,16 @@ describe("POST /events", () => {
     clearEnvironmentsLocalCache();
     mockVerifySlackSignature.mockResolvedValue(true);
     mockGetUserInfo.mockResolvedValue({ ok: false, error: "user_not_found" });
-    mockMessagesCreate.mockResolvedValue({
-      content: [
-        {
-          type: "tool_use",
-          id: "toolu_test",
-          name: "classify_target",
-          input: {
-            targetId: "acme/app",
-            confidence: "high",
-            reasoning: "The request applies to the available repository.",
-            alternatives: [],
-          },
-        },
-      ],
+    mockRequestClassification.mockResolvedValue({
+      ok: true,
+      provider: "anthropic",
+      model: "anthropic/claude-haiku-4-5",
+      output: {
+        targetId: "acme/app",
+        confidence: "high",
+        reasoning: "The request applies to the available repository.",
+        alternatives: [],
+      },
     });
   });
 
@@ -545,15 +539,11 @@ describe("POST /events", () => {
   ])(
     "offers the classifier's match as the first quick pick for $match",
     async ({ classification, buttonValues }) => {
-      mockMessagesCreate.mockResolvedValue({
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_test",
-            name: "classify_target",
-            input: { ...classification, reasoning: "The login page could live in several places." },
-          },
-        ],
+      mockRequestClassification.mockResolvedValue({
+        ok: true,
+        provider: "anthropic",
+        model: "anthropic/claude-haiku-4-5",
+        output: { ...classification, reasoning: "The login page could live in several places." },
       });
       const slackFetch = mockSlackFetch();
       const env = makeEnv();
@@ -605,6 +595,62 @@ describe("POST /events", () => {
       slackFetch.mockRestore();
     }
   );
+
+  it.each([
+    {
+      name: "a configuration error",
+      outcome: {
+        ok: false,
+        kind: "configuration",
+        code: "classification_not_configured",
+        message: "Choose a classification model in Settings > Integrations > Slack.",
+      },
+      notice: "Choose a classification model in Settings &gt; Integrations &gt; Slack.",
+    },
+    {
+      name: "an upstream failure",
+      outcome: { ok: false, kind: "unavailable", error: new Error("boom"), httpStatus: 502 },
+      notice: undefined,
+    },
+  ])("adds an admin notice to the clarification only for $name", async ({ outcome, notice }) => {
+    mockRequestClassification.mockResolvedValue(outcome);
+    const slackFetch = mockSlackFetch();
+    const env = makeEnv();
+    mockReposFetch(env, [
+      { owner: "acme", name: "web", defaultBranch: "main", private: true },
+      { owner: "acme", name: "api", defaultBranch: "main", private: true },
+    ]);
+    const ctx = makeCtx();
+
+    await app.fetch(
+      slackEventRequest({
+        type: "app_mention",
+        text: "<@B123> fix the login page",
+        user: "U123",
+        channel: "C123",
+        ts: "111.222",
+      }),
+      env,
+      ctx
+    );
+    await flushWaitUntil(ctx);
+
+    const clarification = slackApiBodies(slackFetch, "chat.postMessage").find((body) =>
+      String(body.text).includes("I couldn't determine which target")
+    );
+    expect(clarification).toBeDefined();
+    const sectionText = (clarification?.blocks as Array<{ text?: { text?: string } }>)[0]?.text
+      ?.text;
+    if (notice) {
+      expect(clarification?.text).toContain(`:warning: *Admin:* ${notice}`);
+      expect(sectionText).toContain(`:warning: *Admin:* ${notice}`);
+    } else {
+      expect(clarification?.text).not.toContain("Admin:");
+      expect(sectionText).not.toContain("Admin:");
+    }
+
+    slackFetch.mockRestore();
+  });
 
   it("treats a malformed session creation response as a creation failure", async () => {
     const order: string[] = [];
@@ -810,7 +856,7 @@ describe("POST /events", () => {
           headers: expect.objectContaining({ "X-OpenInspect-Service": "slack-bot" }),
         })
       );
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockRequestClassification).not.toHaveBeenCalled();
       expect(classify).not.toHaveBeenCalled();
       expect(sessionFetchBodies(env.CONTROL_PLANE.fetch)).toEqual([]);
       expect(promptFetchBodies(env.CONTROL_PLANE.fetch)).toEqual([]);
@@ -2433,7 +2479,7 @@ describe("POST /events", () => {
         expect(stored?.closed).not.toBe(true);
       }
       expect(sessionFetchBodies(env.CONTROL_PLANE.fetch)).toEqual([]);
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockRequestClassification).not.toHaveBeenCalled();
       expect(classify).not.toHaveBeenCalled();
       expect(
         env.CONTROL_PLANE.fetch.mock.calls.some(([url]) =>

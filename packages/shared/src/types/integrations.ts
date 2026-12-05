@@ -1,6 +1,7 @@
 // Integration settings types
 
 import { harnessIdSchema } from "../harnesses";
+import { classificationConfigurationIssueSchema } from "../classification";
 import { modelProviderSelectionsSchema } from "./provider-accounts";
 import { escapeRegExp } from "../regex";
 import { z } from "zod";
@@ -156,6 +157,11 @@ export const DEFAULT_LINEAR_UNBOUND_CHANNELS: LinearUnboundChannels = "workspace
 /** Global Linear defaults include workspace-wide policy that repo overrides cannot change. */
 export const linearBotGlobalSettingsSchema = linearBotSettingsSchema.extend({
   unboundChannels: linearUnboundChannelsSchema.optional(),
+  /**
+   * Model that classifies an issue's repository (global-only). Required on save; a row stored
+   * before it existed still reads, and reports not configured. See `checkClassificationModel`.
+   */
+  classificationModel: z.string().optional(),
 });
 
 export type LinearBotGlobalSettings = z.infer<typeof linearBotGlobalSettingsSchema>;
@@ -565,6 +571,11 @@ export const slackGlobalSettingsSchema = slackRepoSettingsSchema.extend({
   routingRules: z.array(slackRoutingRuleSchema.strict()).optional(),
   /** Custom instructions appended to the first prompt of every Slack-initiated session. */
   sessionInstructions: z.string().optional(),
+  /**
+   * Model that classifies a message's launch target (global-only). Required on save; a row stored
+   * before it existed still reads, and reports not configured. See `checkClassificationModel`.
+   */
+  classificationModel: z.string().optional(),
 });
 
 export type SlackGlobalSettings = z.infer<typeof slackGlobalSettingsSchema>;
@@ -713,6 +724,18 @@ export function getIntegrationRepoSettingsSchema(
 ) {
   return integrationSettingsSchemas[integrationId].repo;
 }
+
+/**
+ * Whether an integration whose bot classifies targets (Slack, Linear) is fully configured, returned
+ * as `status` by `GET /integration-settings/{slack,linear}`. `botDeployed` is false when the
+ * deployment runs without that bot, so clients can hide the "not configured" state there.
+ */
+export const integrationConfigurationStatusSchema = z.object({
+  configured: z.boolean(),
+  botDeployed: z.boolean(),
+  issues: z.array(classificationConfigurationIssueSchema),
+});
+export type IntegrationConfigurationStatus = z.infer<typeof integrationConfigurationStatusSchema>;
 
 /** Maps each storage key to types inferred from its runtime schemas. */
 export type IntegrationSettingsMap = {

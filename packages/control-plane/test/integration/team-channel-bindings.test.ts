@@ -13,7 +13,13 @@ import { TeamStore } from "../../src/db/teams";
 import { UserStore } from "../../src/db/user-store";
 import type { SqlDatabase, SqlStatement } from "../../src/db/sql-database";
 import { cleanD1Tables } from "./cleanup";
-import { routeRequest, serviceFetch, serviceRequestHeaders, sqlDatabase } from "./helpers";
+import {
+  routeRequest,
+  serviceFetch,
+  serviceRequestHeaders,
+  sqlDatabase,
+  withClassificationModel,
+} from "./helpers";
 
 const BASE = "https://test.local";
 const OWNER = "11111111111111111111111111111111";
@@ -568,23 +574,26 @@ describe("service channel binding lookup", () => {
       const service = provider === "slack" ? "slack-bot" : "linear-bot";
       const endpoint = `${BASE}/integration-settings/${provider}`;
       for (const unboundChannels of ["workspace", "reject"]) {
+        const saved = withClassificationModel({ defaults: { unboundChannels } });
         const updated = await serviceFetch(endpoint, {
           method: "PUT",
-          body: JSON.stringify({ settings: { defaults: { unboundChannels } } }),
+          body: JSON.stringify({ settings: saved }),
         });
         expect(updated.status).toBe(200);
         const settings = await serviceFetch(endpoint, { service });
         expect(settings.status).toBe(200);
-        expect(await settings.json()).toEqual({
+        expect(await settings.json()).toMatchObject({
           integrationId: provider,
-          settings: { defaults: { unboundChannels } },
+          settings: saved,
         });
       }
       expect(
         (
           await serviceFetch(endpoint, {
             method: "PUT",
-            body: JSON.stringify({ settings: { defaults: { unboundChannels: "team" } } }),
+            body: JSON.stringify({
+              settings: withClassificationModel({ defaults: { unboundChannels: "team" } }),
+            }),
           })
         ).status
       ).toBe(400);

@@ -489,6 +489,7 @@ describe("Integration settings API", () => {
           settings: {
             enabledRepos: ["acme/widgets"],
             defaults: {
+              classificationModel: TEST_MODELS.default,
               model: TEST_MODELS.reasoning,
               reasoningEffort: "high",
               allowUserPreferenceOverride: true,

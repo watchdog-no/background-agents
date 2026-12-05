@@ -31,7 +31,6 @@ const BASE = Object.freeze({
   MODAL_API_SECRET: "modal-secret",
   SLACK_BOT_TOKEN: "xoxb-token",
   SLACK_SIGNING_SECRET: "signing",
-  ANTHROPIC_API_KEY: "anthropic-key",
 });
 
 const HASH = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -336,66 +335,33 @@ test("the reviewer login and credentials must be set together", () => {
 // Classifier
 // ---------------------------------------------------------------------------
 
-test("an Anthropic classifier binds the dedicated key, falling back to ANTHROPIC_API_KEY", () => {
-  const fallback = secretActions(worker(plan(), "slack-bot"));
-  assert.equal(fallback.upload.ANTHROPIC_API_KEY, "anthropic-key");
-  const dedicated = secretActions(
-    worker(plan({ CLASSIFICATION_ANTHROPIC_API_KEY: "classifier" }), "slack-bot")
+test("the Slack and Linear bots get no classifier keys and delete the old ones", () => {
+  const p = plan({
+    ENABLE_LINEAR_BOT: "true",
+    LINEAR_CLIENT_ID: "l",
+    LINEAR_CLIENT_SECRET: "l",
+    LINEAR_WEBHOOK_SECRET: "l",
+    ANTHROPIC_API_KEY: "anthropic-key",
+    CLASSIFICATION_MODEL: "openai/gpt-5.4",
+    CLASSIFICATION_OPENAI_API_KEY: "openai-key",
+    CLASSIFICATION_REASONING_EFFORT: "low",
+  });
+  for (const key of ["slack-bot", "linear-bot"]) {
+    const bot = worker(p, key);
+    const actions = secretActions(bot);
+    for (const name of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "BEDROCK_API_KEY"]) {
+      assert.equal(actions.upload[name], undefined, `${key} does not upload ${name}`);
+      assert.ok(actions.remove.includes(name), `${key} deletes ${name}`);
+    }
+    assert.equal(bot.wrangler.vars.CLASSIFICATION_MODEL, undefined);
+    assert.equal(bot.wrangler.vars.CLASSIFICATION_REASONING_EFFORT, undefined);
+  }
+});
+
+test("an old classifier setting no longer fails validation", () => {
+  assert.ok(
+    settings({ CLASSIFICATION_MODEL: "mistral-large", CLASSIFICATION_REASONING_EFFORT: " low" })
   );
-  assert.equal(dedicated.upload.ANTHROPIC_API_KEY, "classifier");
-  assert.ok(dedicated.remove.includes("OPENAI_API_KEY"));
-});
-
-test("an Anthropic classifier requires a key", () => {
-  rejects({ ANTHROPIC_API_KEY: "" }, /CLASSIFICATION_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY/);
-});
-
-test("an OpenAI classifier binds only the OpenAI key and its reasoning effort", () => {
-  const slack = worker(
-    plan({
-      ANTHROPIC_API_KEY: "",
-      CLASSIFICATION_MODEL: "openai/gpt-5.4",
-      CLASSIFICATION_OPENAI_API_KEY: "openai-key",
-      CLASSIFICATION_REASONING_EFFORT: "low",
-    }),
-    "slack-bot"
-  );
-  const actions = secretActions(slack);
-  assert.equal(actions.upload.OPENAI_API_KEY, "openai-key");
-  assert.equal(actions.upload.ANTHROPIC_API_KEY, undefined);
-  assert.equal(slack.wrangler.vars.CLASSIFICATION_REASONING_EFFORT, "low");
-});
-
-test("a Bedrock classifier needs no Anthropic key", () => {
-  const actions = secretActions(
-    worker(
-      plan({
-        ANTHROPIC_API_KEY: "",
-        CLASSIFICATION_MODEL: "bedrock/us-east-1/us.anthropic.claude-haiku-4-5-20251001-v1:0",
-        CLASSIFICATION_BEDROCK_API_KEY: "bedrock-key",
-      }),
-      "slack-bot"
-    )
-  );
-  assert.equal(actions.upload.BEDROCK_API_KEY, "bedrock-key");
-});
-
-test("classifier settings are validated", () => {
-  rejects({ CLASSIFICATION_MODEL: "mistral-large" }, /CLASSIFICATION_MODEL must be/);
-  rejects({ CLASSIFICATION_MODEL: "gpt-5" }, /CLASSIFICATION_OPENAI_API_KEY must be non-blank/);
-  rejects({ CLASSIFICATION_REASONING_EFFORT: "low" }, /applies only to an OpenAI/);
-  rejects(
-    {
-      CLASSIFICATION_MODEL: "gpt-5",
-      CLASSIFICATION_OPENAI_API_KEY: "k",
-      CLASSIFICATION_REASONING_EFFORT: " low",
-    },
-    /lowercase OpenAI reasoning effort/
-  );
-});
-
-test("no classifier key is required when no classifier bot runs", () => {
-  assert.ok(settings({ ENABLE_SLACK_BOT: "false", SLACK_BOT_TOKEN: "", ANTHROPIC_API_KEY: "" }));
 });
 
 // ---------------------------------------------------------------------------

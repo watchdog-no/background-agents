@@ -208,6 +208,14 @@ export function getTargetCatalogNotice(catalog: TargetCatalog): string {
     : "";
 }
 
+/**
+ * The clarification message's admin line, shown while target classification is
+ * not configured. `adminNotice` is already escaped for mrkdwn.
+ */
+export function formatClassificationAdminNotice(adminNotice: string | undefined): string {
+  return adminNotice ? `\n\n:warning: *Admin:* ${adminNotice}` : "";
+}
+
 function buildGroupedOptions(
   environments: Environment[],
   repos: RepoConfig[]
@@ -368,7 +376,8 @@ export function buildTargetClarificationBlocks(
   reasoning: string,
   alternatives: SlackSessionTarget[] | undefined,
   catalog: TargetCatalog,
-  requestId: string
+  requestId: string,
+  adminNotice?: string
 ): Array<SlackSectionBlock | SlackActionsBlock> {
   const quickPicks = alternatives?.length ? buildTargetQuickPickButtons(alternatives) : [];
   const total = catalog.repos.length + catalog.environments.length + 1;
@@ -380,7 +389,7 @@ export function buildTargetClarificationBlocks(
       type: "section",
       text: {
         type: "mrkdwn",
-        text: `I couldn't determine which target to use.\n\n_${reasoning}_${catalogNotice}`,
+        text: `I couldn't determine which target to use.\n\n_${reasoning}_${catalogNotice}${formatClassificationAdminNotice(adminNotice)}`,
       },
     },
   ];

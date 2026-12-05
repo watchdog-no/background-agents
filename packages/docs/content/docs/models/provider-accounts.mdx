@@ -4,7 +4,7 @@ description: Connect model providers by API key or subscription under Settings â
 audience: admin
 owner: security
 status: published
-lastReviewed: "2026-12-01"
+lastReviewed: "2026-12-05"
 relatedCode:
   - packages/shared/src/types/provider-accounts.ts
   - packages/shared/src/model-providers.ts
@@ -57,6 +57,10 @@ Provider API keys can only be connected here, never as scoped secrets:
 - They are installation-wide. There are no team, repository, or environment keys.
 - They are stored encrypted in the provider store, separate from [Secrets](/configure/secrets), under `PROVIDER_ACCOUNTS_ENCRYPTION_KEY`.
 - The provider key names `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, and `KIMI_API_KEY` are reserved. Saving a global, team, repository, or environment secret with one of these names is rejected, and values saved earlier are ignored.
+
+### Slack and Linear classification uses API keys
+
+The Slack and Linear bots pick a repository with the **Classification model** set in each integration's settings. Classification calls the provider's API directly, so it needs an **API key** for the model's provider: a Claude or ChatGPT subscription does not count, even when it is the provider's default connection. Anthropic and OpenAI are supported; Amazon Bedrock is not available yet. The integration's provider authentication pin applies when it names a specific API key; otherwise the provider's default API key is used. See [Slack](/integrations/slack#classification-model) and [Linear](/integrations/linear#settings--integrations--linear).
 
 <Callout type="warn" title="Upgrading from secrets or the Terraform key">
   Keys that used to live as scoped secrets stop working until they are connected here. An

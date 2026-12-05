@@ -8,6 +8,7 @@ import type { ModelProviderConnectionStatus } from "@open-inspect/shared/model-p
 import type { ModelProviderAccount } from "@open-inspect/shared/types/provider-accounts";
 import {
   IntegrationProviderAuthFields,
+  classificationOnlyPinProvider,
   integrationAuthProviders,
   providerSelectionsForHarness,
   savedProviderSelections,
@@ -134,6 +135,77 @@ describe("savedProviderSelections", () => {
 describe("providerSelectionsForHarness", () => {
   it("keeps an empty override as {} so a repository still overrides with no pins", () => {
     expect(providerSelectionsForHarness("codex", { anthropic: { mode: "api_key" } })).toEqual({});
+  });
+});
+
+describe("classification pins", () => {
+  const HAIKU = "anthropic/claude-haiku-4-5";
+
+  it("names the classification provider only when the harness does not run it", () => {
+    expect(classificationOnlyPinProvider("codex", HAIKU)).toBe("anthropic");
+    expect(classificationOnlyPinProvider("opencode", HAIKU)).toBeUndefined();
+    expect(classificationOnlyPinProvider("claude", "openai/gpt-5.4")).toBe("openai");
+    expect(classificationOnlyPinProvider("codex", "noop/default")).toBeUndefined();
+    expect(classificationOnlyPinProvider("codex", undefined)).toBeUndefined();
+    expect(classificationOnlyPinProvider("codex", "not-a-model")).toBeUndefined();
+  });
+
+  it("keeps an API-key pin for the classification provider and drops a subscription pin", () => {
+    expect(
+      providerSelectionsForHarness(
+        "codex",
+        { anthropic: { mode: "api_key", accountId: KEY_ID } },
+        HAIKU
+      )
+    ).toEqual({ anthropic: { mode: "api_key", accountId: KEY_ID } });
+    expect(savedProviderSelections("codex", { anthropic: { mode: "api_key" } }, HAIKU)).toEqual({
+      anthropic: { mode: "api_key" },
+    });
+    expect(
+      savedProviderSelections(
+        "codex",
+        { anthropic: { mode: "provider_account", accountId: ACCOUNT_ID } },
+        HAIKU
+      )
+    ).toBeUndefined();
+    // A pin for a provider that is neither run by the harness nor the classifier's is dropped.
+    expect(
+      savedProviderSelections("claude", { openai: { mode: "api_key" } }, HAIKU)
+    ).toBeUndefined();
+  });
+
+  it("offers Default and the API keys of the classification provider, labelled for classification", () => {
+    state.providers = [status("anthropic", true)];
+    const onChange = vi.fn();
+    render(
+      <IntegrationProviderAuthFields
+        harness="codex"
+        value={{}}
+        classificationModel={HAIKU}
+        onChange={onChange}
+      />
+    );
+
+    const picker = screen.getByRole("combobox", { name: "Anthropic authentication" });
+    expect(screen.getByText(/Used for classification only/)).toBeVisible();
+    fireEvent.click(picker);
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Prod · Default",
+    ]);
+  });
+
+  it("shows no classification picker when the harness runs the provider", () => {
+    state.providers = [status("anthropic", true)];
+    render(
+      <IntegrationProviderAuthFields
+        harness="opencode"
+        value={{}}
+        classificationModel={HAIKU}
+        onChange={vi.fn()}
+      />
+    );
+    expect(screen.getAllByRole("combobox", { name: "Anthropic authentication" })).toHaveLength(1);
+    expect(screen.queryByText(/Used for classification only/)).toBeNull();
   });
 });
 

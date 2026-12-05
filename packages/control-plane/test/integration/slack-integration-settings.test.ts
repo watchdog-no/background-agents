@@ -14,22 +14,30 @@ describe("Slack integration settings harness", () => {
   }
 
   it("round-trips the global harness to the slack-bot service", async () => {
-    const saved = await put(globalEndpoint, {
-      defaults: { harness: "claude", model: TEST_MODELS.default },
-    });
+    const defaults = {
+      harness: "claude",
+      model: TEST_MODELS.default,
+      classificationModel: TEST_MODELS.default,
+    };
+    const saved = await put(globalEndpoint, { defaults });
     expect(saved.status).toBe(200);
 
     const read = await serviceFetch(globalEndpoint, { service: "slack-bot" });
     expect(read.status).toBe(200);
     expect(await read.json()).toEqual({
       integrationId: "slack",
-      settings: { defaults: { harness: "claude", model: TEST_MODELS.default } },
+      settings: { defaults },
+      status: { configured: true, botDeployed: false, issues: [] },
     });
   });
 
   it("rejects a harness and model it cannot run saved together", async () => {
     const rejected = await put(globalEndpoint, {
-      defaults: { harness: "claude", model: "openai/gpt-5.4" },
+      defaults: {
+        harness: "claude",
+        model: "openai/gpt-5.4",
+        classificationModel: TEST_MODELS.default,
+      },
     });
     expect(rejected.status).toBe(400);
     expect(await rejected.json()).toEqual({

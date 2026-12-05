@@ -3,34 +3,24 @@ import type { Environment } from "@open-inspect/shared/types/environments";
 import type { RepoConfig } from "@open-inspect/shared/types/repository-catalog";
 import type { Env } from "../types";
 import {
-  CLASSIFICATION_REQUEST_TIMEOUT_MS,
-  OPENAI_CLASSIFICATION_MAX_COMPLETION_TOKENS,
+  CLASSIFICATION_ROUTE_TIMEOUT_MS,
+  CLASSIFY_CONFIGURATION_ERROR_CODES,
+  type ClassifyErrorCode,
 } from "@open-inspect/shared/classification";
+import { ACTOR_HEADER, SERVICE_HEADER } from "@open-inspect/shared/service-auth";
 
 const {
-  mockMessagesCreate,
+  mockControlPlaneFetch,
   mockGetAvailableRepos,
   mockBuildRepoDescriptions,
   mockGetRoutingRules,
   mockGetAvailableEnvironments,
 } = vi.hoisted(() => ({
-  mockMessagesCreate: vi.fn(),
+  mockControlPlaneFetch: vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(),
   mockGetAvailableRepos: vi.fn(),
   mockBuildRepoDescriptions: vi.fn(),
   mockGetRoutingRules: vi.fn(),
   mockGetAvailableEnvironments: vi.fn(),
-}));
-
-vi.mock("@anthropic-ai/sdk", () => ({
-  // vitest 4 only treats `function`/`class` implementations as constructable;
-  // an arrow function here throws "is not a constructor" on `new Anthropic()`.
-  default: vi.fn().mockImplementation(function () {
-    return {
-      messages: {
-        create: mockMessagesCreate,
-      },
-    };
-  }),
 }));
 
 vi.mock("./repos", () => ({
@@ -47,7 +37,6 @@ vi.mock("./environments", async (importOriginal) => ({
   getEnvironmentById: vi.fn(),
 }));
 
-import Anthropic from "@anthropic-ai/sdk";
 import { createClassifier, RepoClassifier } from "./index";
 
 const TEST_REPOS: RepoConfig[] = [
@@ -91,9 +80,39 @@ const TEST_ENVIRONMENT: Environment = {
 };
 
 const TEST_ENV = {
-  ANTHROPIC_API_KEY: "test-api-key",
-  CLASSIFICATION_MODEL: "claude-haiku-5-5",
-} as Env;
+  CONTROL_PLANE: { fetch: mockControlPlaneFetch },
+  SERVICE_AUTH_SECRET: "test-secret",
+} as unknown as Env;
+
+/** A 200 from the classify route with the given (already normalized) output. */
+function classifyResponse(output: unknown): Response {
+  return Response.json({ output, provider: "anthropic", model: "anthropic/claude-haiku-5-5" });
+}
+
+/** Answer every classify-route call with the given output. */
+function mockClassifyOutput(output: unknown): void {
+  mockControlPlaneFetch.mockImplementation(async () => classifyResponse(output));
+}
+
+/** Answer every classify-route call with an error body. */
+function mockClassifyError(status: number, code: ClassifyErrorCode, error = `${code} message`) {
+  mockControlPlaneFetch.mockImplementation(async () => Response.json({ error, code }, { status }));
+}
+
+/** The prompt sent in the first classify-route call. */
+function sentPrompt(): string {
+  const init = mockControlPlaneFetch.mock.calls[0]?.[1];
+  return (JSON.parse(String(init?.body)) as { prompt: string }).prompt;
+}
+
+const PICKER_FALLBACK = {
+  target: null,
+  confidence: "low",
+  reasoning: "Could not classify a target automatically. Please pick one below.",
+  alternatives: undefined,
+  needsClarification: true,
+  source: "llm",
+};
 
 /** The classified repo's fullName, or undefined for null/environment targets. */
 function classifiedRepoFullName(result: {
@@ -118,26 +137,25 @@ describe("RepoClassifier", () => {
     vi.unstubAllGlobals();
   });
 
-  it("validates the payload returned by an injected model caller without constructing the SDK", async () => {
-    const callModel = vi.fn().mockResolvedValue({
-      targetId: " acme/web ",
-      confidence: " HIGH ",
-      reasoning: " Mentions the web app. ",
-      alternatives: [],
-    });
-    const classifier = new RepoClassifier(TEST_ENV, callModel);
-
-    const result = await classifier.classify("fix the web app");
-
-    expect(callModel).toHaveBeenCalledExactlyOnceWith(
-      {
-        protocol: "anthropic-messages",
-        provider: "anthropic",
-        baseUrl: "https://api.anthropic.com",
-        apiKey: "test-api-key",
-        model: "claude-haiku-5-5",
+  it("classifies through an injected prompt classifier", async () => {
+    const classifyPrompt = vi.fn().mockResolvedValue({
+      ok: true,
+      provider: "anthropic",
+      model: "anthropic/claude-haiku-5-5",
+      output: {
+        targetId: "acme/web",
+        confidence: "high",
+        reasoning: "Mentions the web app.",
+        alternatives: [],
       },
-      expect.stringContaining("fix the web app")
+    });
+    const classifier = new RepoClassifier(TEST_ENV, classifyPrompt);
+
+    const result = await classifier.classify("fix the web app", undefined, "trace-1");
+
+    expect(classifyPrompt).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("fix the web app"),
+      "trace-1"
     );
     expect(result).toEqual({
       target: { kind: "repository", repo: TEST_REPOS[1] },
@@ -147,142 +165,52 @@ describe("RepoClassifier", () => {
       needsClarification: false,
       source: "llm",
     });
-
-    callModel.mockResolvedValue({ targetId: "acme/web" });
-    expect(await classifier.classify("fix the web app")).toMatchObject({
-      target: null,
-      confidence: "low",
-      needsClarification: true,
-      source: "llm",
-    });
-    expect(Anthropic).not.toHaveBeenCalled();
-    expect(mockMessagesCreate).not.toHaveBeenCalled();
+    expect(mockControlPlaneFetch).not.toHaveBeenCalled();
   });
 
-  it("uses tool output when provider returns valid structured classification", async () => {
-    mockMessagesCreate.mockResolvedValue({
-      content: [
-        {
-          type: "tool_use",
-          id: "toolu_1",
-          name: "classify_target",
-          input: {
-            targetId: "acme/prod",
-            confidence: "high",
-            reasoning: "The message explicitly mentions prod.",
-            alternatives: [],
-          },
-        },
-      ],
+  it("posts only the prompt to the Slack classify route as slack-bot, bounded by the route timeout", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    mockClassifyOutput({
+      targetId: "acme/prod",
+      confidence: "high",
+      reasoning: "The message explicitly mentions prod.",
+      alternatives: [],
     });
 
     const classifier = createClassifier(TEST_ENV);
-    const result = await classifier.classify("please fix prod slack alerts", undefined, "trace-1");
+    const result = await classifier.classify(
+      "please fix prod slack alerts",
+      { channelId: "C1", userId: "U123" },
+      "trace-1"
+    );
 
     expect(classifiedRepoFullName(result)).toBe("acme/prod");
     expect(result.confidence).toBe("high");
     expect(result.needsClarification).toBe(false);
-    expect(mockMessagesCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tools: [expect.objectContaining({ name: "classify_target" })],
-      }),
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
-    const prompt = mockMessagesCreate.mock.calls[0][0].messages[0].content as string;
-    expect(prompt).toContain("## Available Repositories\n- acme/prod\n- acme/web");
-  });
-
-  it("sends a request that Claude Opus 4.7 and later accept", async () => {
-    mockMessagesCreate.mockResolvedValue({
-      content: [
-        {
-          type: "tool_use",
-          id: "toolu_1",
-          name: "classify_target",
-          input: {
-            targetId: "acme/prod",
-            confidence: "high",
-            reasoning: "The message explicitly mentions prod.",
-            alternatives: [],
-          },
-        },
-      ],
-    });
-
-    const classifier = createClassifier(TEST_ENV);
-    await classifier.classify("please fix prod slack alerts");
-
-    const request = mockMessagesCreate.mock.calls[0][0];
-    // Opus 4.7 and later reject a non-default temperature, and Opus 5.5 rejects
-    // a forced tool call, each with HTTP 400.
-    expect(request).not.toHaveProperty("temperature");
-    expect(request.tool_choice).toEqual({ type: "auto", disable_parallel_tool_use: true });
-    // Under tool_choice auto the system prompt is what makes the model call the tool.
-    expect(request.system).toEqual(expect.stringContaining("classify_target"));
-  });
-
-  it("asks for clarification when tool payload is invalid", async () => {
-    mockMessagesCreate.mockResolvedValue({
-      content: [
-        {
-          type: "tool_use",
-          id: "toolu_2",
-          name: "classify_target",
-          input: {
-            targetId: "acme/prod",
-            confidence: "certain",
-            reasoning: "Totally sure",
-            alternatives: [],
-          },
-        },
-      ],
-    });
-
-    const classifier = createClassifier(TEST_ENV);
-    const result = await classifier.classify("please update prod deployment config");
-
-    expect(result.target).toBeNull();
-    expect(result.confidence).toBe("low");
-    expect(result.needsClarification).toBe(true);
-    expect(result.reasoning).toContain("structured model output");
-    expect(result.alternatives).toBeUndefined();
-  });
-
-  it("asks for clarification when tool output is missing", async () => {
-    mockMessagesCreate.mockResolvedValue({
-      content: [
-        {
-          type: "text",
-          text: '{"targetId":"acme/web","confidence":"high","reasoning":"Mentions frontend and UI.","alternatives":[]}',
-        },
-      ],
-    });
-
-    const classifier = createClassifier(TEST_ENV);
-    const result = await classifier.classify("frontend UI issue in web app");
-
-    expect(result.target).toBeNull();
-    expect(result.confidence).toBe("low");
-    expect(result.needsClarification).toBe(true);
-    expect(result.reasoning).toContain("structured model output");
-    expect(result.alternatives).toBeUndefined();
+    expect(mockControlPlaneFetch).toHaveBeenCalledOnce();
+    const [url, init] = mockControlPlaneFetch.mock.calls[0];
+    expect(url).toBe("https://internal/integrations/slack/classify");
+    expect(init?.method).toBe("POST");
+    const headers = new Headers(init?.headers);
+    expect(headers.get(SERVICE_HEADER)).toBe("slack-bot");
+    expect(headers.get("Content-Type")).toBe("application/json");
+    // Classification is bot-scoped, not on behalf of the Slack user.
+    expect(headers.get(ACTOR_HEADER)).toBeNull();
+    expect(Object.keys(JSON.parse(String(init?.body)))).toEqual(["prompt"]);
+    expect(sentPrompt()).toContain("## Available Repositories\n- acme/prod\n- acme/web");
+    expect(sentPrompt()).toContain("please fix prod slack alerts");
+    expect(timeoutSpy).toHaveBeenCalledWith(CLASSIFICATION_ROUTE_TIMEOUT_MS);
+    // Identity, not just shape: attaching some other signal would pass an
+    // instanceof check while leaving the request effectively unbounded.
+    expect(init?.signal).toBe(timeoutSpy.mock.results[0]?.value);
   });
 
   it("parses null targetId from structured model output", async () => {
-    mockMessagesCreate.mockResolvedValue({
-      content: [
-        {
-          type: "tool_use",
-          id: "toolu_null",
-          name: "classify_target",
-          input: {
-            targetId: null,
-            confidence: "medium",
-            reasoning: "The request could refer to either repo.",
-            alternatives: ["acme/prod", "acme/web"],
-          },
-        },
-      ],
+    mockClassifyOutput({
+      targetId: null,
+      confidence: "medium",
+      reasoning: "The request could refer to either repo.",
+      alternatives: ["acme/prod", "acme/web"],
     });
 
     const classifier = createClassifier(TEST_ENV);
@@ -294,31 +222,6 @@ describe("RepoClassifier", () => {
     expect(
       result.alternatives?.map((t) => (t.kind === "repository" ? t.repo.fullName : "")).sort()
     ).toEqual(["acme/prod", "acme/web"]);
-  });
-
-  it("rejects partial structured model output", async () => {
-    mockMessagesCreate.mockResolvedValue({
-      content: [
-        {
-          type: "tool_use",
-          id: "toolu_partial",
-          name: "classify_target",
-          input: {
-            targetId: "acme/prod",
-            confidence: "high",
-            reasoning: "Mentions prod.",
-          },
-        },
-      ],
-    });
-
-    const classifier = createClassifier(TEST_ENV);
-    const result = await classifier.classify("please fix prod");
-
-    expect(result.target).toBeNull();
-    expect(result.confidence).toBe("low");
-    expect(result.needsClarification).toBe(true);
-    expect(result.reasoning).toContain("structured model output");
   });
 
   describe("routing rules", () => {
@@ -333,7 +236,7 @@ describe("RepoClassifier", () => {
       });
       expect(result.target).toEqual({ kind: "none" });
       expect(result.needsClarification).toBe(false);
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
 
     it("asks when rules match both No repository and a repository", async () => {
@@ -347,7 +250,7 @@ describe("RepoClassifier", () => {
       expect(result.alternatives).toEqual(
         expect.arrayContaining([{ kind: "none" }, expect.objectContaining({ kind: "repository" })])
       );
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
     it("routes deterministically when a keyword matches, without calling the LLM", async () => {
       mockGetAvailableRepos.mockResolvedValue([TEST_REPOS[1]]);
@@ -370,7 +273,7 @@ describe("RepoClassifier", () => {
       expect(mockGetAvailableRepos).toHaveBeenCalledWith(TEST_ENV, "t", "C1", "U123");
       expect(mockGetAvailableEnvironments).toHaveBeenCalledWith(TEST_ENV, "t", "C1", "U123");
       expect(mockGetRoutingRules).toHaveBeenCalledWith(TEST_ENV, "t");
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
 
     it("asks for clarification when rules point at multiple distinct repos", async () => {
@@ -387,7 +290,7 @@ describe("RepoClassifier", () => {
       expect(
         result.alternatives?.map((t) => (t.kind === "repository" ? t.repo.fullName : "")).sort()
       ).toEqual(["acme/prod", "acme/web"]);
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
 
     it("routes once when multiple keywords map to the same repo", async () => {
@@ -401,57 +304,39 @@ describe("RepoClassifier", () => {
 
       expect(classifiedRepoFullName(result)).toBe("acme/web");
       expect(result.needsClarification).toBe(false);
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
 
     it("skips a rule whose target is not accessible and falls through to the LLM", async () => {
       mockGetRoutingRules.mockResolvedValue([{ keyword: "frontend", target: "acme/ghost" }]);
-      mockMessagesCreate.mockResolvedValue({
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_x",
-            name: "classify_target",
-            input: {
-              targetId: "acme/web",
-              confidence: "high",
-              reasoning: "Mentions frontend.",
-              alternatives: [],
-            },
-          },
-        ],
+      mockClassifyOutput({
+        targetId: "acme/web",
+        confidence: "high",
+        reasoning: "Mentions frontend.",
+        alternatives: [],
       });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("frontend issue");
 
       expect(classifiedRepoFullName(result)).toBe("acme/web");
-      expect(mockMessagesCreate).toHaveBeenCalledOnce();
+      expect(mockControlPlaneFetch).toHaveBeenCalledOnce();
     });
 
     it("falls through to the LLM when no rule keyword is present", async () => {
       mockGetRoutingRules.mockResolvedValue([{ keyword: "frontend", target: "acme/web" }]);
-      mockMessagesCreate.mockResolvedValue({
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_y",
-            name: "classify_target",
-            input: {
-              targetId: "acme/prod",
-              confidence: "high",
-              reasoning: "Mentions prod.",
-              alternatives: [],
-            },
-          },
-        ],
+      mockClassifyOutput({
+        targetId: "acme/prod",
+        confidence: "high",
+        reasoning: "Mentions prod.",
+        alternatives: [],
       });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("update the deployment config");
 
       expect(classifiedRepoFullName(result)).toBe("acme/prod");
-      expect(mockMessagesCreate).toHaveBeenCalledOnce();
+      expect(mockControlPlaneFetch).toHaveBeenCalledOnce();
     });
 
     it("takes precedence over a channel association", async () => {
@@ -466,7 +351,7 @@ describe("RepoClassifier", () => {
       const result = await classifier.classify("frontend tweak", { channelId: "C123" });
 
       expect(classifiedRepoFullName(result)).toBe("acme/web");
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
 
     it("routes to an environment when an environment-targeted keyword matches", async () => {
@@ -482,7 +367,7 @@ describe("RepoClassifier", () => {
       expect(result.confidence).toBe("high");
       expect(result.needsClarification).toBe(false);
       expect(result.reasoning).toContain("full-stack");
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
 
     it("escapes the environment name in the mrkdwn reasoning", async () => {
@@ -528,7 +413,7 @@ describe("RepoClassifier", () => {
       const result = await classifier.classify("fullstack login flow");
 
       expect(result.target).toEqual({ kind: "environment", environment: TEST_ENVIRONMENT });
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
 
     it("asks for clarification when rules resolve to a repo and an environment", async () => {
@@ -547,7 +432,7 @@ describe("RepoClassifier", () => {
         { kind: "repository", repo: TEST_REPOS[1] },
         { kind: "environment", environment: TEST_ENVIRONMENT },
       ]);
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
 
     it("skips a rule whose environment no longer exists and falls through to the LLM", async () => {
@@ -555,27 +440,18 @@ describe("RepoClassifier", () => {
         { keyword: "fullstack", target: "env_deleted", targetType: "environment" },
       ]);
       mockGetAvailableEnvironments.mockResolvedValue([TEST_ENVIRONMENT]);
-      mockMessagesCreate.mockResolvedValue({
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_z",
-            name: "classify_target",
-            input: {
-              targetId: "acme/web",
-              confidence: "high",
-              reasoning: "Mentions the web app.",
-              alternatives: [],
-            },
-          },
-        ],
+      mockClassifyOutput({
+        targetId: "acme/web",
+        confidence: "high",
+        reasoning: "Mentions the web app.",
+        alternatives: [],
       });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("fullstack web app issue");
 
       expect(classifiedRepoFullName(result)).toBe("acme/web");
-      expect(mockMessagesCreate).toHaveBeenCalledOnce();
+      expect(mockControlPlaneFetch).toHaveBeenCalledOnce();
     });
   });
 
@@ -592,7 +468,7 @@ describe("RepoClassifier", () => {
       expect(classifiedRepoFullName(result)).toBe("acme/prod");
       expect(result.confidence).toBe("high");
       expect(result.reasoning).toContain("associated with repository acme/prod");
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
 
     it("routes to the environment associated with the channel", async () => {
@@ -605,7 +481,7 @@ describe("RepoClassifier", () => {
       expect(result.target).toEqual({ kind: "environment", environment });
       expect(result.confidence).toBe("high");
       expect(result.reasoning).toContain("associated with environment full-stack");
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
 
     it("escapes the environment name in the mrkdwn reasoning", async () => {
@@ -630,7 +506,7 @@ describe("RepoClassifier", () => {
       const result = await classifier.classify("anything", { channelId: "C123" });
 
       expect(result.target).toEqual({ kind: "environment", environment });
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
 
     it("asks for clarification when the channel maps to a repo and an environment", async () => {
@@ -648,7 +524,7 @@ describe("RepoClassifier", () => {
         { kind: "environment", environment },
         { kind: "repository", repo: associatedRepo },
       ]);
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
+      expect(mockControlPlaneFetch).not.toHaveBeenCalled();
     });
 
     it("falls through to the LLM when several repositories share the channel", async () => {
@@ -657,58 +533,30 @@ describe("RepoClassifier", () => {
       mockGetAvailableRepos.mockResolvedValue(
         TEST_REPOS.map((repo) => ({ ...repo, channelAssociations: ["C123"] }))
       );
-      mockMessagesCreate.mockResolvedValue({
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_c",
-            name: "classify_target",
-            input: {
-              targetId: "acme/web",
-              confidence: "high",
-              reasoning: "Mentions the web app.",
-              alternatives: [],
-            },
-          },
-        ],
+      mockClassifyOutput({
+        targetId: "acme/web",
+        confidence: "high",
+        reasoning: "Mentions the web app.",
+        alternatives: [],
       });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("web app issue", { channelId: "C123" });
 
       expect(classifiedRepoFullName(result)).toBe("acme/web");
-      expect(mockMessagesCreate).toHaveBeenCalledOnce();
+      expect(mockControlPlaneFetch).toHaveBeenCalledOnce();
     });
   });
 
   describe("LLM environment candidates", () => {
-    function llmResponse(input: Record<string, unknown>) {
-      return {
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_llm",
-            name: "classify_target",
-            input,
-          },
-        ],
-      };
-    }
-
-    function sentPrompt(): string {
-      return mockMessagesCreate.mock.calls[0][0].messages[0].content as string;
-    }
-
     it("offers environments to the LLM and resolves a returned environment id", async () => {
       mockGetAvailableEnvironments.mockResolvedValue([TEST_ENVIRONMENT]);
-      mockMessagesCreate.mockResolvedValue(
-        llmResponse({
-          targetId: "env_abc123",
-          confidence: "high",
-          reasoning: "Spans both repositories of the full-stack environment.",
-          alternatives: [],
-        })
-      );
+      mockClassifyOutput({
+        targetId: "env_abc123",
+        confidence: "high",
+        reasoning: "Spans both repositories of the full-stack environment.",
+        alternatives: [],
+      });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("update login across web and prod");
@@ -721,14 +569,12 @@ describe("RepoClassifier", () => {
     });
 
     it("omits the environments prompt section when none exist", async () => {
-      mockMessagesCreate.mockResolvedValue(
-        llmResponse({
-          targetId: "acme/web",
-          confidence: "high",
-          reasoning: "Mentions the web app.",
-          alternatives: [],
-        })
-      );
+      mockClassifyOutput({
+        targetId: "acme/web",
+        confidence: "high",
+        reasoning: "Mentions the web app.",
+        alternatives: [],
+      });
 
       const classifier = createClassifier(TEST_ENV);
       await classifier.classify("web app issue");
@@ -738,14 +584,12 @@ describe("RepoClassifier", () => {
 
     it("resolves an environment echoed by name instead of id", async () => {
       mockGetAvailableEnvironments.mockResolvedValue([TEST_ENVIRONMENT]);
-      mockMessagesCreate.mockResolvedValue(
-        llmResponse({
-          targetId: "Full-Stack",
-          confidence: "high",
-          reasoning: "Names the environment.",
-          alternatives: [],
-        })
-      );
+      mockClassifyOutput({
+        targetId: "Full-Stack",
+        confidence: "high",
+        reasoning: "Names the environment.",
+        alternatives: [],
+      });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("work on full-stack");
@@ -756,50 +600,44 @@ describe("RepoClassifier", () => {
     it("classifies among environments and a sole repository", async () => {
       mockGetAvailableRepos.mockResolvedValue([TEST_REPOS[0]]);
       mockGetAvailableEnvironments.mockResolvedValue([TEST_ENVIRONMENT]);
-      mockMessagesCreate.mockResolvedValue(
-        llmResponse({
-          targetId: "env_abc123",
-          confidence: "high",
-          reasoning: "Spans several repositories.",
-          alternatives: [],
-        })
-      );
+      mockClassifyOutput({
+        targetId: "env_abc123",
+        confidence: "high",
+        reasoning: "Spans several repositories.",
+        alternatives: [],
+      });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("touch everything");
 
       expect(result.target).toEqual({ kind: "environment", environment: TEST_ENVIRONMENT });
-      expect(mockMessagesCreate).toHaveBeenCalledOnce();
+      expect(mockControlPlaneFetch).toHaveBeenCalledOnce();
     });
 
     it("classifies when only one repository is available", async () => {
       mockGetAvailableRepos.mockResolvedValue([TEST_REPOS[0]]);
-      mockMessagesCreate.mockResolvedValue(
-        llmResponse({
-          targetId: "acme/prod",
-          confidence: "high",
-          reasoning: "The task applies to the available repository.",
-          alternatives: [],
-        })
-      );
+      mockClassifyOutput({
+        targetId: "acme/prod",
+        confidence: "high",
+        reasoning: "The task applies to the available repository.",
+        alternatives: [],
+      });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("anything at all");
 
       expect(classifiedRepoFullName(result)).toBe("acme/prod");
-      expect(mockMessagesCreate).toHaveBeenCalledOnce();
+      expect(mockControlPlaneFetch).toHaveBeenCalledOnce();
     });
 
     it("resolves mixed alternatives, deduplicated and excluding the match", async () => {
       mockGetAvailableEnvironments.mockResolvedValue([TEST_ENVIRONMENT]);
-      mockMessagesCreate.mockResolvedValue(
-        llmResponse({
-          targetId: "acme/prod",
-          confidence: "medium",
-          reasoning: "Probably prod, could be broader.",
-          alternatives: ["env_abc123", "acme/web", "ACME/WEB", "acme/prod", "env_gone"],
-        })
-      );
+      mockClassifyOutput({
+        targetId: "acme/prod",
+        confidence: "medium",
+        reasoning: "Probably prod, could be broader.",
+        alternatives: ["env_abc123", "acme/web", "ACME/WEB", "acme/prod", "env_gone"],
+      });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("deploy the service");
@@ -816,14 +654,12 @@ describe("RepoClassifier", () => {
       // A degraded repo fetch (fail-open []) must not strand intact environments.
       mockGetAvailableRepos.mockResolvedValue([]);
       mockGetAvailableEnvironments.mockResolvedValue([TEST_ENVIRONMENT]);
-      mockMessagesCreate.mockResolvedValue(
-        llmResponse({
-          targetId: "env_abc123",
-          confidence: "high",
-          reasoning: "Names the environment.",
-          alternatives: [],
-        })
-      );
+      mockClassifyOutput({
+        targetId: "env_abc123",
+        confidence: "high",
+        reasoning: "Names the environment.",
+        alternatives: [],
+      });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("work on full-stack");
@@ -832,14 +668,12 @@ describe("RepoClassifier", () => {
     });
 
     it("asks for confirmation when the LLM picks no repository with high confidence", async () => {
-      mockMessagesCreate.mockResolvedValue(
-        llmResponse({
-          targetId: "__no_repository__",
-          confidence: "high",
-          reasoning: "The question doesn't need a repository.",
-          alternatives: ["acme/web"],
-        })
-      );
+      mockClassifyOutput({
+        targetId: "__no_repository__",
+        confidence: "high",
+        reasoning: "The question doesn't need a repository.",
+        alternatives: ["acme/web"],
+      });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("can you look into this?", {
@@ -854,14 +688,12 @@ describe("RepoClassifier", () => {
     });
 
     it("asks for confirmation when the LLM picks no repository without alternatives", async () => {
-      mockMessagesCreate.mockResolvedValue(
-        llmResponse({
-          targetId: "__no_repository__",
-          confidence: "high",
-          reasoning: "General question.",
-          alternatives: [],
-        })
-      );
+      mockClassifyOutput({
+        targetId: "__no_repository__",
+        confidence: "high",
+        reasoning: "General question.",
+        alternatives: [],
+      });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("what is a monad?");
@@ -872,14 +704,12 @@ describe("RepoClassifier", () => {
     });
 
     it("escapes the LLM reasoning for mrkdwn rendering", async () => {
-      mockMessagesCreate.mockResolvedValue(
-        llmResponse({
-          targetId: "acme/web",
-          confidence: "high",
-          reasoning: "Mentions <!channel> & the web app.",
-          alternatives: [],
-        })
-      );
+      mockClassifyOutput({
+        targetId: "acme/web",
+        confidence: "high",
+        reasoning: "Mentions <!channel> & the web app.",
+        alternatives: [],
+      });
 
       const classifier = createClassifier(TEST_ENV);
       const result = await classifier.classify("web app issue");
@@ -888,52 +718,15 @@ describe("RepoClassifier", () => {
     });
   });
 
-  describe.each([
-    { provider: "Anthropic", env: TEST_ENV },
-    {
-      provider: "Bedrock",
-      env: {
-        ...TEST_ENV,
-        CLASSIFICATION_MODEL: "bedrock/us-east-1/us.anthropic.claude-haiku-4-5-20251001-v1:0",
-        BEDROCK_API_KEY: "test-bedrock-key",
-      } as Env,
-    },
-    {
-      provider: "OpenAI",
-      env: {
-        ...TEST_ENV,
-        CLASSIFICATION_MODEL: "gpt-5.4-mini",
-        OPENAI_API_KEY: "test-openai-key",
-      } as Env,
-    },
-  ])("$provider behavior", ({ provider, env }) => {
-    function mockPayload(payload: unknown) {
-      if (provider === "OpenAI") {
-        vi.stubGlobal(
-          "fetch",
-          vi
-            .fn()
-            .mockResolvedValue(
-              new Response(
-                JSON.stringify({ choices: [{ message: { content: JSON.stringify(payload) } }] })
-              )
-            )
-        );
-      } else {
-        mockMessagesCreate.mockResolvedValue({
-          content: [{ type: "tool_use", name: "classify_target", input: payload }],
-        });
-      }
-    }
-
+  describe("classify route outcomes", () => {
     it.each([
       { field: "targetId", value: 123 },
       { field: "confidence", value: "certain" },
       { field: "reasoning", value: " \n " },
-      { field: "alternatives", value: [" "] },
+      { field: "alternatives", value: [1] },
       { field: "alternatives", value: undefined },
-    ])("offers the picker for invalid $field: $value", async ({ field, value }) => {
-      mockPayload({
+    ])("falls back silently on invalid output $field: $value", async ({ field, value }) => {
+      mockClassifyOutput({
         targetId: "acme/prod",
         confidence: "high",
         reasoning: "Mentions prod.",
@@ -941,29 +734,49 @@ describe("RepoClassifier", () => {
         [field]: value,
       });
 
-      const result = await createClassifier(env).classify("please fix prod");
+      const result = await createClassifier(TEST_ENV).classify("please fix prod");
 
-      expect(result).toEqual({
-        target: null,
-        confidence: "low",
-        reasoning:
-          "Could not classify a target from structured model output. Please pick one below.",
-        alternatives: undefined,
-        needsClarification: true,
-        source: "llm",
-      });
+      expect(result).toEqual(PICKER_FALLBACK);
     });
 
-    it("trims IDs and reasoning, lowercases confidence, and deduplicates alternatives", async () => {
+    it("keeps a usable target when an alternative is blank", async () => {
+      mockClassifyOutput({
+        targetId: "acme/web",
+        confidence: "high",
+        reasoning: "Mentions the web app.",
+        alternatives: [" "],
+      });
+
+      const result = await createClassifier(TEST_ENV).classify("web app issue");
+
+      expect(result.target).toMatchObject({ kind: "repository", repo: { id: "acme/web" } });
+      expect(result.confidence).toBe("high");
+      expect(result.alternatives).toBeUndefined();
+    });
+
+    it("falls back silently when the 200 body lacks the response envelope", async () => {
+      mockControlPlaneFetch.mockResolvedValue(
+        Response.json({
+          targetId: "acme/prod",
+          confidence: "high",
+          reasoning: "Mentions prod.",
+          alternatives: [],
+        })
+      );
+
+      expect(await createClassifier(TEST_ENV).classify("please fix prod")).toEqual(PICKER_FALLBACK);
+    });
+
+    it("re-normalizes output: trims ids and reasoning, lowercases confidence, deduplicates alternatives", async () => {
       mockGetAvailableEnvironments.mockResolvedValue([TEST_ENVIRONMENT]);
-      mockPayload({
+      mockClassifyOutput({
         targetId: " env_abc123 ",
         confidence: " MeDiUm ",
         reasoning: " \n Mentions <!channel> & full-stack. \t ",
         alternatives: [" acme/web ", "acme/web", "ACME/WEB", " env_abc123 ", "env_gone"],
       });
 
-      const result = await createClassifier(env).classify("update full-stack");
+      const result = await createClassifier(TEST_ENV).classify("update full-stack");
 
       expect(result).toEqual({
         target: { kind: "environment", environment: TEST_ENVIRONMENT },
@@ -975,11 +788,70 @@ describe("RepoClassifier", () => {
       });
     });
 
+    it.each(CLASSIFY_CONFIGURATION_ERROR_CODES)(
+      "falls back with an escaped admin notice on 409 %s",
+      async (code) => {
+        mockClassifyError(409, code, "Pick a <model> & connect it in Settings.");
+
+        const result = await createClassifier(TEST_ENV).classify("please fix prod");
+
+        expect(result).toEqual({
+          ...PICKER_FALLBACK,
+          adminNotice: "Pick a &lt;model&gt; &amp; connect it in Settings.",
+        });
+      }
+    );
+
+    it("adds the admin notice on every classification while unconfigured", async () => {
+      mockClassifyError(409, "classification_not_configured", "Not configured.");
+      const classifier = createClassifier(TEST_ENV);
+
+      expect((await classifier.classify("fix prod")).adminNotice).toBe("Not configured.");
+      expect((await classifier.classify("fix web")).adminNotice).toBe("Not configured.");
+      expect(mockControlPlaneFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      { status: 502, code: "classification_failed" },
+      { status: 503, code: "classification_unavailable" },
+      { status: 400, code: "invalid_request" },
+    ] as const)("falls back silently on $status $code", async ({ status, code }) => {
+      mockClassifyError(status, code);
+
+      expect(await createClassifier(TEST_ENV).classify("please fix prod")).toEqual(PICKER_FALLBACK);
+    });
+
+    it.each([
+      {
+        name: "a 404 from an older control plane",
+        response: () => new Response("Not Found", { status: 404 }),
+      },
+      {
+        name: "a 409 without a configuration code",
+        response: () => Response.json({ error: "Conflict" }, { status: 409 }),
+      },
+      { name: "a 500 with a non-JSON body", response: () => new Response("oops", { status: 500 }) },
+    ])("falls back silently on $name", async ({ response }) => {
+      mockControlPlaneFetch.mockImplementation(async () => response());
+
+      expect(await createClassifier(TEST_ENV).classify("please fix prod")).toEqual(PICKER_FALLBACK);
+    });
+
+    it.each([
+      {
+        name: "the route timeout",
+        error: Object.assign(new Error("The operation was aborted"), { name: "TimeoutError" }),
+      },
+      { name: "a network error", error: new TypeError("fetch failed") },
+    ])("falls back silently on $name", async ({ error }) => {
+      mockControlPlaneFetch.mockRejectedValue(error);
+
+      expect(await createClassifier(TEST_ENV).classify("please fix prod")).toEqual(PICKER_FALLBACK);
+    });
+
     it.each(["routing_rule", "channel_association"])(
-      "uses %s without provider keys or SDK construction",
+      "uses %s without calling the classify route",
       async (source) => {
-        const fetchMock = vi.fn();
-        vi.stubGlobal("fetch", fetchMock);
         if (source === "routing_rule") {
           mockGetRoutingRules.mockResolvedValue([{ keyword: "frontend", target: "acme/web" }]);
         } else {
@@ -988,253 +860,14 @@ describe("RepoClassifier", () => {
             { ...TEST_REPOS[1], channelAssociations: ["C123"] },
           ]);
         }
-        const classifier = createClassifier({
-          ...env,
-          ANTHROPIC_API_KEY: undefined,
-          BEDROCK_API_KEY: undefined,
-          OPENAI_API_KEY: undefined,
-        });
 
-        const result = await classifier.classify("frontend issue", { channelId: "C123" });
+        const result = await createClassifier(TEST_ENV).classify("frontend issue", {
+          channelId: "C123",
+        });
 
         expect(classifiedRepoFullName(result)).toBe("acme/web");
         expect(result).toMatchObject({ confidence: "high", needsClarification: false, source });
-        expect(Anthropic).not.toHaveBeenCalled();
-        expect(mockMessagesCreate).not.toHaveBeenCalled();
-        expect(fetchMock).not.toHaveBeenCalled();
-      }
-    );
-
-    if (provider !== "OpenAI") {
-      it("constructs the SDK lazily and reuses it across classifications", async () => {
-        mockPayload({
-          targetId: "acme/prod",
-          confidence: "high",
-          reasoning: "Mentions prod.",
-          alternatives: [],
-        });
-        const classifier = createClassifier(env);
-        expect(Anthropic).not.toHaveBeenCalled();
-
-        expect(classifiedRepoFullName(await classifier.classify("fix prod"))).toBe("acme/prod");
-        expect(Anthropic).toHaveBeenCalledOnce();
-
-        expect(classifiedRepoFullName(await classifier.classify("update prod"))).toBe("acme/prod");
-        expect(Anthropic).toHaveBeenCalledOnce();
-        expect(mockMessagesCreate).toHaveBeenCalledTimes(2);
-      });
-    }
-  });
-
-  describe("provider selection", () => {
-    function openAiEnv(overrides: Partial<Env> = {}): Env {
-      return {
-        ...TEST_ENV,
-        CLASSIFICATION_MODEL: "gpt-5.4-mini",
-        OPENAI_API_KEY: "test-openai-key",
-        ...overrides,
-      } as Env;
-    }
-
-    function openAiFetchResponse(content: Record<string, unknown>, status = 200): Response {
-      return new Response(
-        JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }),
-        { status }
-      );
-    }
-
-    it("sends the OpenAI chat-completions contract for a gpt-* model", async () => {
-      const fetchMock = vi.fn().mockResolvedValue(
-        openAiFetchResponse({
-          targetId: "acme/prod",
-          confidence: "high",
-          reasoning: "Mentions prod.",
-          alternatives: [],
-        })
-      );
-      vi.stubGlobal("fetch", fetchMock);
-
-      const classifier = createClassifier(openAiEnv());
-      const result = await classifier.classify("please fix prod slack alerts");
-
-      expect(classifiedRepoFullName(result)).toBe("acme/prod");
-      expect(Anthropic).not.toHaveBeenCalled();
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
-      expect(fetchMock).toHaveBeenCalledOnce();
-
-      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-      expect(url).toBe("https://api.openai.com/v1/chat/completions");
-      expect(init.headers).toMatchObject({
-        Authorization: "Bearer test-openai-key",
-        "Content-Type": "application/json",
-      });
-
-      const body = JSON.parse(init.body as string);
-      // The bare model id — no "openai/" prefix reaches the wire.
-      expect(body.model).toBe("gpt-5.4-mini");
-      // gpt-5-family models accept only the default temperature and reject an
-      // explicit value with HTTP 400 `unsupported_value`.
-      expect(body).not.toHaveProperty("temperature");
-      expect(body).not.toHaveProperty("reasoning_effort");
-      expect(body.max_completion_tokens).toBe(OPENAI_CLASSIFICATION_MAX_COMPLETION_TOKENS);
-      // gpt-5.x rejects `max_tokens` outright ("Unsupported parameter").
-      expect(body).not.toHaveProperty("max_tokens");
-      // The Anthropic-only "call the tool" instruction must not leak into the
-      // prompt shared with this path; the response_format schema does that job.
-      expect(body.messages).toEqual([
-        { role: "user", content: expect.not.stringContaining("classify_target") },
-      ]);
-
-      const jsonSchema = body.response_format.json_schema;
-      expect(jsonSchema.name).toBe("classify_target");
-      expect(jsonSchema.strict).toBe(true);
-      expect(jsonSchema.schema.additionalProperties).toBe(false);
-      expect(jsonSchema.schema.required).toEqual([
-        "targetId",
-        "confidence",
-        "reasoning",
-        "alternatives",
-      ]);
-      expect(jsonSchema.schema.properties.targetId.type).toEqual(["string", "null"]);
-    });
-
-    it("sends CLASSIFICATION_REASONING_EFFORT as reasoning_effort", async () => {
-      const fetchMock = vi.fn().mockResolvedValue(
-        openAiFetchResponse({
-          targetId: "acme/prod",
-          confidence: "high",
-          reasoning: "Mentions prod.",
-          alternatives: [],
-        })
-      );
-      vi.stubGlobal("fetch", fetchMock);
-
-      const classifier = createClassifier(openAiEnv({ CLASSIFICATION_REASONING_EFFORT: "low" }));
-      await classifier.classify("please fix prod slack alerts");
-
-      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-      expect(JSON.parse(init.body as string).reasoning_effort).toBe("low");
-    });
-
-    it("degrades to the picker on a non-2xx OpenAI response", async () => {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn().mockResolvedValue(new Response("rate limited", { status: 429 }))
-      );
-
-      const classifier = createClassifier(openAiEnv());
-      const result = await classifier.classify("please fix prod slack alerts");
-
-      expect(result.target).toBeNull();
-      expect(result.confidence).toBe("low");
-      expect(result.needsClarification).toBe(true);
-      expect(result.reasoning).toContain("structured model output");
-    });
-
-    it("bounds the Anthropic classification request with a timeout and degrades to the picker when it fires", async () => {
-      const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
-      mockMessagesCreate.mockRejectedValue(
-        Object.assign(new Error("The operation was aborted"), { name: "TimeoutError" })
-      );
-
-      const classifier = createClassifier(TEST_ENV);
-      const result = await classifier.classify("please fix prod slack alerts");
-
-      expect(result.target).toBeNull();
-      expect(result.needsClarification).toBe(true);
-      expect(result.reasoning).toContain("structured model output");
-      expect(timeoutSpy).toHaveBeenCalledWith(CLASSIFICATION_REQUEST_TIMEOUT_MS);
-      const [, options] = mockMessagesCreate.mock.calls[0] as [unknown, { signal?: unknown }];
-      // Identity, not just shape: attaching some other signal would pass an
-      // instanceof check while leaving the request effectively unbounded.
-      expect(options?.signal).toBe(timeoutSpy.mock.results[0]?.value);
-    });
-
-    it("configures the Messages client for Claude in Amazon Bedrock with the Bedrock key", async () => {
-      mockMessagesCreate.mockResolvedValue({
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_bedrock",
-            name: "classify_target",
-            input: {
-              targetId: "acme/prod",
-              confidence: "high",
-              reasoning: "Mentions prod.",
-              alternatives: [],
-            },
-          },
-        ],
-      });
-
-      const classifier = createClassifier({
-        ...TEST_ENV,
-        CLASSIFICATION_MODEL: "bedrock/us-east-1/us.anthropic.claude-haiku-4-5-20251001-v1:0",
-        BEDROCK_API_KEY: "test-bedrock-key",
-      } as Env);
-      const result = await classifier.classify("please fix prod slack alerts");
-
-      expect(classifiedRepoFullName(result)).toBe("acme/prod");
-      expect(Anthropic).toHaveBeenCalledExactlyOnceWith({
-        apiKey: "test-bedrock-key",
-        baseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/anthropic",
-      });
-      expect(mockMessagesCreate.mock.calls[0][0].model).toBe(
-        "us.anthropic.claude-haiku-4-5-20251001-v1:0"
-      );
-    });
-
-    it("degrades to the picker for an unrecognized model prefix without calling either provider", async () => {
-      const fetchMock = vi.fn();
-      vi.stubGlobal("fetch", fetchMock);
-
-      const classifier = createClassifier({
-        ...TEST_ENV,
-        CLASSIFICATION_MODEL: "mistral-large-latest",
-      } as Env);
-      const result = await classifier.classify("please fix prod slack alerts");
-
-      expect(result.target).toBeNull();
-      expect(result.needsClarification).toBe(true);
-      expect(result.reasoning).toContain("structured model output");
-      expect(mockMessagesCreate).not.toHaveBeenCalled();
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      {
-        binding: "OPENAI_API_KEY",
-        model: "gpt-5.4-mini",
-        overrides: { OPENAI_API_KEY: undefined },
-      },
-      {
-        binding: "ANTHROPIC_API_KEY",
-        model: "claude-haiku-5-5",
-        overrides: { ANTHROPIC_API_KEY: undefined },
-      },
-      {
-        binding: "BEDROCK_API_KEY",
-        model: "bedrock/us-east-1/us.anthropic.claude-haiku-4-5-20251001-v1:0",
-        overrides: { BEDROCK_API_KEY: undefined, ANTHROPIC_API_KEY: "anthropic-key" },
-      },
-    ])(
-      "degrades to the picker without calling out when $model is selected but $binding is unbound",
-      async ({ model, overrides }) => {
-        const fetchMock = vi.fn();
-        vi.stubGlobal("fetch", fetchMock);
-
-        const classifier = createClassifier({
-          ...TEST_ENV,
-          CLASSIFICATION_MODEL: model,
-          ...overrides,
-        } as Env);
-        const result = await classifier.classify("please fix prod slack alerts");
-
-        expect(result.target).toBeNull();
-        expect(result.needsClarification).toBe(true);
-        expect(result.reasoning).toContain("structured model output");
-        expect(mockMessagesCreate).not.toHaveBeenCalled();
-        expect(fetchMock).not.toHaveBeenCalled();
+        expect(mockControlPlaneFetch).not.toHaveBeenCalled();
       }
     );
   });

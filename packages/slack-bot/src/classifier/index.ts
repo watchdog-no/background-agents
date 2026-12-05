@@ -6,166 +6,19 @@
  * channel information.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
-import { z } from "zod";
 import type { Env, ThreadContext, ClassificationResult } from "../types";
-import { buildRepoDescriptions } from "./repos";
-import { buildEnvironmentDescriptions } from "./environments";
 import { loadTargetCatalog, type TargetCatalog } from "./catalog";
 import { matchTargetId, resolveChannelTargets, resolveRoutingRuleTargets } from "./routing";
+import { requestSlackClassification, type ClassifyRouteOutcome } from "./classify-route";
+import { buildClassificationPrompt } from "./prompt";
 import { escapeMrkdwnText } from "@open-inspect/shared/slack";
-import {
-  CLASSIFICATION_REQUEST_TIMEOUT_MS,
-  buildClassificationMessagesRequest,
-  callOpenAIStructured,
-  extractClassificationToolInput,
-  resolveClassificationTarget,
-  type ClassificationTarget,
-} from "@open-inspect/shared/classification";
-import {
-  NO_REPOSITORY_TARGET_VALUE,
-  targetId,
-  targetLabel,
-  targetValue,
-  type SlackSessionTarget,
-} from "../targets";
+import { targetId, targetLabel, targetValue, type SlackSessionTarget } from "../targets";
 import { createLogger } from "../logger";
 
 const log = createLogger("classifier");
-const CLASSIFY_TARGET_TOOL_NAME = "classify_target";
-const CONFIDENCE_LEVELS = [
-  "high",
-  "medium",
-  "low",
-] as const satisfies readonly ClassificationResult["confidence"][];
 
-const CLASSIFY_TARGET_TOOL: Anthropic.Messages.Tool = {
-  name: CLASSIFY_TARGET_TOOL_NAME,
-  description:
-    "Classify which repository, environment, or repository-less sandbox a Slack message needs. " +
-    "Use targetId as null when uncertain.",
-  input_schema: {
-    type: "object",
-    properties: {
-      targetId: {
-        type: ["string", "null"],
-        description: `A repository "owner/name", an environment id ("env_…"), or "${NO_REPOSITORY_TARGET_VALUE}". Use null when unclear.`,
-      },
-      confidence: {
-        type: "string",
-        enum: CONFIDENCE_LEVELS,
-      },
-      reasoning: {
-        type: "string",
-        description: "Brief explanation of classification decision.",
-      },
-      alternatives: {
-        type: "array",
-        items: { type: "string" },
-        description: `Other reasonable repository fullNames, environment ids, or "${NO_REPOSITORY_TARGET_VALUE}", especially whenever clarification may be required.`,
-      },
-    },
-    required: ["targetId", "confidence", "reasoning", "alternatives"],
-    additionalProperties: false,
-  },
-};
-
-/**
- * Build the classification prompt for the LLM over the target catalog.
- */
-function buildClassificationPrompt(
-  message: string,
-  catalog: TargetCatalog,
-  context?: ThreadContext
-): string {
-  const repoDescriptions = buildRepoDescriptions(catalog.repos);
-
-  const environmentSection =
-    catalog.environments.length > 0
-      ? `
-## Available Environments
-
-Environments are saved multi-repository workspaces. Prefer an environment over a
-single repository when the message names it, or when the work spans several of
-its repositories.
-${buildEnvironmentDescriptions(catalog.environments)}
-`
-      : "";
-
-  let contextSection = "";
-
-  if (context) {
-    contextSection = `
-## Context
-
-**Channel**: ${context.channelName ? `#${context.channelName}` : context.channelId}
-${context.channelDescription ? `**Channel Description**: ${context.channelDescription}` : ""}
-${context.threadTs ? `**In Thread**: Yes` : "**In Thread**: No"}
-${
-  context.previousMessages?.length
-    ? `**Previous Messages in Thread**:
-${context.previousMessages.map((m) => `- ${m}`).join("\n")}`
-    : ""
-}`;
-  }
-
-  return `You are a target classifier for a coding agent. Your job is to determine which repository, environment, or repository-less sandbox a Slack message needs.
-
-## Available Repositories
-${repoDescriptions}
-${environmentSection}
-
-## No Repository Target
-
-Use targetId "${NO_REPOSITORY_TARGET_VALUE}" when the task should run in an empty sandbox without cloning a repository.
-Choose this target when the task does not require any available repository or environment. Include likely repository targets as alternatives when applicable.
-${contextSection}
-
-## User's Message
-${message}
-
-## Your Task
-
-Analyze the message and context to determine which target the user needs.
-
-Consider:
-1. Explicit mentions of repository or environment names or aliases
-2. Technical keywords that match repository technologies
-3. File paths or code patterns mentioned
-4. Channel associations (some channels are associated with specific repos)
-5. Context from previous messages in the thread
-6. Whether the task requires any repository at all
-
-## Response Format
-
-Respond with a JSON object with these fields:
-- targetId: a repository "owner/name", an environment id ("env_…"), "${NO_REPOSITORY_TARGET_VALUE}", or null if unclear
-- confidence: "high" | "medium" | "low"
-- reasoning: brief explanation
-- alternatives: other reasonable targets, especially whenever clarification may be required`;
-}
-
-const llmResponseSchema = z.object({
-  targetId: z
-    .union([z.string(), z.null()])
-    .transform((value) => (typeof value === "string" && value.trim() ? value.trim() : null)),
-  confidence: z
-    .string()
-    .transform((value) => value.trim().toLowerCase())
-    .pipe(z.enum(CONFIDENCE_LEVELS)),
-  reasoning: z
-    .string()
-    .transform((value) => value.trim())
-    .pipe(z.string().min(1)),
-  alternatives: z
-    .array(
-      z
-        .string()
-        .transform((value) => value.trim())
-        .pipe(z.string().min(1))
-    )
-    .transform((values) => [...new Set(values)]),
-});
+/** Sends a prompt to the classification model; the control plane in production. */
+export type ClassifyPrompt = (prompt: string, traceId?: string) => Promise<ClassifyRouteOutcome>;
 
 /**
  * Routes over one target catalog, then validates and resolves model output.
@@ -173,7 +26,7 @@ const llmResponseSchema = z.object({
 export class RepoClassifier {
   constructor(
     private readonly env: Env,
-    private readonly callModel: (target: ClassificationTarget, prompt: string) => Promise<unknown>
+    private readonly classifyPrompt: ClassifyPrompt
   ) {}
 
   /**
@@ -297,83 +150,89 @@ export class RepoClassifier {
       return channelRouted;
     }
 
-    // Use LLM for classification
-    const offerPicker = (
-      e: unknown,
-      provider?: ClassificationTarget["provider"]
-    ): ClassificationResult => {
-      log.error("classifier.classify", {
+    // Use the classification model, through the control plane.
+    const prompt = buildClassificationPrompt(message, catalog, context);
+    const outcome = await this.classifyPrompt(prompt, traceId);
+
+    if (!outcome.ok) {
+      const configuration = outcome.kind === "configuration";
+      // A configuration error is an admin's to fix and is surfaced in the
+      // thread; anything else falls back silently, so it logs at error level.
+      const fields = {
         trace_id: traceId,
         method: "llm",
-        provider,
         outcome: "error",
-        error: e instanceof Error ? e : new Error(String(e)),
+        error_code: outcome.code,
         channel_id: context?.channelId,
-      });
+      };
+      if (configuration) {
+        log.warn("classifier.classify", { ...fields, http_status: 409 });
+      } else {
+        log.error("classifier.classify", {
+          ...fields,
+          http_status: outcome.httpStatus,
+          error: outcome.error,
+        });
+      }
 
       return {
         target: null,
         confidence: "low",
-        reasoning:
-          "Could not classify a target from structured model output. Please pick one below.",
+        reasoning: "Could not classify a target automatically. Please pick one below.",
         // No basis to suggest specific targets on a classification failure;
         // the picker lets the user search the full list.
         alternatives: undefined,
         needsClarification: true,
         source: "llm",
+        // The control plane writes this for an admin; it renders as mrkdwn.
+        ...(configuration ? { adminNotice: escapeMrkdwnText(outcome.message) } : {}),
       };
-    };
-
-    let llmTarget: ClassificationTarget;
-    try {
-      llmTarget = resolveClassificationTarget(this.env);
-    } catch (e) {
-      return offerPicker(e);
     }
 
-    try {
-      const prompt = buildClassificationPrompt(message, catalog, context);
-      const payload = await this.callModel(llmTarget, prompt);
-      const parsed = llmResponseSchema.safeParse(payload);
-      if (!parsed.success) throw new Error("Invalid LLM response");
-      const llmResult = parsed.data;
+    const llmResult = outcome.output;
+    const matchedTarget = llmResult.targetId ? matchTargetId(llmResult.targetId, catalog) : null;
 
-      const matchedTarget = llmResult.targetId ? matchTargetId(llmResult.targetId, catalog) : null;
-
-      // Resolve alternatives, deduplicated and never repeating the match.
-      const alternatives: SlackSessionTarget[] = [];
-      for (const altId of llmResult.alternatives) {
-        const target = matchTargetId(altId, catalog);
-        if (
-          target &&
-          (!matchedTarget || targetValue(target) !== targetValue(matchedTarget)) &&
-          !alternatives.some((existing) => targetValue(existing) === targetValue(target))
-        ) {
-          alternatives.push(target);
-        }
+    // Resolve alternatives, deduplicated and never repeating the match.
+    const alternatives: SlackSessionTarget[] = [];
+    for (const altId of llmResult.alternatives) {
+      const target = matchTargetId(altId, catalog);
+      if (
+        target &&
+        (!matchedTarget || targetValue(target) !== targetValue(matchedTarget)) &&
+        !alternatives.some((existing) => targetValue(existing) === targetValue(target))
+      ) {
+        alternatives.push(target);
       }
-
-      return {
-        target: matchedTarget,
-        confidence: llmResult.confidence,
-        // Reasoning renders as mrkdwn and may quote target names or message
-        // text; escape it at composition like the deterministic stages do.
-        reasoning: escapeMrkdwnText(llmResult.reasoning),
-        alternatives: alternatives.length > 0 ? alternatives : undefined,
-        // A repository-less session can't be retargeted once a thread is bound
-        // to it, and the model tends to read "no repository named" as "no
-        // repository needed", so the user always confirms that choice; the
-        // picker offers it as the first quick pick.
-        needsClarification:
-          !matchedTarget ||
-          matchedTarget.kind === "none" ||
-          llmResult.confidence === "low" ||
-          (llmResult.confidence === "medium" && alternatives.length > 0),
-        source: "llm",
-      };
-    } catch (e) {
-      return offerPicker(e, llmTarget.provider);
     }
+
+    log.info("classifier.classify", {
+      trace_id: traceId,
+      method: "llm",
+      outcome: "success",
+      provider: outcome.provider,
+      model: outcome.model,
+      confidence: llmResult.confidence,
+      channel_id: context?.channelId,
+    });
+
+    return {
+      target: matchedTarget,
+      confidence: llmResult.confidence,
+      // Reasoning renders as mrkdwn and may quote target names or message
+      // text; escape it at composition like the deterministic stages do.
+      reasoning: escapeMrkdwnText(llmResult.reasoning),
+      alternatives: alternatives.length > 0 ? alternatives : undefined,
+      // A repository-less session can't be retargeted once a thread is bound
+      // to it, and the model tends to read "no repository named" as "no
+      // repository needed", so the user always confirms that choice; the
+      // picker offers it as the first quick pick.
+      needsClarification:
+        !matchedTarget ||
+        matchedTarget.kind === "none" ||
+        llmResult.confidence === "low" ||
+        (llmResult.confidence === "medium" && alternatives.length > 0),
+      source: "llm",
+    };
   }
 }
 
@@ -381,28 +240,7 @@ export class RepoClassifier {
  * Create a new classifier instance.
  */
 export function createClassifier(env: Env): RepoClassifier {
-  // One lazy client per classifier's fixed environment. Deterministic routes
-  // and OpenAI deployments never construct the SDK client.
-  let client: Anthropic | undefined;
-  return new RepoClassifier(env, async (target, prompt) => {
-    if (target.protocol === "openai-chat") {
-      return callOpenAIStructured(
-        target,
-        prompt,
-        { name: CLASSIFY_TARGET_TOOL_NAME, schema: CLASSIFY_TARGET_TOOL.input_schema },
-        env.CLASSIFICATION_REASONING_EFFORT
-      );
-    }
-
-    // Bedrock also uses x-api-key, not the SDK's authToken option.
-    client ??= new Anthropic({ apiKey: target.apiKey, baseURL: target.baseUrl });
-    const response = await client.messages.create(
-      {
-        ...buildClassificationMessagesRequest(target.model, prompt, CLASSIFY_TARGET_TOOL),
-        tool_choice: { type: "auto", disable_parallel_tool_use: true },
-      },
-      { signal: AbortSignal.timeout(CLASSIFICATION_REQUEST_TIMEOUT_MS) }
-    );
-    return extractClassificationToolInput(response, CLASSIFY_TARGET_TOOL_NAME);
-  });
+  return new RepoClassifier(env, (prompt, traceId) =>
+    requestSlackClassification(env, prompt, traceId)
+  );
 }

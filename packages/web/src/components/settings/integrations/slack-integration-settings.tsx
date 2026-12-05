@@ -21,6 +21,7 @@ import {
   type SlackGlobalSettings,
   type SlackMentionsPolicy,
   type SlackRepoSettings,
+  type IntegrationConfigurationStatus,
   type SlackRoutingRule,
 } from "@open-inspect/shared/types/integrations";
 import { MODEL_OPTIONS } from "@open-inspect/shared/models";
@@ -84,6 +85,12 @@ import {
   NoSelectableModelsNotice,
   UnconnectedModelNotice,
 } from "@/components/model-provider-connection-notice";
+import {
+  ClassificationModelField,
+  IntegrationNotConfiguredNotice,
+  seedSavedSettings,
+  settingsSaveValidationError,
+} from "./classification-model-field";
 
 const GLOBAL_SETTINGS_KEY = "/api/integration-settings/slack";
 const REPO_SETTINGS_KEY = "/api/integration-settings/slack/repos";
@@ -114,6 +121,8 @@ const MENTIONS_POLICY_OPTIONS: {
 
 interface GlobalResponse {
   settings: SlackGlobalConfig | null;
+  /** Classification status; absent from older control planes or when it cannot be read. */
+  status?: IntegrationConfigurationStatus;
 }
 
 interface RepoSettingsEntry {
@@ -181,6 +190,8 @@ export function SlackIntegrationSettings() {
         Let agents post Slack notifications when the user explicitly asks for them. Posts go through
         the control plane — the Slack token never enters the sandbox.
       </p>
+
+      <IntegrationNotConfiguredNotice status={globalData?.status} />
 
       <SettingsCardSection
         title="Channel access"
@@ -254,12 +265,17 @@ function GlobalSettingsSection({
   const [unboundChannels, setUnboundChannels] = useState<"workspace" | "reject">(
     settings?.defaults?.unboundChannels ?? DEFAULT_SLACK_UNBOUND_CHANNELS
   );
+  const [classificationModel, setClassificationModel] = useState(
+    settings?.defaults?.classificationModel ?? ""
+  );
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [showResetDialog, setShowResetDialog] = useState(false);
 
   useEffect(() => {
     if (settings === undefined || dirty || saving) return;
+    setClassificationModel(settings?.defaults?.classificationModel ?? "");
     setAgentNotificationsEnabled(settings?.defaults?.agentNotificationsEnabled ?? false);
     setHarness(getValidHarnessOrDefault(settings?.defaults?.harness));
     setModel(settings?.defaults?.model ?? "");
@@ -283,15 +299,35 @@ function GlobalSettingsSection({
   const isConfigured = settings !== null && settings !== undefined;
 
   const handleConfirmReset = async () => {
+    // Reset the defaults edited in this section, keeping the routing rules and
+    // the classification model: write a blob with just those (rather than
+    // deleting the whole row), or clear the row when neither is set. The API
+    // rejects a PUT without a classification model, so a row saved before it
+    // was required keeps its rules only once a model is picked.
+    const existingRules = settings?.defaults?.routingRules;
+    // An unsaved pick is used only where Reset needs one to keep the rules; otherwise Reset
+    // never saves a value the admin hasn't saved.
+    const keptClassificationModel =
+      settings?.defaults?.classificationModel ||
+      (existingRules?.length ? classificationModel : "") ||
+      undefined;
+    if (existingRules?.length && !keptClassificationModel) {
+      const message =
+        "Choose a classification model before resetting: it is kept with the routing rules.";
+      setSaveError(message);
+      toast.error(message);
+      return;
+    }
+    const resetBody: SlackGlobalConfig | null = keptClassificationModel
+      ? {
+          defaults: {
+            ...(existingRules?.length ? { routingRules: existingRules } : {}),
+            classificationModel: keptClassificationModel,
+          },
+        }
+      : null;
     setSaving(true);
     try {
-      // Reset the defaults edited in this section. If routing rules exist,
-      // preserve them by writing a blob that keeps just the rules (rather than
-      // deleting the whole row); otherwise clear the row entirely.
-      const existingRules = settings?.defaults?.routingRules;
-      const resetBody: SlackGlobalConfig | null = existingRules?.length
-        ? { defaults: { routingRules: existingRules } }
-        : null;
       const res = resetBody
         ? await browserApiFetch(GLOBAL_SETTINGS_KEY, {
             method: "PUT",
@@ -302,7 +338,7 @@ function GlobalSettingsSection({
       if (res.ok) {
         // Seed the cache with the post-reset blob before revalidation (see
         // handleSave for why).
-        mutate(GLOBAL_SETTINGS_KEY, { settings: resetBody });
+        mutate(GLOBAL_SETTINGS_KEY, seedSavedSettings<GlobalResponse>(resetBody));
         setAgentNotificationsEnabled(false);
         setHarness(DEFAULT_HARNESS);
         setModel("");
@@ -310,10 +346,13 @@ function GlobalSettingsSection({
         setMentionsPolicy(DEFAULT_MENTIONS_POLICY);
         setSessionInstructions("");
         setUnboundChannels(DEFAULT_SLACK_UNBOUND_CHANNELS);
+        setClassificationModel(keptClassificationModel ?? "");
+        setSaveError(null);
         setDirty(false);
         toast.success("Settings reset to defaults.");
       } else {
         const data = await res.json();
+        setSaveError(settingsSaveValidationError(data));
         toast.error(data.error || "Failed to reset settings");
       }
     } catch {
@@ -324,13 +363,20 @@ function GlobalSettingsSection({
   };
 
   const handleSave = async () => {
+    if (!classificationModel) return;
     setSaving(true);
+    setSaveError(null);
     const body: SlackGlobalConfig = {
       defaults: mergedGlobalDefaults(settings, {
+        classificationModel,
         agentNotificationsEnabled,
         harness: harness === DEFAULT_HARNESS ? undefined : harness,
         model: model || undefined,
-        providerSelections: savedProviderSelections(harness, providerSelections),
+        providerSelections: savedProviderSelections(
+          harness,
+          providerSelections,
+          classificationModel
+        ),
         mentionsPolicy,
         sessionInstructions: sessionInstructions || undefined,
         unboundChannels,
@@ -347,11 +393,12 @@ function GlobalSettingsSection({
         // Seed the cache with the saved blob before revalidation: the other
         // global sections merge against this snapshot, so a stale one would
         // let a back-to-back save resurrect pre-save defaults.
-        mutate(GLOBAL_SETTINGS_KEY, { settings: body });
+        mutate(GLOBAL_SETTINGS_KEY, seedSavedSettings<GlobalResponse>(body));
         toast.success("Settings saved.");
         setDirty(false);
       } else {
         const data = await res.json();
+        setSaveError(settingsSaveValidationError(data));
         toast.error(data.error || "Failed to save settings");
       }
     } catch {
@@ -366,228 +413,256 @@ function GlobalSettingsSection({
       title="Defaults"
       description="Workspace-wide settings for Slack-created sessions and agent-initiated posts."
     >
-      <label
-        htmlFor="slack-master-switch"
-        className="flex items-center justify-between px-4 py-3 border border-border hover:bg-muted/50 transition cursor-pointer mb-4 rounded-sm"
-      >
-        <div>
-          <span className="text-sm font-medium text-foreground">Enable agent notifications</span>
-          <span className="text-sm text-muted-foreground ml-2">
-            Master switch for the slack-notify tool. Off by default.
-          </span>
-        </div>
-        <Switch
-          id="slack-master-switch"
-          checked={agentNotificationsEnabled}
-          onCheckedChange={(checked) => {
-            setAgentNotificationsEnabled(checked);
-            setDirty(true);
-          }}
-        />
-      </label>
-
-      <div className="mb-4">
+      {/* Like the Linear form: nothing in Defaults changes while a save is in flight, so the
+          saved response can't revert an edit made mid-save. */}
+      <fieldset disabled={saving} className="min-w-0">
         <label
-          htmlFor="slack-unbound-channels"
-          className="block text-sm font-medium text-foreground mb-2"
+          htmlFor="slack-master-switch"
+          className="flex items-center justify-between px-4 py-3 border border-border hover:bg-muted/50 transition cursor-pointer mb-4 rounded-sm"
         >
-          Unbound channels
+          <div>
+            <span className="text-sm font-medium text-foreground">Enable agent notifications</span>
+            <span className="text-sm text-muted-foreground ml-2">
+              Master switch for the slack-notify tool. Off by default.
+            </span>
+          </div>
+          <Switch
+            id="slack-master-switch"
+            checked={agentNotificationsEnabled}
+            onCheckedChange={(checked) => {
+              setAgentNotificationsEnabled(checked);
+              setDirty(true);
+            }}
+          />
         </label>
-        <p id="slack-unbound-channels-help" className="text-xs text-muted-foreground mb-2">
-          Choose what happens when a request comes from a Slack channel without a team binding.
-          Manage bindings in a team&apos;s Channels tab.
-        </p>
-        <Select
-          value={unboundChannels}
-          disabled={!canManageGlobal}
-          onValueChange={(value) => {
-            setUnboundChannels(value as "workspace" | "reject");
-            setDirty(true);
-          }}
-        >
-          <SelectTrigger
-            id="slack-unbound-channels"
-            aria-describedby="slack-unbound-channels-help"
-            className="w-full sm:w-96"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="workspace">Create workspace-level sessions</SelectItem>
-            <SelectItem value="reject">Reject requests until the channel is bound</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
 
-      <div className="mb-4">
-        <label htmlFor="slack-harness" className="block text-sm font-medium text-foreground mb-2">
-          Agent harness
-        </label>
-        <p id="slack-harness-help" className="text-xs text-muted-foreground mb-2">
-          Default harness for new Slack sessions; users can choose their own in Slack App Home, and
-          existing threads keep theirs. Slack refuses a request whose model its harness cannot run.
-          Unless Authentication below pins a connection, Slack sessions use each provider&apos;s
-          Default connection in Model Providers, which for {CLAUDE_HARNESS_LABEL} is the default
-          Claude account or an Anthropic API key.
-        </p>
-        <HarnessSelect
-          id="slack-harness"
-          describedBy="slack-harness-help"
-          disabled={!canManageGlobal}
-          className="w-full sm:w-96"
-          value={harness}
-          onChange={(nextHarness = DEFAULT_HARNESS) => {
-            setHarness(nextHarness);
-            setProviderSelections((current) =>
-              reconcileProviderSelectionsForHarness(nextHarness, current)
-            );
-            if (shouldClearModelForHarness(nextHarness, model)) setModel("");
+        <ClassificationModelField
+          id="slack-classification-model"
+          integrationName="Slack"
+          purpose="which repository or environment a message is about"
+          value={classificationModel}
+          providerConnections={providerConnections}
+          loading={modelsLoading}
+          disabled={!canManageGlobal || saving}
+          error={saveError}
+          onChange={(next) => {
+            setClassificationModel(next);
+            setSaveError(null);
             setDirty(true);
           }}
         />
-      </div>
 
-      <div className="mb-4">
-        <p className="text-sm font-medium text-foreground mb-2">Default model</p>
-        <p className="text-xs text-muted-foreground mb-2">
-          Used for Slack-created sessions until a user chooses their own model in Slack App Home.
-        </p>
-        <Select
-          value={model}
-          onValueChange={(value) => {
-            setModel(value);
-            setDirty(true);
-          }}
-          disabled={modelsLoading}
-        >
-          <SelectTrigger className="w-full sm:w-96" aria-label="Default model">
-            <SelectValue
-              placeholder={harnessNeedsModel ? "Choose a model" : "Use system default"}
-            />
-          </SelectTrigger>
-          <SelectContent>
-            <UnconnectedModelSelectItem
-              model={model}
-              harness={harness}
-              providerConnections={providerConnections}
-            />
-            {harnessModelOptions.map((group) =>
-              group.models.map((option) => (
-                <SelectItem key={option.id} value={option.id}>
-                  {option.name}
-                </SelectItem>
-              ))
-            )}
-          </SelectContent>
-        </Select>
-        {model && !harnessNeedsModel && (
-          <Button
-            type="button"
-            variant="ghost"
-            className="mt-2 h-auto px-0 text-xs"
-            onClick={() => {
-              setModel("");
+        <div className="mb-4">
+          <label
+            htmlFor="slack-unbound-channels"
+            className="block text-sm font-medium text-foreground mb-2"
+          >
+            Unbound channels
+          </label>
+          <p id="slack-unbound-channels-help" className="text-xs text-muted-foreground mb-2">
+            Choose what happens when a request comes from a Slack channel without a team binding.
+            Manage bindings in a team&apos;s Channels tab.
+          </p>
+          <Select
+            value={unboundChannels}
+            disabled={!canManageGlobal}
+            onValueChange={(value) => {
+              setUnboundChannels(value as "workspace" | "reject");
               setDirty(true);
             }}
           >
-            Use system default
-          </Button>
-        )}
-        {harnessNeedsModel && !model && (
-          <p className="text-xs text-destructive mt-2">
-            Choose a default model {getHarnessLabel(harness)} can run. The system default model may
-            be one it cannot run, and Slack refuses those requests.
+            <SelectTrigger
+              id="slack-unbound-channels"
+              aria-describedby="slack-unbound-channels-help"
+              className="w-full sm:w-96"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="workspace">Create workspace-level sessions</SelectItem>
+              <SelectItem value="reject">Reject requests until the channel is bound</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="mb-4">
+          <label htmlFor="slack-harness" className="block text-sm font-medium text-foreground mb-2">
+            Agent harness
+          </label>
+          <p id="slack-harness-help" className="text-xs text-muted-foreground mb-2">
+            Default harness for new Slack sessions; users can choose their own in Slack App Home,
+            and existing threads keep theirs. Slack refuses a request whose model its harness cannot
+            run. Unless Authentication below pins a connection, Slack sessions use each
+            provider&apos;s Default connection in Model Providers, which for {CLAUDE_HARNESS_LABEL}{" "}
+            is the default Claude account or an Anthropic API key.
           </p>
-        )}
-        {!selectedModelEnabled && selectedModelLabel && (
-          <p className="text-xs text-destructive mt-2">
-            {selectedModelLabel} is disabled in model settings. Slack refuses new sessions using
-            this default. Re-enable it or save an enabled default.
-          </p>
-        )}
-        {!modelsLoading && providerConnections && (
-          <NoSelectableModelsNotice
-            harness={harness}
-            enabledModelOptions={enabledModelOptions}
-            providerConnections={providerConnections}
-            className="text-xs text-destructive mt-2"
+          <HarnessSelect
+            id="slack-harness"
+            describedBy="slack-harness-help"
+            disabled={!canManageGlobal}
+            className="w-full sm:w-96"
+            value={harness}
+            onChange={(nextHarness = DEFAULT_HARNESS) => {
+              setHarness(nextHarness);
+              setProviderSelections((current) =>
+                reconcileProviderSelectionsForHarness(nextHarness, current)
+              );
+              if (shouldClearModelForHarness(nextHarness, model)) setModel("");
+              setSaveError(null);
+              setDirty(true);
+            }}
           />
-        )}
-        <UnconnectedModelNotice
-          model={model}
-          harness={harness}
-          providerConnections={providerConnections}
-          consequence={UNCONNECTED_DEFAULT_CONSEQUENCE}
-          className="text-xs text-warning mt-2"
-        />
-      </div>
+        </div>
 
-      <div className="mb-4">
-        <p className="text-sm font-medium text-foreground mb-2">Authentication</p>
-        <IntegrationProviderAuthFields
-          harness={harness}
-          value={providerSelections}
-          disabled={!canManageGlobal || saving}
-          description="How each provider authenticates Slack sessions. Default follows the provider's Default connection in Model Providers. A pin the session's harness cannot use, such as when a user picks another harness in App Home, falls back to Default."
-          onChange={(next) => {
-            setProviderSelections(next);
-            setDirty(true);
-          }}
-        />
-      </div>
-
-      <div className="mb-4">
-        <p className="text-sm font-medium text-foreground mb-2">Mentions policy</p>
-        <p className="text-xs text-muted-foreground mb-2">
-          How direct user mentions (<code>{"<@U…>"}</code>) are handled in agent messages. Broadcast
-          mentions (<code>@channel</code>, <code>@here</code>, <code>@subteam</code>) are always
-          stripped regardless of this setting.
-        </p>
-        <div className="grid sm:grid-cols-3 gap-2">
-          {MENTIONS_POLICY_OPTIONS.map((opt) => (
-            <RadioCard
-              key={opt.value}
-              name="slack-mentions-policy"
-              checked={mentionsPolicy === opt.value}
-              onChange={() => {
-                setMentionsPolicy(opt.value);
+        <div className="mb-4">
+          <p className="text-sm font-medium text-foreground mb-2">Default model</p>
+          <p className="text-xs text-muted-foreground mb-2">
+            Used for Slack-created sessions until a user chooses their own model in Slack App Home.
+          </p>
+          <Select
+            value={model}
+            onValueChange={(value) => {
+              setModel(value);
+              setSaveError(null);
+              setDirty(true);
+            }}
+            disabled={modelsLoading}
+          >
+            <SelectTrigger className="w-full sm:w-96" aria-label="Default model">
+              <SelectValue
+                placeholder={harnessNeedsModel ? "Choose a model" : "Use system default"}
+              />
+            </SelectTrigger>
+            <SelectContent>
+              <UnconnectedModelSelectItem
+                model={model}
+                harness={harness}
+                providerConnections={providerConnections}
+              />
+              {harnessModelOptions.map((group) =>
+                group.models.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.name}
+                  </SelectItem>
+                ))
+              )}
+            </SelectContent>
+          </Select>
+          {model && !harnessNeedsModel && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="mt-2 h-auto px-0 text-xs"
+              onClick={() => {
+                setModel("");
+                setSaveError(null);
                 setDirty(true);
               }}
-              label={opt.label}
-              description={opt.description}
+            >
+              Use system default
+            </Button>
+          )}
+          {harnessNeedsModel && !model && (
+            <p className="text-xs text-destructive mt-2">
+              Choose a default model {getHarnessLabel(harness)} can run. The system default model
+              may be one it cannot run, and Slack refuses those requests.
+            </p>
+          )}
+          {!selectedModelEnabled && selectedModelLabel && (
+            <p className="text-xs text-destructive mt-2">
+              {selectedModelLabel} is disabled in model settings. Slack refuses new sessions using
+              this default. Re-enable it or save an enabled default.
+            </p>
+          )}
+          {!modelsLoading && providerConnections && (
+            <NoSelectableModelsNotice
+              harness={harness}
+              enabledModelOptions={enabledModelOptions}
+              providerConnections={providerConnections}
+              className="text-xs text-destructive mt-2"
             />
-          ))}
+          )}
+          <UnconnectedModelNotice
+            model={model}
+            harness={harness}
+            providerConnections={providerConnections}
+            consequence={UNCONNECTED_DEFAULT_CONSEQUENCE}
+            className="text-xs text-warning mt-2"
+          />
         </div>
-      </div>
 
-      <div className="mb-4">
-        <label
-          htmlFor="slack-session-instructions"
-          className="block text-sm font-medium text-foreground mb-1"
-        >
-          Session Instructions
-        </label>
-        <p className="text-xs text-muted-foreground mb-2">
-          Custom instructions appended to agent prompts for all Slack-initiated sessions. Use this
-          to guide how the agent approaches requests (e.g., coding standards, preferred tools, PR
-          conventions).
-        </p>
-        <Textarea
-          id="slack-session-instructions"
-          value={sessionInstructions}
-          onChange={(e) => {
-            setSessionInstructions(e.target.value);
-            setDirty(true);
-          }}
-          rows={3}
-          maxLength={MAX_SESSION_INSTRUCTIONS_LENGTH}
-          placeholder="e.g., Always run tests before pushing changes. Prefer minimal diffs."
-          className="resize-y"
-        />
-      </div>
+        <div className="mb-4">
+          <p className="text-sm font-medium text-foreground mb-2">Authentication</p>
+          <IntegrationProviderAuthFields
+            harness={harness}
+            value={providerSelections}
+            classificationModel={classificationModel}
+            disabled={!canManageGlobal || saving}
+            description="How each provider authenticates Slack sessions. Default follows the provider's Default connection in Model Providers. A pin the session's harness cannot use, such as when a user picks another harness in App Home, falls back to Default."
+            onChange={(next) => {
+              setProviderSelections(next);
+              setSaveError(null);
+              setDirty(true);
+            }}
+          />
+        </div>
+
+        <div className="mb-4">
+          <p className="text-sm font-medium text-foreground mb-2">Mentions policy</p>
+          <p className="text-xs text-muted-foreground mb-2">
+            How direct user mentions (<code>{"<@U…>"}</code>) are handled in agent messages.
+            Broadcast mentions (<code>@channel</code>, <code>@here</code>, <code>@subteam</code>)
+            are always stripped regardless of this setting.
+          </p>
+          <div className="grid sm:grid-cols-3 gap-2">
+            {MENTIONS_POLICY_OPTIONS.map((opt) => (
+              <RadioCard
+                key={opt.value}
+                name="slack-mentions-policy"
+                checked={mentionsPolicy === opt.value}
+                onChange={() => {
+                  setMentionsPolicy(opt.value);
+                  setDirty(true);
+                }}
+                label={opt.label}
+                description={opt.description}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="mb-4">
+          <label
+            htmlFor="slack-session-instructions"
+            className="block text-sm font-medium text-foreground mb-1"
+          >
+            Session Instructions
+          </label>
+          <p className="text-xs text-muted-foreground mb-2">
+            Custom instructions appended to agent prompts for all Slack-initiated sessions. Use this
+            to guide how the agent approaches requests (e.g., coding standards, preferred tools, PR
+            conventions).
+          </p>
+          <Textarea
+            id="slack-session-instructions"
+            value={sessionInstructions}
+            onChange={(e) => {
+              setSessionInstructions(e.target.value);
+              setDirty(true);
+            }}
+            rows={3}
+            maxLength={MAX_SESSION_INSTRUCTIONS_LENGTH}
+            placeholder="e.g., Always run tests before pushing changes. Prefer minimal diffs."
+            className="resize-y"
+          />
+        </div>
+      </fieldset>
 
       <div className="flex items-center gap-2">
-        <Button onClick={handleSave} disabled={saving || !dirty || (harnessNeedsModel && !model)}>
+        <Button
+          onClick={handleSave}
+          disabled={saving || !dirty || !classificationModel || (harnessNeedsModel && !model)}
+        >
           {saving ? "Saving..." : "Save"}
         </Button>
 
@@ -606,8 +681,8 @@ function GlobalSettingsSection({
               Reset Slack defaults? New sessions will run on {DEFAULT_HARNESS_LABEL}, the master
               switch will turn off, the default model will use the system default, mentions policy
               will return to <strong>allow</strong>, and session instructions will be cleared.
-              Unbound channels will create workspace-level sessions. Per-repository overrides and
-              routing rules are not affected.
+              Unbound channels will create workspace-level sessions. Per-repository overrides,
+              routing rules and the saved classification model are not affected.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -842,6 +917,8 @@ function RoutingRulesSection({
   const [rules, setRules] = useState<DraftRoutingRule[]>(() =>
     toDraftRoutingRules(settings?.defaults?.routingRules)
   );
+  // Every global save must carry a classification model; this section sends the saved one.
+  const classificationModelSaved = Boolean(settings?.defaults?.classificationModel);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
 
@@ -905,7 +982,7 @@ function RoutingRulesSection({
       if (res.ok) {
         // Seed the cache with the saved blob before revalidation (see the
         // Defaults section save for why).
-        mutate(GLOBAL_SETTINGS_KEY, { settings: body });
+        mutate(GLOBAL_SETTINGS_KEY, seedSavedSettings<GlobalResponse>(body));
         toast.success("Routing rules saved.");
         setDirty(false);
       } else {
@@ -1046,10 +1123,15 @@ function RoutingRulesSection({
         <Button variant="outline" onClick={addRule}>
           Add rule
         </Button>
-        <Button onClick={handleSave} disabled={saving || !dirty}>
+        <Button onClick={handleSave} disabled={saving || !dirty || !classificationModelSaved}>
           {saving ? "Saving..." : "Save routing rules"}
         </Button>
       </div>
+      {!classificationModelSaved && (
+        <p className="mt-2 text-xs text-destructive">
+          Save a classification model under Defaults before saving routing rules.
+        </p>
+      )}
 
       <p className="mt-3 text-xs text-muted-foreground">
         Keywords match whole words, case-insensitively. Point each keyword at one repository or

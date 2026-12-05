@@ -26,6 +26,7 @@ import { githubReviewSupersessionRoutes } from "./github-review-supersession";
 import { githubRoutingRoutes } from "./github-route";
 import { healthRoutes } from "./health";
 import { imageBuildRoutes } from "./image-builds";
+import { integrationClassifyRoutes } from "./integration-classify";
 import { integrationSettingsRoutes } from "./integration-settings";
 import { keyboardShortcutRoutes } from "./keyboard-shortcuts";
 import { mcpServerRoutes } from "./mcp-servers";
@@ -95,8 +96,9 @@ export const catalog: readonly RouteModule[] = [
   // Reviewer GitHub App installation token brokered to review sandboxes
   githubReviewerTokenRoutes,
 
-  // Integration settings
+  // Integration settings, then the bot-only classify routes
   integrationSettingsRoutes,
+  integrationClassifyRoutes,
 
   // Deployment-wide commit signing identity
   commitSigningRoutes,

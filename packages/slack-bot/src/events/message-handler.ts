@@ -58,7 +58,11 @@ import {
   THREAD_CLOSED_MESSAGE,
 } from "../sessions/thread-session-store";
 import { lookupSoloThread } from "../sessions/solo-thread-store";
-import { buildTargetClarificationBlocks, getTargetCatalogNotice } from "../target-clarification";
+import {
+  buildTargetClarificationBlocks,
+  formatClassificationAdminNotice,
+  getTargetCatalogNotice,
+} from "../target-clarification";
 import { targetId } from "../targets";
 import type { BackgroundTaskScheduler, Env, ThreadSession } from "../types";
 import { resolveSlackActorIdentity, type SlackActorIdentity } from "../user-identity";
@@ -548,14 +552,15 @@ async function handleIncomingMessage(params: IncomingMessageParams): Promise<voi
     await postMessage(
       env.SLACK_BOT_TOKEN,
       channel,
-      `I couldn't determine which target to use. ${result.reasoning}${getTargetCatalogNotice(catalog)}`,
+      `I couldn't determine which target to use. ${result.reasoning}${getTargetCatalogNotice(catalog)}${formatClassificationAdminNotice(result.adminNotice)}`,
       {
         thread_ts: clarificationThreadTs,
         blocks: buildTargetClarificationBlocks(
           result.reasoning,
           result.target ? [result.target, ...(result.alternatives ?? [])] : result.alternatives,
           catalog,
-          requestId
+          requestId,
+          result.adminNotice
         ),
       }
     );

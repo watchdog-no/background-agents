@@ -23,16 +23,14 @@ import {
   startingStatusBodies,
 } from "./test-helpers";
 
-const { mockVerifySlackSignature, mockGetUserInfo, mockMessagesCreate } = vi.hoisted(() => ({
+const { mockVerifySlackSignature, mockGetUserInfo, mockRequestClassification } = vi.hoisted(() => ({
   mockVerifySlackSignature: vi.fn(),
   mockGetUserInfo: vi.fn(),
-  mockMessagesCreate: vi.fn(),
+  mockRequestClassification: vi.fn(),
 }));
 
-vi.mock("@anthropic-ai/sdk", () => ({
-  default: vi.fn().mockImplementation(function () {
-    return { messages: { create: mockMessagesCreate } };
-  }),
+vi.mock("./classifier/classify-route", () => ({
+  requestSlackClassification: mockRequestClassification,
 }));
 
 vi.mock("@open-inspect/shared/slack", async () => {
@@ -84,20 +82,16 @@ describe("solo threads: untagged follow-ups from the thread's only poster", () =
     clearEnvironmentsLocalCache();
     mockVerifySlackSignature.mockResolvedValue(true);
     mockGetUserInfo.mockResolvedValue({ ok: false, error: "user_not_found" });
-    mockMessagesCreate.mockResolvedValue({
-      content: [
-        {
-          type: "tool_use",
-          id: "toolu_test",
-          name: "classify_target",
-          input: {
-            targetId: "acme/app",
-            confidence: "high",
-            reasoning: "The request applies to the available repository.",
-            alternatives: [],
-          },
-        },
-      ],
+    mockRequestClassification.mockResolvedValue({
+      ok: true,
+      provider: "anthropic",
+      model: "anthropic/claude-haiku-4-5",
+      output: {
+        targetId: "acme/app",
+        confidence: "high",
+        reasoning: "The request applies to the available repository.",
+        alternatives: [],
+      },
     });
     consoleSpies = (["log", "warn", "error"] as const).map((method) =>
       vi.spyOn(console, method).mockImplementation(() => {})

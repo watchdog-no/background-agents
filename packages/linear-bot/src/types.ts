@@ -3,13 +3,12 @@
  */
 
 import type { ControlPlaneFetcher } from "@open-inspect/shared/service-auth";
-import type { ClassificationEnv } from "@open-inspect/shared/classification";
 import { z } from "zod";
 
 /**
  * Cloudflare Worker environment bindings.
  */
-export interface Env extends ClassificationEnv {
+export interface Env {
   // KV namespace for config, runtime-token cache, and issue-to-session mapping
   LINEAR_KV: KVNamespace;
 

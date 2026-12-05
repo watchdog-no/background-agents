@@ -688,3 +688,16 @@ export async function seedSandboxAuthHash(
     );
   });
 }
+
+/**
+ * Global Slack and Linear settings saves require a classification model. Tests about other
+ * settings add the noop one (noop is connected by API key in every integration test) with this.
+ */
+export function withClassificationModel<T extends { defaults?: object }>(
+  settings: T
+): T & { defaults: { classificationModel: string } } {
+  return {
+    ...settings,
+    defaults: { classificationModel: TEST_MODELS.default, ...settings.defaults },
+  };
+}

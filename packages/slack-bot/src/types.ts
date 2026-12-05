@@ -4,7 +4,6 @@
 
 import type { ConfidenceLevel } from "@open-inspect/shared/types/repository-catalog";
 import type { ControlPlaneFetcher } from "@open-inspect/shared/service-auth";
-import type { ClassificationEnv } from "@open-inspect/shared/classification";
 import type { SlackCompletionJob } from "./completion/job";
 // targets.ts is a pure leaf (types + policy functions, no I/O), so the types
 // barrel can depend on it without a cycle.
@@ -17,7 +16,7 @@ interface SlackCompletionQueue {
 /**
  * Cloudflare Worker environment bindings.
  */
-export interface Env extends ClassificationEnv {
+export interface Env {
   // KV namespace
   SLACK_KV: KVNamespace;
 
@@ -32,7 +31,6 @@ export interface Env extends ClassificationEnv {
   CONTROL_PLANE_URL: string;
   WEB_APP_URL: string;
   DEFAULT_MODEL: string;
-  CLASSIFICATION_MODEL: string;
   APP_NAME?: string;
 
   // Secrets
@@ -70,6 +68,11 @@ export interface ClassificationResult {
   alternatives?: SlackSessionTarget[];
   needsClarification: boolean;
   source: "routing_rule" | "channel_association" | "llm";
+  /**
+   * One line for a workspace admin, already escaped for mrkdwn, set when the
+   * classification model is not configured (the control plane's 409 message).
+   */
+  adminNotice?: string;
 }
 
 export type { SlackSessionTarget } from "./targets";

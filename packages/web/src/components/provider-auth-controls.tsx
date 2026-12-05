@@ -81,6 +81,7 @@ export function ProviderAuthControls({
   accountsKnown = true,
   defaultKnown = true,
   id = `provider-auth-${provider}`,
+  helpText,
 }: {
   provider: SubscriptionProviderId;
   accounts: ModelProviderAccount[];
@@ -113,6 +114,8 @@ export function ProviderAuthControls({
   defaultKnown?: boolean;
   /** The select's element ID; set it when one page renders the picker more than once. */
   id?: string;
+  /** Replaces the note under the select (select variant), for a picker with a narrower use. */
+  helpText?: string;
 }) {
   const accountsSelectable =
     harness === undefined || harnessSupportsProviderAuth(harness, provider, "provider_account");
@@ -328,9 +331,10 @@ export function ProviderAuthControls({
         </SelectContent>
       </Select>
       <p className="text-xs text-muted-foreground">
-        {accountsSelectable
-          ? "Provider-account mode overrides this provider's API key for the session."
-          : `${getHarnessLabel(harness!)} runs ${providerName} on its API key; connected accounts need ${needsLabel || "another harness"}.`}
+        {helpText ??
+          (accountsSelectable
+            ? "Provider-account mode overrides this provider's API key for the session."
+            : `${getHarnessLabel(harness!)} runs ${providerName} on its API key; connected accounts need ${needsLabel || "another harness"}.`)}
       </p>
     </div>
   );

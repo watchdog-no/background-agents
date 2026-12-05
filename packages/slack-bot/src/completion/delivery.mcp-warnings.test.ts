@@ -96,7 +96,6 @@ function setup(
     CONTROL_PLANE_URL: "https://control-plane.test",
     WEB_APP_URL: "https://app.test",
     DEFAULT_MODEL: job.context.model,
-    CLASSIFICATION_MODEL: job.context.model,
     SLACK_BOT_TOKEN: "xoxb-test",
     SLACK_SIGNING_SECRET: "signing-secret",
     SERVICE_AUTH_SECRET: "internal-secret",
