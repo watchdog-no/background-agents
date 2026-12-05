@@ -6,7 +6,7 @@ import { RepoSecretsStore } from "../../src/db/repo-secrets";
 import { TeamSecretsStore } from "../../src/db/team-secrets";
 import { loadScopeBuildSecrets } from "../../src/image-builds/scope";
 import { createCloudflareEnv } from "../../src/cloudflare/platform";
-import { cleanD1Tables } from "./cleanup";
+import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { initSession } from "./helpers";
 import { getUserEnvVars } from "./session-do-access";
 
@@ -17,7 +17,7 @@ const key = () => env.REPO_SECRETS_ENCRYPTION_KEY!;
 
 describe("team secret resolution", () => {
   beforeEach(async () => {
-    await cleanD1Tables();
+    await cleanD1TablesWithoutProviders();
     await env.DB.prepare(
       "INSERT INTO teams (id, slug, name, created_at, updated_at) VALUES (?, ?, ?, 1, 1), (?, ?, ?, 1, 1)"
     )

@@ -264,6 +264,26 @@ export interface MigrationSkip {
   reason: MigrationSkipReason;
 }
 
+/**
+ * What happened to a provider's global legacy OAuth secrets (`OPENAI_OAUTH_*`, `XAI_OAUTH_*`):
+ * - `migrated`: connected as a subscription account (or would be, in a dry run); the secrets are
+ *   deleted
+ * - `already_connected`: the provider already has an active subscription account; left alone
+ * - `incomplete`: no OpenAI account id to bind (`OPENAI_OAUTH_ACCOUNT_ID` or the access token)
+ * - `decrypt_failed`: the refresh token could not be read
+ * - `connect_failed`: the provider refused the refresh token, or the account could not be saved
+ */
+export type LegacyOAuthMigrationOutcome =
+  "migrated" | "already_connected" | "incomplete" | "decrypt_failed" | "connect_failed";
+
+export const LEGACY_OAUTH_MIGRATION_OUTCOMES = [
+  "migrated",
+  "already_connected",
+  "incomplete",
+  "decrypt_failed",
+  "connect_failed",
+] as const satisfies readonly LegacyOAuthMigrationOutcome[];
+
 /** Result of `POST /admin/model-providers/migrate-secrets`. Never carries secret values. */
 export interface MigrationReport {
   dryRun: boolean;
@@ -274,6 +294,8 @@ export interface MigrationReport {
   deleted: Array<{ scope: MigrationScopeRef; key: string }>;
   /** Scoped values that differ from the migrated one; kept, and ignored at runtime. */
   leftovers: Array<{ scope: MigrationScopeRef; key: string }>;
+  /** Global legacy OAuth secrets turned into subscription accounts, per provider found. */
+  subscriptions?: Array<{ provider: ModelProviderId; outcome: LegacyOAuthMigrationOutcome }>;
 }
 
 const migrationScopeRefSchema = z.object({
@@ -304,6 +326,14 @@ export const migrationReportSchema: z.ZodType<MigrationReport> = z.object({
   ),
   deleted: z.array(z.object({ scope: migrationScopeRefSchema, key: z.string() })),
   leftovers: z.array(z.object({ scope: migrationScopeRefSchema, key: z.string() })),
+  subscriptions: z
+    .array(
+      z.object({
+        provider: modelProviderIdSchema,
+        outcome: z.enum(LEGACY_OAUTH_MIGRATION_OUTCOMES),
+      })
+    )
+    .optional(),
 });
 
 export const modelProviderConnectionStatusSchema = z.object({
@@ -391,10 +421,53 @@ export function isProviderConnected(status: ModelProviderConnectionStatus): bool
   return Boolean(status.subscription?.connected || status.apiKey?.configured);
 }
 
+/** Providers connected through either method, for any harness. Prefer `ProviderConnection`. */
 export function connectedProviderIds(
   statuses: readonly ModelProviderConnectionStatus[]
 ): ModelProviderId[] {
   return statuses.filter(isProviderConnected).map((status) => status.id);
+}
+
+/**
+ * How a provider can be reached right now, as returned in `providerConnections` by
+ * `GET /model-preferences`: `apiKey` when a stored API key exists, `subscription` when an active
+ * subscription account exists. Whether a harness can use the provider depends on which of the two
+ * it accepts; check it with `isProviderConnectedForHarness` (harnesses).
+ */
+export interface ProviderConnection {
+  id: ModelProviderId;
+  apiKey: boolean;
+  subscription: boolean;
+}
+
+export const providerConnectionSchema = z.object({
+  id: modelProviderIdSchema,
+  apiKey: z.boolean(),
+  subscription: z.boolean(),
+});
+
+/** Every provider that has at least one connection, from connection statuses. */
+export function providerConnectionsFromStatuses(
+  statuses: readonly ModelProviderConnectionStatus[]
+): ProviderConnection[] {
+  return statuses.filter(isProviderConnected).map((status) => ({
+    id: status.id,
+    apiKey: Boolean(status.apiKey?.configured),
+    subscription: Boolean(status.subscription?.connected),
+  }));
+}
+
+/**
+ * Parse a `providerConnections` wire value leniently: entries that are malformed or name an
+ * unknown provider are dropped. Returns undefined when the value is not an array (an older
+ * control plane), so callers can treat the connection status as unknown.
+ */
+export function parseProviderConnections(value: unknown): ProviderConnection[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.flatMap((entry) => {
+    const parsed = providerConnectionSchema.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  });
 }
 
 /** How a stored secret is shown: its fingerprint hint, else "••••" and its last 4 characters. */

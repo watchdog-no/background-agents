@@ -1,4 +1,5 @@
-import useSWR, { mutate } from "swr";
+import { useCallback } from "react";
+import useSWR, { mutate, useSWRConfig } from "swr";
 import { z } from "zod";
 import {
   modelProviderConnectionStatusSchema,
@@ -9,6 +10,7 @@ import {
   type ModelProviderId,
 } from "@open-inspect/shared/model-providers";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
+import { MODEL_PREFERENCES_KEY } from "@/hooks/use-enabled-models";
 import { browserApiFetch, type BrowserApiPath } from "@/lib/browser-api-fetch";
 
 const MODEL_PROVIDERS_KEY = "/api/model-providers";
@@ -85,11 +87,19 @@ export function useModelProviders() {
   const result = useSWR(canRead ? MODEL_PROVIDERS_KEY : null, async (path: BrowserApiPath) => {
     return (await requestJson(path, modelProvidersResponseSchema)).providers;
   });
+  const { mutate: mutateStatuses } = result;
+  const { mutate: mutateCache } = useSWRConfig();
+  // Connection changes also change which models are selectable, which every model picker reads
+  // from the model preferences' `providerConnections`; refresh both.
+  const refresh = useCallback(async () => {
+    const [statuses] = await Promise.all([mutateStatuses(), mutateCache(MODEL_PREFERENCES_KEY)]);
+    return statuses;
+  }, [mutateCache, mutateStatuses]);
   return {
     providers: (result.data ?? []) as ModelProviderConnectionStatus[],
     loading: result.isLoading,
     error: result.error,
-    refresh: result.mutate,
+    refresh,
   };
 }
 
@@ -171,6 +181,8 @@ export async function migrateProviderSecrets(options: {
     migrationReportSchema,
     { method: "POST" }
   );
-  if (!options.dryRun) await mutate(MODEL_PROVIDERS_KEY);
+  if (!options.dryRun) {
+    await Promise.all([mutate(MODEL_PROVIDERS_KEY), mutate(MODEL_PREFERENCES_KEY)]);
+  }
   return report;
 }

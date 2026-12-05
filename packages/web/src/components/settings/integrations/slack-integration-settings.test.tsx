@@ -23,21 +23,33 @@ vi.mock("@/hooks/use-current-user-authorization", () => ({
   }),
 }));
 
+const { slackModelOptions } = vi.hoisted(() => ({
+  slackModelOptions: [
+    {
+      category: "Anthropic",
+      models: [{ id: "anthropic/claude-sonnet-4-6", name: "Claude Sonnet 4.6" }],
+    },
+    {
+      category: "OpenAI",
+      models: [{ id: "openai/gpt-5.4", name: "GPT 5.4" }],
+    },
+  ],
+}));
+
 vi.mock("@/hooks/use-enabled-models", () => ({
   useEnabledModels: () => ({
     enabledModels: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.4"],
-    enabledModelOptions: [
-      {
-        category: "Anthropic",
-        models: [{ id: "anthropic/claude-sonnet-4-6", name: "Claude Sonnet 4.6" }],
-      },
-      {
-        category: "OpenAI",
-        models: [{ id: "openai/gpt-5.4", name: "GPT 5.4" }],
-      },
-    ],
+    enabledModelOptions: slackModelOptions,
+    providerConnections: undefined,
     loading: false,
   }),
+}));
+
+vi.mock("@/hooks/use-provider-accounts", () => ({
+  useProviderAccounts: () => ({ accounts: [], defaults: [], loading: false }),
+}));
+vi.mock("@/hooks/use-model-providers", () => ({
+  useModelProviders: () => ({ providers: [], loading: false }),
 }));
 
 expect.extend(matchers);
@@ -506,6 +518,31 @@ describe("SlackIntegrationSettings", () => {
         body: JSON.stringify({ settings: { agentNotificationsEnabled: false } }),
       })
     );
+  });
+
+  it("never sends provider selections from a repo override, even with global pins", async () => {
+    const user = userEvent.setup();
+    setupSWR({
+      global: {
+        defaults: {
+          agentNotificationsEnabled: true,
+          providerSelections: { anthropic: { mode: "api_key" } },
+        },
+      },
+      repos: [{ repo: "acme/web", settings: {} }],
+      availableRepos: [repo("acme/web")],
+    });
+    fetchMock.mockResolvedValue(okJson({}));
+
+    render(<SlackIntegrationSettings />);
+
+    const row = screen.getByText("acme/web").closest("div")!.parentElement!;
+    await user.click(within(row).getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: /override.*off/i }));
+    await user.click(within(row).getByRole("button", { name: /^save$/i }));
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.settings).not.toHaveProperty("providerSelections");
   });
 
   it("removing a per-repo override sends DELETE", async () => {

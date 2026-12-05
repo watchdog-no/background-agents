@@ -1,6 +1,7 @@
 // Integration settings types
 
 import { harnessIdSchema } from "../harnesses";
+import { modelProviderSelectionsSchema } from "./provider-accounts";
 import { escapeRegExp } from "../regex";
 import { z } from "zod";
 import { teamSettingsSchema } from "./teams";
@@ -68,6 +69,12 @@ export const githubBotSettingsSchema = z.strictObject({
   model: z.string().optional(),
   harness: harnessIdSchema.optional(),
   reasoningEffort: z.string().optional(),
+  /**
+   * How each provider authenticates for sessions this integration starts: a specific
+   * subscription account or API key, per provider. Unset providers use their default
+   * connection under Settings › Model Providers.
+   */
+  providerSelections: modelProviderSelectionsSchema.optional(),
   allowedTriggerUsers: z.array(z.string()).optional(),
   /**
    * Logins that may trigger the bot in addition to senders with write access, such as a GitHub
@@ -128,6 +135,12 @@ export const linearBotSettingsSchema = z.strictObject({
   harness: harnessIdSchema.optional(),
   model: z.string().optional(),
   reasoningEffort: z.string().optional(),
+  /**
+   * How each provider authenticates for sessions this integration starts: a specific
+   * subscription account or API key, per provider. Unset providers use their default
+   * connection under Settings › Model Providers.
+   */
+  providerSelections: modelProviderSelectionsSchema.optional(),
   allowUserPreferenceOverride: z.boolean().optional(),
   allowLabelModelOverride: z.boolean().optional(),
   emitToolProgressActivities: z.boolean().optional(),
@@ -543,6 +556,8 @@ export const slackGlobalSettingsSchema = slackRepoSettingsSchema.extend({
   /** Preferred harness for new sessions; see `resolveHarnessForModel`. */
   harness: harnessIdSchema.optional(),
   model: z.string().optional(),
+  /** Per-provider authentication for Slack sessions; see `githubBotSettingsSchema`. */
+  providerSelections: modelProviderSelectionsSchema.optional(),
   mentionsPolicy: z.enum(["allow", "escape", "strip"]).optional(),
   /** Ownership policy for Slack channels without a Team binding (global-only). */
   unboundChannels: slackUnboundChannelsSchema.optional(),

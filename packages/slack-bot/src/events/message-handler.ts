@@ -1,4 +1,5 @@
 import {
+  escapeMrkdwnText,
   addReaction,
   getChannelInfo,
   getMessageDetails,
@@ -68,11 +69,15 @@ import {
   type InlinePromptOptions,
 } from "@open-inspect/shared/inline-prompt-flags";
 import {
+  launchPlanFromTurn,
   resolveInlinePromptOptions,
   type ResolvedTurnPlan,
   type SessionLaunchPlan,
 } from "../inline-flags";
-import { getAuthoritativeModels, MODEL_PREFERENCES_UNAVAILABLE_MESSAGE } from "../app-home/models";
+import {
+  getAuthoritativeModelAvailability,
+  MODEL_PREFERENCES_UNAVAILABLE_MESSAGE,
+} from "../app-home/models";
 import {
   blockSoloThread,
   readThreadParticipation,
@@ -276,8 +281,8 @@ async function handleIncomingMessage(params: IncomingMessageParams): Promise<voi
     const { session: existingSession, threadTs } = admission;
     let turnPlan: ResolvedTurnPlan | undefined;
     if (hasInlineOverrides) {
-      const enabledModels = await getAuthoritativeModels(env, traceId);
-      if (!enabledModels) {
+      const availability = await getAuthoritativeModelAvailability(env, traceId);
+      if (!availability) {
         await postMessage(env.SLACK_BOT_TOKEN, channel, MODEL_PREFERENCES_UNAVAILABLE_MESSAGE, {
           thread_ts: threadTs,
         });
@@ -289,7 +294,9 @@ async function handleIncomingMessage(params: IncomingMessageParams): Promise<voi
           model: existingSession.model,
           reasoningEffort: existingSession.reasoningEffort,
         },
-        enabledModels
+        availability.enabledModels,
+        // The thread's session harness is not stored here; admission checks it.
+        { providerConnections: availability.providerConnections }
       );
       if (!resolvedTurn.ok) {
         await postMessage(env.SLACK_BOT_TOKEN, channel, resolvedTurn.error, {
@@ -389,6 +396,13 @@ async function handleIncomingMessage(params: IncomingMessageParams): Promise<voi
     // An image-only follow-up that lost every image sends no prompt; the
     // user was already told inside deliverPrompt.
     if (promptResult.reason === "no_images_delivered") return;
+    if (promptResult.reason === "provider_not_connected") {
+      // The control plane names the provider and where to connect it.
+      await postMessage(env.SLACK_BOT_TOKEN, channel, escapeMrkdwnText(promptResult.message), {
+        thread_ts: threadTs,
+      });
+      return;
+    }
     if (promptResult.reason === "harness_model_incompatible") {
       await postMessage(
         env.SLACK_BOT_TOKEN,
@@ -453,7 +467,11 @@ async function handleIncomingMessage(params: IncomingMessageParams): Promise<voi
         model: launchSettings.userPreferences.model,
         reasoningEffort: launchSettings.userPreferences.reasoningEffort,
       },
-      launchSettings.enabledModels
+      launchSettings.enabledModels,
+      {
+        providerConnections: launchSettings.providerConnections,
+        harness: launchSettings.userPreferences.harness,
+      }
     );
     if (!resolvedTurn.ok) {
       await postMessage(env.SLACK_BOT_TOKEN, channel, resolvedTurn.error, {
@@ -461,7 +479,7 @@ async function handleIncomingMessage(params: IncomingMessageParams): Promise<voi
       });
       return;
     }
-    launchPlan = { sessionDefaults: resolvedTurn.turnPlan.effective };
+    launchPlan = launchPlanFromTurn(resolvedTurn.turnPlan);
     scheduleStartingStatus(scheduleBackground, env, channel, threadTs || ts, traceId);
   }
 

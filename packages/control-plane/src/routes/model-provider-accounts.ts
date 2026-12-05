@@ -44,6 +44,7 @@ import {
   mergeProviderApiKey,
   renameProviderApiKey,
   overlayApiKeyFields,
+  providerApiKeyLookup,
   readProviderApiKey,
 } from "../db/provider-api-keys";
 import { ModelProviderAccountStore } from "../db/model-provider-accounts";
@@ -527,7 +528,7 @@ modelProviderAccountRoutes.put("/model-provider-account-defaults/:provider", ACC
       const policy = new ProviderAccountSelectionPolicy(
         new ModelProviderAccountStore(ctx.db),
         modelProviderAccountAdapterRegistry,
-        { exists: (provider, keyId) => apiKeyExists(ctx.db, provider, keyId) }
+        providerApiKeyLookup(ctx.db)
       );
       // A default may be a key or a subscription account; key-only providers have no accounts.
       const isKey = await apiKeyExists(ctx.db, parsedProvider, body.providerAccountId);
@@ -562,7 +563,7 @@ modelProviderAccountRoutes.put(
         await new ProviderAccountSelectionPolicy(
           new ModelProviderAccountStore(ctx.db),
           modelProviderAccountAdapterRegistry,
-          { exists: (provider, keyId) => apiKeyExists(ctx.db, provider, keyId) }
+          providerApiKeyLookup(ctx.db)
         ).validateApiKeyUse({ provider: parsedProvider }, body.keyId, "Default");
         await defaults.setDefaultApiKey(parsedProvider, body.keyId, ctx.principal.userId);
         return json({ default: await defaults.get(parsedProvider) });

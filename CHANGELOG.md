@@ -4,6 +4,18 @@ New features, integrations, and notable improvements to Open-Inspect — newest 
 
 ## December 4, 2026
 
+**Models only from connected providers.** Sessions, child sessions, automations, integration
+defaults, and prompts accept a model only when its provider is connected under **Settings > Model
+Providers** in a way the session's harness can use: an API key, or a subscription account the
+harness supports (OpenCode, for example, uses Anthropic only through an API key). Other models are
+refused with `provider_not_connected`.
+
+**Upgrade note (legacy OpenAI and xAI OAuth).** Global `OPENAI_OAUTH_*` and `XAI_OAUTH_*` secrets do
+not count as a connection, so OpenAI and xAI sessions and automation runs on them are refused after
+this upgrade. Run the migration in **Settings > Migrations** (**Preview** first): it turns global
+legacy OAuth secrets into subscription accounts and deletes the secrets. Repository and environment
+scoped OAuth secrets are not migrated; reconnect those accounts under Model Providers.
+
 **Connect LLM providers in Settings.** Connect each model provider with a subscription or an API key
 under **Settings > Model Providers**. See
 [Model providers](packages/docs/content/docs/models/provider-accounts.mdx).

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { env } from "cloudflare:test";
 import { encryptToken } from "../../src/auth/crypto";
 import { resolveSessionProviderAuth } from "../../src/session/provider-account-resolution";
-import { cleanD1Tables } from "./cleanup";
+import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { serviceFetch } from "./helpers";
 
 /**
@@ -46,7 +46,7 @@ async function openai(harness: "codex" | "opencode", unattended: boolean) {
 }
 
 describe("legacy unattended_mode api_key default awaiting its first key", () => {
-  beforeEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
 
   it("keeps the subscription for interactive sessions and sends unattended ones to the API key", async () => {
     await seedLegacyDefault();

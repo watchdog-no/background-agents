@@ -369,6 +369,56 @@ describe("ProviderAuthControls harness capabilities", () => {
     expect(screen.getByRole("combobox")).toHaveTextContent("API key (not connected)");
   });
 
+  it("leaves out connections the harness cannot use with hideUnusable", () => {
+    render(
+      <ProviderAuthControls
+        provider="anthropic"
+        harness="opencode"
+        hideUnusable
+        accounts={[anthropicAccount]}
+        apiKey={keyStatus}
+        defaultValue={accountDefault}
+        onChange={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole("combobox"));
+    expect(
+      screen.queryByRole("option", { name: "My Claude account (needs Claude Agent)" })
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    cleanup();
+
+    render(
+      <ProviderAuthControls
+        provider="anthropic"
+        harness="claude"
+        hideUnusable
+        accounts={[anthropicAccount]}
+        apiKey={{ configured: false }}
+        defaultValue={accountDefault}
+        onChange={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole("combobox"));
+    expect(screen.queryByRole("option", { name: /API key/ })).not.toBeInTheDocument();
+    cleanup();
+
+    // A saved selection that is no longer usable stays visible.
+    render(
+      <ProviderAuthControls
+        provider="anthropic"
+        harness="claude"
+        hideUnusable
+        accounts={[anthropicAccount]}
+        apiKey={{ configured: false }}
+        defaultValue={accountDefault}
+        value={{ mode: "api_key" }}
+        onChange={vi.fn()}
+      />
+    );
+    expect(screen.getByRole("combobox")).toHaveTextContent("API key (not connected)");
+  });
+
   it("explains in the menu when only the API key is usable", async () => {
     render(
       <ProviderAuthControls

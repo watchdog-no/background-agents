@@ -41,7 +41,8 @@ export function GitHubIntegrationSettings() {
   const { data: repoSettingsData, isLoading: repoSettingsLoading } =
     useSWR<RepoListResponse>(REPO_SETTINGS_KEY);
   const { data: reposData } = useSWR<ReposResponse>("/api/repos");
-  const { enabledModelOptions } = useEnabledModels();
+  // Pickers offer enabled models whose provider the level's harness can reach.
+  const { enabledModelOptions, providerConnections } = useEnabledModels();
 
   if (globalLoading || repoSettingsLoading) {
     return <IntegrationSettingsSkeleton />;
@@ -86,6 +87,7 @@ export function GitHubIntegrationSettings() {
           settings={settings}
           availableRepos={availableRepos}
           enabledModelOptions={enabledModelOptions}
+          providerConnections={providerConnections}
         />
       </fieldset>
 
@@ -98,6 +100,7 @@ export function GitHubIntegrationSettings() {
             overrides={repoOverrides}
             availableRepos={availableRepos}
             enabledModelOptions={enabledModelOptions}
+            providerConnections={providerConnections}
             defaultAutoReviewOnOpen={defaultAutoReviewOnOpen}
             defaultAutofix={defaultAutofix}
             defaultHarness={settings?.defaults?.harness ?? null}

@@ -49,6 +49,8 @@ export SMOKE_APP_PORT="$APP_PORT" SMOKE_FAKE_MODAL_PORT="$FAKE_MODAL_PORT"
 export SMOKE_OBJECT_STORE_PORT="${SMOKE_OBJECT_STORE_PORT:-9000}"
 # Beside the driver so `ws` resolves from the repository's node_modules.
 DRIVER_BUNDLE="$REPO_ROOT/packages/control-plane/test/smoke/run-smoke.bundle.mjs"
+# Self-contained; copied into the app container, which runs it.
+OWNER_SEED_BUNDLE="$(mktemp -t compose-smoke-owner.XXXXXX)"
 LOG_DIR="${SMOKE_LOG_DIR:-$REPO_ROOT/smoke-logs}"
 FAILED=0
 
@@ -70,7 +72,7 @@ cleanup() {
     "${COMPOSE[@]}" logs --no-color --tail 60 app || true
   fi
   "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
-  rm -f "$ENV_FILE" "$DRIVER_BUNDLE"
+  rm -f "$ENV_FILE" "$DRIVER_BUNDLE" "$OWNER_SEED_BUNDLE"
 }
 trap cleanup EXIT
 
@@ -112,8 +114,15 @@ IMAGE_CALLBACK_TOKEN_PEPPER=$(key)
 SERVICE_AUTH_SECRET_SLACK_BOT=$(key)
 UNSAFE_ALLOW_ALL_USERS=true
 
+# The Owner who connects the noop provider is a browser login forwarded by the
+# web service. Browser auth needs a configured sign-in provider to start; nobody
+# signs in through it, since the smoke seeds the login (seed-owner-session.ts).
+SERVICE_AUTH_SECRET_WEB=$(key)
+GITHUB_CLIENT_ID=compose-smoke-unused
+GITHUB_CLIENT_SECRET=compose-smoke-unused
+
 # The stand-in sandbox calls no model provider, so the session runs on the noop
-# provider, which needs no stored API key.
+# provider, which the Owner connects with an arbitrary API key.
 ENABLE_NOOP_PROVIDER=true
 
 SANDBOX_PROVIDER=modal
@@ -152,10 +161,33 @@ log "building and starting the stack"
 # ---------------------------------------------------------------------------
 
 log "session round-trip"
-# Read the one value the driver signs with, rather than sourcing the file:
+# Read the values the driver signs with, rather than sourcing the file:
 # several of its values contain spaces.
 SERVICE_AUTH_SECRET_SLACK_BOT="$(grep '^SERVICE_AUTH_SECRET_SLACK_BOT=' "$ENV_FILE" | cut -d= -f2-)"
-export SERVICE_AUTH_SECRET_SLACK_BOT
+SERVICE_AUTH_SECRET_WEB="$(grep '^SERVICE_AUTH_SECRET_WEB=' "$ENV_FILE" | cut -d= -f2-)"
+export SERVICE_AUTH_SECRET_SLACK_BOT SERVICE_AUTH_SECRET_WEB
+
+# Provider administration takes a human Owner's browser login, and the smoke has
+# no identity provider to sign in through. Seed one into the app's own store,
+# the way the authenticated preview does, by running the seed inside the app
+# container with the app's configuration. The image ships no sources, so the
+# seed goes in as one bundle.
+npx --no-install esbuild packages/control-plane/test/smoke/seed-owner-session.ts \
+  --bundle --platform=node --format=esm --target=node24 --external:node:* \
+  --banner:js="import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" \
+  --outfile="$OWNER_SEED_BUNDLE" --log-level=warning || fail "could not bundle the Owner seed"
+# mktemp's file is private to this user; the app runs as another one. The
+# bundle is code only, no secrets.
+chmod 644 "$OWNER_SEED_BUNDLE"
+"${COMPOSE[@]}" cp "$OWNER_SEED_BUNDLE" app:/tmp/seed-owner-session.mjs >/dev/null ||
+  fail "could not copy the Owner seed into the app container"
+OWNER_SEED_OUTPUT="$("${COMPOSE[@]}" exec -T app node /tmp/seed-owner-session.mjs)" ||
+  fail "could not seed the Owner's login"
+SMOKE_OWNER_COOKIE="$(node -e '
+  const line = process.argv[1].trim().split("\n").pop();
+  process.stdout.write(JSON.parse(line).cookieHeader);
+' "$OWNER_SEED_OUTPUT")" || fail "the Owner seed printed no login: $OWNER_SEED_OUTPUT"
+export SMOKE_OWNER_COOKIE
 
 # The driver signs with the shared package's own sig1 implementation rather
 # than a second copy of the format. That package ships extensionless ESM

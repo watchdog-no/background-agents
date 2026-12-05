@@ -116,6 +116,15 @@ describe("migrateProviderSecrets", () => {
     expect(lastCall().path).toBe("/api/admin/model-providers/migrate-secrets");
   });
 
+  it("keeps the legacy OAuth subscription outcomes", async () => {
+    const subscriptions = [{ provider: "openai", outcome: "connect_failed" }];
+    vi.mocked(browserApiFetch).mockResolvedValue(Response.json({ ...report, subscriptions }));
+    await expect(migrateProviderSecrets({ dryRun: true })).resolves.toEqual({
+      ...report,
+      subscriptions,
+    });
+  });
+
   it("surfaces the API error message", async () => {
     vi.mocked(browserApiFetch).mockResolvedValue(
       Response.json({ error: "Forbidden" }, { status: 403 })

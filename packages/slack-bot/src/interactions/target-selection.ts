@@ -30,7 +30,7 @@ import { targetId, type SlackSessionTarget } from "../targets";
 import type { BackgroundTaskScheduler, Env } from "../types";
 import { resolveSlackActorIdentity } from "../user-identity";
 import { hasInlinePromptOptions } from "@open-inspect/shared/inline-prompt-flags";
-import { resolveInlinePromptOptions } from "../inline-flags";
+import { launchPlanFromTurn, resolveInlinePromptOptions } from "../inline-flags";
 
 const log = createLogger("target-selection");
 
@@ -163,8 +163,7 @@ export async function handleTargetSelection(
       : undefined;
   // `turnPlan` is the pre-`launchPlan` field, still read so a clarification
   // stored before this deploy keeps its model choice.
-  let resolvedLaunchPlan =
-    launchPlan ?? (turnPlan ? { sessionDefaults: turnPlan.effective } : undefined);
+  let resolvedLaunchPlan = launchPlan ?? (turnPlan ? launchPlanFromTurn(turnPlan) : undefined);
   let launchSettings: SlackLaunchSettings | undefined;
   if (
     !resolvedLaunchPlan &&
@@ -186,7 +185,11 @@ export async function handleTargetSelection(
     const resolvedTurn = resolveInlinePromptOptions(
       legacyInlinePromptOptions,
       launchSettings.userPreferences,
-      launchSettings.enabledModels
+      launchSettings.enabledModels,
+      {
+        providerConnections: launchSettings.providerConnections,
+        harness: launchSettings.userPreferences.harness,
+      }
     );
     if (!resolvedTurn.ok) {
       await postMessage(env.SLACK_BOT_TOKEN, channel, resolvedTurn.error, {
@@ -194,7 +197,7 @@ export async function handleTargetSelection(
       });
       return;
     }
-    resolvedLaunchPlan = { sessionDefaults: resolvedTurn.turnPlan.effective };
+    resolvedLaunchPlan = launchPlanFromTurn(resolvedTurn.turnPlan);
   }
   const target = await resolveTargetValue(env, selectedValue, traceId, channel, userId);
   if (!target) {

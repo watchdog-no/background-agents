@@ -174,7 +174,12 @@ function SessionContent({
     reasoningEffort,
     loadingEnabledModels,
     sessionState?.status ?? DEFAULT_SESSION_STATUS,
-    ready && capabilities.collaborate && !sessionState?.budgetExhausted && !sandboxBlockReason,
+    // Gates the send shortcut as well as the button, so it matches `sendBlocked` below.
+    ready &&
+      capabilities.collaborate &&
+      !sessionState?.budgetExhausted &&
+      !sandboxBlockReason &&
+      modelAvailability.status !== "unavailable",
     shortcuts["send-prompt"]
   );
   const [cancellingPromptIds, setCancellingPromptIds] = useState<ReadonlySet<string>>(new Set());
@@ -670,7 +675,12 @@ function useSessionListActions(sessionId: string) {
 function useModelSelection(sessionState: SessionState, harness: HarnessId) {
   const [modelPreferenceDraft, setModelPreferenceDraft] = useState<ModelPreference | null>(null);
 
-  const { enabledModels, enabledModelOptions, loading: loadingEnabledModels } = useEnabledModels();
+  const {
+    enabledModels,
+    enabledModelOptions,
+    providerConnections,
+    loading: loadingEnabledModels,
+  } = useEnabledModels();
   const sessionModel = sessionState?.model ?? DEFAULT_MODEL;
   const sessionReasoningEffort =
     sessionState?.reasoningEffort ?? getHarnessReasoningConfig(harness, sessionModel)?.default;
@@ -689,9 +699,16 @@ function useModelSelection(sessionState: SessionState, harness: HarnessId) {
         },
         enabledModels,
         enabledModelOptions,
+        providerConnections,
+        // A session whose provider was disconnected keeps its model and says why it cannot send,
+        // rather than silently continuing on another provider. The picker lists only reachable
+        // models, so this holds only the session's model (also through an effort change) or a
+        // pick whose provider was disconnected since.
+        holdUnconnectedPreference: true,
         loading: loadingEnabledModels,
       }),
     [
+      providerConnections,
       enabledModelOptions,
       enabledModels,
       harness,

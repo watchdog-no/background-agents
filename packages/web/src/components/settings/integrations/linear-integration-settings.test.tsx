@@ -45,8 +45,18 @@ vi.mock("@/hooks/use-current-user-authorization", () => ({
   }),
 }));
 vi.mock("@/hooks/use-enabled-models", () => ({
-  useEnabledModels: () => ({ enabledModelOptions: modelOptions }),
+  useEnabledModels: () => ({
+    enabledModelOptions: modelOptions,
+    providerConnections: undefined,
+  }),
 }));
+vi.mock("@/hooks/use-provider-accounts", () => ({
+  useProviderAccounts: () => ({ accounts: [], defaults: [], loading: false }),
+}));
+vi.mock("@/hooks/use-model-providers", () => ({
+  useModelProviders: () => ({ providers: [], loading: false }),
+}));
+
 vi.mock("@/lib/browser-api-fetch", () => ({ browserApiFetch: vi.fn() }));
 vi.mock("swr", () => ({ default: useSWRMock, mutate: mutateMock }));
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
@@ -415,6 +425,40 @@ describe("LinearIntegrationSettings harness", () => {
     expect(body.settings.defaults).not.toHaveProperty("reasoningEffort");
   });
 
+  it("saves global pins, dropping one the new harness does not run", async () => {
+    const user = userEvent.setup();
+    setupSWR({
+      settings: {
+        defaults: {
+          providerSelections: { openai: { mode: "api_key" }, anthropic: { mode: "api_key" } },
+        },
+      },
+    });
+    vi.mocked(browserApiFetch).mockResolvedValue(Response.json({ ok: true }));
+    render(<LinearIntegrationSettings />);
+
+    // Unrelated edit on OpenCode: both pins are kept.
+    await user.click(screen.getByRole("checkbox", { name: "Allow user model preferences" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(browserApiFetch).toHaveBeenCalledTimes(1));
+    expect(
+      JSON.parse(String(vi.mocked(browserApiFetch).mock.calls[0][1]?.body)).settings.defaults
+        .providerSelections
+    ).toEqual({ openai: { mode: "api_key" }, anthropic: { mode: "api_key" } });
+
+    // Claude Agent does not run OpenAI, so that pin is not saved.
+    await user.click(screen.getByRole("combobox", { name: "Agent harness" }));
+    await user.click(await screen.findByRole("option", { name: "Claude Agent" }));
+    await user.click(screen.getByRole("combobox", { name: "Default model" }));
+    await user.click(await screen.findByRole("option", { name: "Claude Sonnet 4.6" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(browserApiFetch).toHaveBeenCalledTimes(2));
+    expect(
+      JSON.parse(String(vi.mocked(browserApiFetch).mock.calls[1][1]?.body)).settings.defaults
+        .providerSelections
+    ).toEqual({ anthropic: { mode: "api_key" } });
+  });
+
   it("offers Codex reasoning efforts for global defaults", async () => {
     const user = userEvent.setup();
     setupSWR({
@@ -458,6 +502,34 @@ describe("LinearIntegrationSettings harness", () => {
     await waitFor(() => expect(mutateMock).toHaveBeenCalledWith(repoKey));
     const body = JSON.parse(String(vi.mocked(browserApiFetch).mock.calls[0][1]?.body));
     expect(body.settings).toMatchObject({ harness: "opencode", model: "openai/gpt-6-sol" });
+  });
+
+  it("sends repo selections only when overriding, and reloads a stored {} as an override", async () => {
+    const user = userEvent.setup();
+    setupSWR({
+      settings: { defaults: {} },
+      overrides: [{ repo: "acme/web", settings: { providerSelections: {} } }],
+    });
+    vi.mocked(browserApiFetch).mockResolvedValue(Response.json({ ok: true }));
+    render(<LinearIntegrationSettings />);
+    const row = screen.getByText("acme/web").parentElement!;
+    const auth = within(row).getByRole("combobox", { name: "Authentication" });
+    expect(auth).toHaveTextContent("Override authentication");
+
+    await user.click(within(row).getByRole("checkbox", { name: "Tool updates" }));
+    await user.click(within(row).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(browserApiFetch).toHaveBeenCalledTimes(1));
+    expect(
+      JSON.parse(String(vi.mocked(browserApiFetch).mock.calls[0][1]?.body)).settings
+    ).toMatchObject({ providerSelections: {} });
+
+    await user.click(auth);
+    await user.click(await screen.findByRole("option", { name: "Use global authentication" }));
+    await user.click(within(row).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(browserApiFetch).toHaveBeenCalledTimes(2));
+    expect(
+      JSON.parse(String(vi.mocked(browserApiFetch).mock.calls[1][1]?.body)).settings
+    ).not.toHaveProperty("providerSelections");
   });
 
   it.each([undefined, "anthropic/claude-sonnet-4-6", "openai/gpt-6-sol"])(

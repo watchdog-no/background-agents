@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GitHubSourceControlProvider } from "../../src/source-control/providers/github-provider";
 import { cleanD1Tables } from "./cleanup";
@@ -28,7 +29,7 @@ async function createSession(githubReview: boolean): Promise<string> {
     actor: BOT_ACTOR,
     body: JSON.stringify({
       title: "GitHub: PR #42",
-      model: "anthropic/claude-haiku-4-5",
+      model: TEST_MODELS.default,
       repoOwner: "acme",
       repoName: "web-app",
       githubReview,

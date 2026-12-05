@@ -279,6 +279,7 @@ describe("session scope routes", () => {
 
       const defaultResponse = await request("/sessions", "POST", {
         title: "Team default",
+        model: TEST_MODELS.default,
         teamId: team.id,
       });
       expect(defaultResponse.status).toBe(201);
@@ -296,6 +297,7 @@ describe("session scope routes", () => {
 
       const privateResponse = await request("/sessions", "POST", {
         title: "Explicitly private",
+        model: TEST_MODELS.default,
         teamId: team.id,
         visibility: "private",
       });

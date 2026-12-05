@@ -32,6 +32,21 @@ describe("migrate provider secrets BFF route", () => {
     );
   });
 
+  it("relays the report unchanged, including legacy OAuth subscriptions", async () => {
+    const report = {
+      dryRun: true,
+      migrated: [],
+      skipped: [],
+      conflicts: [],
+      deleted: [{ scope: { kind: "global" }, key: "XAI_OAUTH_REFRESH_TOKEN" }],
+      leftovers: [{ scope: { kind: "repo", id: "acme/web" }, key: "XAI_OAUTH_REFRESH_TOKEN" }],
+      subscriptions: [{ provider: "xai", outcome: "migrated" }],
+    };
+    vi.mocked(controlPlaneUserFetch).mockResolvedValue(Response.json(report));
+    const response = await post("?dryRun=true");
+    expect(await response.json()).toEqual(report);
+  });
+
   it("forwards dryRun and drops other query parameters", async () => {
     await post("?dryRun=true&other=1");
     expect(vi.mocked(controlPlaneUserFetch).mock.calls[0][0]).toBe(

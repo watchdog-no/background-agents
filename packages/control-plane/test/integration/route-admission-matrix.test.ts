@@ -145,6 +145,17 @@ async function createReadySession(): Promise<string> {
   return sessionName;
 }
 
+/**
+ * Creating a session needs a model whose provider is connected; with an empty body it would fall
+ * back to the default model and be refused, hiding whether the owner was admitted.
+ */
+function ownerRequestBody(route: RouteContract): string {
+  if (route.method === "POST" && route.path === "/sessions") {
+    return JSON.stringify({ model: TEST_MODELS.default });
+  }
+  return "{}";
+}
+
 async function bodyText(response: Response): Promise<string> {
   return response.text();
 }
@@ -239,7 +250,7 @@ describe("route admission matrix", { timeout: MATRIX_TIMEOUT_MS }, () => {
       const response = await serviceFetch(url, {
         method: route.method,
         redirect: "manual",
-        ...(isMutation(route) ? { body: "{}" } : {}),
+        ...(isMutation(route) ? { body: ownerRequestBody(route) } : {}),
       });
       const identity = `${route.method} ${route.path}`;
       observed.push(`${identity} ${outcome("owner", response.status)}`);

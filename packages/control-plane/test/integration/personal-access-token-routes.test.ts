@@ -265,7 +265,7 @@ describe("creating a session with a token", () => {
 
     const response = await withToken(token, "/sessions", {
       method: "POST",
-      body: { title: "From a token" },
+      body: { title: "From a token", model: TEST_MODELS.default },
     });
     expect(response.status).toBe(201);
     const { sessionId } = await response.json<{ sessionId: string }>();
@@ -306,7 +306,7 @@ describe("creating a session with a token", () => {
     const selectionFor = async (grant: PermissionId[]) => {
       const response = await withToken(await issueToken(OWNER, grant), "/sessions", {
         method: "POST",
-        body: { title: "Memory", includePersonalMemories: true },
+        body: { title: "Memory", includePersonalMemories: true, model: TEST_MODELS.default },
       });
       expect(response.status).toBe(201);
       const { sessionId } = await response.json<{ sessionId: string }>();
@@ -396,7 +396,7 @@ describe("creating a session with a token", () => {
       joinPolicy: "invite_only",
     });
     const token = await issueToken(OWNER, ["sessions.create"]);
-    const body = { title: "Team work", teamId: team.id };
+    const body = { title: "Team work", teamId: team.id, model: TEST_MODELS.default };
 
     await expectRefusal(
       await withToken(token, "/sessions", { method: "POST", body }),
@@ -487,7 +487,12 @@ describe("prompting a session with a token", () => {
 
       const created = await withTokenIn(mode, token, "/sessions", {
         method: "POST",
-        body: { title: "Team hand-off", teamId: team.id, visibility: "team" },
+        body: {
+          title: "Team hand-off",
+          teamId: team.id,
+          visibility: "team",
+          model: TEST_MODELS.default,
+        },
       });
       expect(created.status).toBe(201);
       const { sessionId } = await created.json<{ sessionId: string }>();
@@ -594,6 +599,7 @@ describe("automations with a token", () => {
         instructions: "Triage new issues",
         scheduleCron: "0 9 * * *",
         scheduleTz: "UTC",
+        model: TEST_MODELS.default,
       },
     });
     expect(response.status).toBe(201);
@@ -624,6 +630,7 @@ describe("automations with a token", () => {
       instructions: "Run tests",
       scheduleCron: "0 9 * * *",
       scheduleTz: "UTC",
+      model: TEST_MODELS.default,
       environmentIds: ["env_token_target"],
     };
     const withoutUse = await issueToken(OWNER, ["automations.create", "sessions.create"]);

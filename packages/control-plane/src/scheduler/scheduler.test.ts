@@ -24,6 +24,21 @@ import type * as SessionAdmissionModule from "../authorization/session-admission
 import type { ManualTriggerRequester } from "./contracts";
 import type { GitHubEnrichment } from "../session/identity";
 
+// Every provider counts as connected unless a test says otherwise.
+const connectionStatusMocks = vi.hoisted(() => ({
+  getProviderConnections: vi.fn(async () =>
+    (await import("@open-inspect/shared/model-providers")).MODEL_PROVIDERS.map((provider) => ({
+      id: provider.id,
+      apiKey: true,
+      subscription: false,
+    }))
+  ),
+}));
+vi.mock("../model-providers/connection-status", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getProviderConnections: connectionStatusMocks.getProviderConnections,
+}));
+
 /** A person firing from the browser, with only their live role bounding the run. */
 function asPerson(
   userId: string,

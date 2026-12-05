@@ -6,6 +6,7 @@
  */
 
 import { createExecutionContext, env } from "cloudflare:test";
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1031,8 +1032,14 @@ describe("OAuth step-up", () => {
       for (const [name, args] of [
         ["list_models", {}],
         ["list_session_targets", {}],
-        ["create_session", { prompt: "Start", repo_owner: "acme", repo_name: "web" }],
-        ["create_session", { prompt: "Start", environment_id: "env_1" }],
+        [
+          "create_session",
+          { prompt: "Start", repo_owner: "acme", repo_name: "web", model: TEST_MODELS.default },
+        ],
+        [
+          "create_session",
+          { prompt: "Start", environment_id: "env_1", model: TEST_MODELS.default },
+        ],
       ] as const) {
         const response = await callTool(stepped, name, args);
         expect(response.status, name).toBe(200);

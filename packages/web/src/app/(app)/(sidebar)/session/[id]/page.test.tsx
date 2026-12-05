@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SessionSnapshot } from "@open-inspect/shared/types/server-messages";
 import type { SessionDiffState } from "@open-inspect/shared/types/session-diffs";
+import type { ProviderConnection } from "@open-inspect/shared/model-providers";
 import { SafeMarkdown } from "@/components/safe-markdown";
 import { resolveSessionCapabilities } from "@/lib/session-capabilities";
 import SessionPage from "./page";
@@ -25,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   snapshot: null as SessionSnapshot | null,
   mobile: false,
   enabledModels: [] as string[],
+  providerConnections: undefined as ProviderConnection[] | undefined,
 }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -58,6 +60,7 @@ vi.mock("@/hooks/use-enabled-models", () => ({
   useEnabledModels: () => ({
     enabledModels: mocks.enabledModels,
     enabledModelOptions: [],
+    providerConnections: mocks.providerConnections,
     loading: false,
   }),
 }));
@@ -117,6 +120,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.mobile = false;
   mocks.enabledModels = [];
+  mocks.providerConnections = undefined;
   mocks.diffState = null;
   mocks.snapshot = {
     session: {
@@ -229,6 +233,30 @@ it.each([undefined, "high"])(
     expect(mocks.prompt.mock.lastCall?.[4]).toBe("low");
     act(() => mocks.composer.mock.lastCall?.[0].model.onReasoningEffortChange("max"));
     expect(mocks.prompt.mock.lastCall?.[4]).toBe("max");
+  }
+);
+
+it.each([
+  ["blocks", "noop", false],
+  ["allows", "anthropic", true],
+] as const)(
+  "%s the send shortcut for an Anthropic session model when %s is connected",
+  (_verb, connected, canSubmit) => {
+    mocks.enabledModels = ["anthropic/claude-haiku-4-5"];
+    mocks.providerConnections = [{ id: connected, apiKey: true, subscription: false }];
+    Object.assign(mocks.snapshot!.session, {
+      harness: "opencode",
+      model: "anthropic/claude-haiku-4-5",
+    });
+    mocks.socket.mockReturnValue({
+      ...mocks.socket(),
+      ready: true,
+      capabilities: { ...mocks.socket().capabilities, collaborate: true },
+    });
+    render(<SessionPage />);
+    // The hook's `canSubmit` gates both the button and the keyboard shortcut.
+    expect(mocks.prompt.mock.lastCall?.[7]).toBe(canSubmit);
+    expect(mocks.composer.mock.lastCall?.[0].prompt.sendBlocked).toBe(!canSubmit);
   }
 );
 

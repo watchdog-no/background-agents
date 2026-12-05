@@ -113,6 +113,8 @@ const required = [
   "packages/control-plane/test/smoke/run-smoke.mjs",
   "packages/control-plane/test/smoke/fake-modal-host.mjs",
   "packages/control-plane/test/smoke/new-fixture.json",
+  "packages/control-plane/test/smoke/seed-owner-session.ts",
+  "packages/control-plane/test/support/browser-session.ts",
   "scripts/compose-smoke.sh",
   "scripts/compose-smoke-paths.test.mjs",
   ".github/workflows/compose-smoke.yml",

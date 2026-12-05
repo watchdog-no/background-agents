@@ -1,6 +1,6 @@
 import { SELF, env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanD1Tables } from "./cleanup";
+import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { initNamedSession, seedSandboxAuth, serviceFetch } from "./helpers";
 import { ProviderCredentialStore } from "../../src/db/provider-account-credentials";
 import { GlobalSecretsStore } from "../../src/db/global-secrets";
@@ -19,8 +19,8 @@ function expectPrivateNoStore(response: Response): void {
 }
 
 describe("provider account management routes", () => {
-  beforeEach(cleanD1Tables);
-  afterEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
+  afterEach(cleanD1TablesWithoutProviders);
 
   it("requires a human principal and marks even auth failures private/no-store", async () => {
     const response = await SELF.fetch("https://test.local/model-provider-accounts");
@@ -340,8 +340,8 @@ describe("provider account management routes", () => {
 });
 
 describe("provider account sandbox broker route", () => {
-  beforeEach(cleanD1Tables);
-  afterEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
+  afterEach(cleanD1TablesWithoutProviders);
 
   it("is sandbox-only and applies no-store to every outcome", async () => {
     const sessionName = `provider-broker-${Date.now()}`;

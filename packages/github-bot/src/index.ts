@@ -179,6 +179,9 @@ const COMMENTED_SKIP_REASONS: ReadonlySet<string> = new Set([
   "invalid_inline_flags",
   "model_preferences_unavailable",
   "harness_model_incompatible",
+  "no_selectable_model",
+  "provider_not_connected",
+  "provider_selection_unavailable",
 ]);
 
 async function handleWebhook(

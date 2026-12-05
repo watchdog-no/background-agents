@@ -2,7 +2,7 @@ import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it, vi } from "vitest";
 import type { Logger } from "../../../logger";
 import { MessagesHandler } from "./messages.handler";
-import { SandboxPromptBlockedError } from "../../message-queue";
+import { PromptModelRefusedError, SandboxPromptBlockedError } from "../../message-queue";
 import type { MessageService } from "../../services/message.service";
 import { MAX_WEB_PROMPT_CHARS } from "@open-inspect/shared/types/prompts";
 
@@ -53,6 +53,39 @@ describe("MessagesHandler", () => {
       error: "Start a new session to continue.",
     });
   });
+  it.each([
+    {
+      refusal: {
+        code: "provider_not_connected" as const,
+        message: "Anthropic is not connected.",
+        provider: "anthropic" as const,
+      },
+      body: {
+        error: "Anthropic is not connected.",
+        code: "provider_not_connected",
+        provider: "anthropic",
+      },
+    },
+    {
+      refusal: { code: "HARNESS_MODEL_INCOMPATIBLE" as const, message: "Cannot run." },
+      body: { error: "Cannot run.", code: "HARNESS_MODEL_INCOMPATIBLE" },
+    },
+  ])("answers a $refusal.code model refusal with 400", async ({ refusal, body }) => {
+    const { handler, messageService, log } = createHandler();
+    vi.mocked(messageService.enqueuePrompt).mockRejectedValue(new PromptModelRefusedError(refusal));
+
+    const response = await handler.enqueuePrompt(
+      new Request("http://internal/internal/prompt", {
+        method: "POST",
+        body: JSON.stringify({ content: "Continue", authorId: "user-1", source: "web" }),
+      }),
+      log
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual(body);
+  });
+
   it("enqueues prompt and returns queued response", async () => {
     const { handler, messageService, log } = createHandler();
     vi.mocked(messageService.enqueuePrompt).mockResolvedValue({

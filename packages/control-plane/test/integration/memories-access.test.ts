@@ -227,7 +227,7 @@ describe("memory shared-scope authorization", () => {
     const created = await request(
       "/sessions",
       "POST",
-      { repoOwner: repo.repoOwner, repoName: repo.repoName },
+      { repoOwner: repo.repoOwner, repoName: repo.repoName, model: TEST_MODELS.default },
       OUTSIDER
     );
     expect(created.status).toBe(201);
@@ -250,7 +250,7 @@ describe("memory shared-scope authorization", () => {
     ]);
     const record = await createRecord(devPartition);
     const target = { environmentId: "dev", teamId: "engineering" };
-    const created = await request("/sessions", "POST", target);
+    const created = await request("/sessions", "POST", { ...target, model: TEST_MODELS.default });
     expect(created.status).toBe(201);
     const { sessionId } = await created.json<{ sessionId: string }>();
     const pinned = (

@@ -5,6 +5,7 @@ import {
   getModelProvider,
   MODEL_PROVIDERS,
   type CredentialField,
+  type LegacyOAuthMigrationOutcome,
   type MigrationReport,
   type MigrationScopeRef,
   type MigrationSkipReason,
@@ -36,6 +37,27 @@ const SKIP_REASONS: Record<MigrationSkipReason, string> = {
   decrypt_failed: "could not be decrypted",
 };
 
+/** Legacy scoped OAuth secrets (OPENAI_OAUTH_*, XAI_OAUTH_*) that become subscription accounts. */
+const LEGACY_OAUTH_KEY_PATTERN = /^(OPENAI|XAI)_OAUTH_/;
+
+/** What happened to a provider's global legacy OAuth secrets; dry runs say what would happen. */
+function subscriptionOutcomeLabel(outcome: LegacyOAuthMigrationOutcome, dryRun: boolean): string {
+  switch (outcome) {
+    case "migrated":
+      return dryRun
+        ? "would be connected as a subscription account, then its secrets deleted"
+        : "connected as a subscription account; its secrets were deleted";
+    case "already_connected":
+      return "already has a subscription account; secrets left in place";
+    case "incomplete":
+      return "missing the refresh token or account ID; secrets left in place";
+    case "decrypt_failed":
+      return "could not be decrypted; secrets left in place";
+    case "connect_failed":
+      return "the refresh token was refused; secrets kept. Connect the account under Model Providers";
+  }
+}
+
 function providerName(id: ModelProviderId): string {
   return getModelProvider(id)?.displayName ?? id;
 }
@@ -59,7 +81,8 @@ function isEmpty(report: MigrationReport): boolean {
     report.skipped.length === 0 &&
     report.conflicts.length === 0 &&
     report.deleted.length === 0 &&
-    report.leftovers.length === 0
+    report.leftovers.length === 0 &&
+    (report.subscriptions ?? []).length === 0
   );
 }
 
@@ -89,6 +112,15 @@ function MigrationReportView({ report }: { report: MigrationReport }) {
                 <li key={provider}>
                   {providerName(provider)}:{" "}
                   {sources.map((s) => `${s.envVar} from ${scopeLabel(s.scope)}`).join(", ")}
+                </li>
+              ))}
+            </ReportList>
+          )}
+          {report.subscriptions && report.subscriptions.length > 0 && (
+            <ReportList title="Subscription accounts from legacy OAuth secrets">
+              {report.subscriptions.map(({ provider, outcome }) => (
+                <li key={provider}>
+                  {providerName(provider)}: {subscriptionOutcomeLabel(outcome, dryRun)}
                 </li>
               ))}
             </ReportList>
@@ -125,7 +157,10 @@ function MigrationReportView({ report }: { report: MigrationReport }) {
             <ReportList title="Left in place">
               {report.leftovers.map(({ scope, key }) => (
                 <li key={`${scopeLabel(scope)}:${key}`}>
-                  {key} ({scopeLabel(scope)}): kept, ignored at runtime
+                  {key} ({scopeLabel(scope)}):{" "}
+                  {LEGACY_OAUTH_KEY_PATTERN.test(key)
+                    ? "not migrated, it may belong to a different account. Review it, and connect that account under Model Providers if needed"
+                    : "kept, ignored at runtime"}
                 </li>
               ))}
             </ReportList>
@@ -168,7 +203,7 @@ export function MigrationsSettings() {
 
       <SettingsCardSection
         title="Provider API keys from secrets"
-        description={`Provider API keys saved as global, team, repository, or environment secrets (${PROVIDER_ENV_VARS.join(", ")}) are no longer used by sessions. This copies them into Model Providers and deletes the migrated secrets. Global values win; conflicting scoped values are reported and kept.`}
+        description={`Provider API keys saved as global, team, repository, or environment secrets (${PROVIDER_ENV_VARS.join(", ")}) are no longer used by sessions. This copies them into Model Providers and deletes the migrated secrets. Global values win; conflicting scoped values are reported and kept. Global legacy OpenAI and xAI OAuth secrets (OPENAI_OAUTH_*, XAI_OAUTH_*) become subscription accounts; repository and environment scoped ones are only reported.`}
       >
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="subtle" disabled={busy} onClick={() => void execute(true)}>
@@ -190,7 +225,7 @@ export function MigrationsSettings() {
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title="Run migration?"
-        description="This copies provider API keys from secrets into Model Providers and permanently deletes the migrated secrets. Use Preview first to see what will change."
+        description="This copies provider API keys from secrets into Model Providers, connects global legacy OpenAI and xAI OAuth secrets as subscription accounts, and permanently deletes the migrated secrets. Use Preview first to see what will change."
         actionLabel="Run migration"
         onConfirm={() => void execute(false)}
       />

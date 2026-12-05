@@ -22,6 +22,9 @@ export type WarmDraftSessionRequest = SessionTargetRequestFields & {
   visibility: SessionVisibility;
 };
 
+/** Errors about model provider connections, with a message meant to be shown as is. */
+const PROVIDER_ERROR_CODES = new Set(["provider_not_connected", "provider_selection_unavailable"]);
+
 interface WarmDraftSessionError {
   message: string;
   code: string | null;
@@ -132,7 +135,9 @@ export function useWarmDraftSession(
             }
           }
           const creationError: WarmDraftSessionError = {
-            message: code ? `${message} (${code})` : message,
+            // Provider errors are written for people (what to connect, and where), so their
+            // code is not appended.
+            message: code && !PROVIDER_ERROR_CODES.has(code) ? `${message} (${code})` : message,
             code,
             status: response.status,
             // Grants can be restored without changing the draft's identity.

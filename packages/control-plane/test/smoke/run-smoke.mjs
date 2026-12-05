@@ -9,7 +9,13 @@
  * container's real routing, admission, persistence, and both WebSocket roles
  * without reaching into its database.
  *
- * Reads CONTROL_PLANE_URL, FAKE_MODAL_URL, SERVICE_AUTH_SECRET_SLACK_BOT.
+ * Before the session, an Owner connects the noop provider through the same
+ * route the web app's Model Providers settings use: sessions refuse a model
+ * whose provider is not connected.
+ *
+ * Reads CONTROL_PLANE_URL, FAKE_MODAL_URL, SERVICE_AUTH_SECRET_SLACK_BOT,
+ * SERVICE_AUTH_SECRET_WEB, and SMOKE_OWNER_COOKIE (the Owner's login, from
+ * `seed-owner-session.ts`).
  */
 
 import { buildServiceAuthHeaders } from "@open-inspect/shared/service-auth";
@@ -19,6 +25,8 @@ const CONTROL_PLANE_URL = process.env.CONTROL_PLANE_URL ?? "http://localhost:878
 const FAKE_MODAL_URL = process.env.FAKE_MODAL_URL ?? "http://localhost:9900";
 const SERVICE = "slack-bot";
 const SERVICE_SECRET = process.env.SERVICE_AUTH_SECRET_SLACK_BOT ?? "";
+const WEB_SERVICE_SECRET = process.env.SERVICE_AUTH_SECRET_WEB ?? "";
+const OWNER_COOKIE = process.env.SMOKE_OWNER_COOKIE ?? "";
 /** The bridge's canned answer; the stand-in host sends exactly this. */
 const BRIDGE_REPLY = process.env.BRIDGE_REPLY ?? "Acknowledged by the smoke bridge.";
 
@@ -90,6 +98,34 @@ async function health() {
   pass(`healthz: ${body.migrations_applied} migrations, cron and alarm clock running`);
 }
 
+/**
+ * Connect the noop provider as the Owner: a browser login forwarded by the web
+ * service, which is the only caller provider administration accepts. The key
+ * is arbitrary; noop's validator accepts any non-empty value and the stand-in
+ * sandbox calls no provider.
+ */
+async function connectNoopProvider() {
+  const path = "/model-providers/noop/api-keys";
+  const url = `${CONTROL_PLANE_URL}${path}`;
+  const body = JSON.stringify({ fields: { NOOP_API_KEY: "compose-smoke-noop-key" } });
+  const authHeaders = await buildServiceAuthHeaders({
+    service: "web",
+    secret: WEB_SERVICE_SECRET,
+    method: "POST",
+    url,
+    body,
+  });
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { ...authHeaders, "Content-Type": "application/json", Cookie: OWNER_COOKIE },
+    body,
+  });
+  const result = await response.json().catch(() => null);
+  if (response.status !== 201) fail(`connecting noop returned ${response.status}`, result);
+  if (!result?.keyId) fail("connecting noop returned no keyId", result);
+  pass(`noop provider connected by the Owner: key ${result.keyId}`);
+}
+
 async function createSession() {
   // No repository target: the session needs no SCM call, which keeps the smoke
   // off the network. Repository resolution has its own coverage.
@@ -97,7 +133,7 @@ async function createSession() {
     method: "POST",
     body: {
       name: "compose smoke",
-      // The noop provider needs no stored API key; the stand-in calls no provider.
+      // Connected above; the stand-in sandbox calls no provider.
       model: "noop/default",
       actorEmail: ACTOR_EMAIL,
       actorDisplayName: "Compose Smoke",
@@ -249,10 +285,13 @@ async function fakeModalState() {
 
 async function main() {
   if (!SERVICE_SECRET) fail("SERVICE_AUTH_SECRET_SLACK_BOT is not set");
+  if (!WEB_SERVICE_SECRET) fail("SERVICE_AUTH_SECRET_WEB is not set");
+  if (!OWNER_COOKIE) fail("SMOKE_OWNER_COOKIE is not set");
 
   console.log("compose smoke: session round-trip");
   await health();
 
+  await connectNoopProvider();
   const sessionId = await createSession();
   await attachmentRoundTrip(sessionId);
   const token = await mintWsToken(sessionId);

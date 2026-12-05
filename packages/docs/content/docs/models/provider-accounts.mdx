@@ -242,6 +242,19 @@ XAI_OAUTH_ACCESS_TOKEN
 XAI_OAUTH_ACCESS_TOKEN_EXPIRES_AT
 ```
 
+<Callout type="warn" title="Legacy OAuth does not connect a provider">
+  A model can be chosen only when its provider is connected with a subscription account or an API
+  key. Legacy OAuth secrets do not count, so new OpenAI and xAI sessions, child sessions, and
+  automation runs are refused until the provider is connected here. The migration in
+  **Settings > Migrations** (use **Preview** first) turns global legacy OAuth secrets into a
+  subscription account: it refreshes the token once, saves the account (the provider default when
+  it is the provider's first account), and deletes the global secrets, because the refresh rotates
+  the token. OpenAI also needs `OPENAI_OAUTH_ACCOUNT_ID` or a stored access token to bind the
+  account. Repository and environment scoped OAuth secrets are not migrated; reconnect those
+  accounts under Model Providers if you still need them. Sessions already running on legacy OAuth
+  lose it once the global secrets are deleted.
+</Callout>
+
 Remove them only after the legacy-bound sessions that depend on them are no longer needed, and never copy the same rotating refresh token into both systems. A SuperGrok account created before device authorization has no bound identity; its **Reconnect** asks for a fresh xAI refresh token once.
 
 ## Troubleshooting

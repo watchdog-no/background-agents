@@ -10,8 +10,8 @@ import {
   readProviderApiKey,
 } from "../../src/db/provider-api-keys";
 import { ProviderDefaultStore } from "../../src/db/provider-account-defaults";
-import { cleanD1Tables } from "./cleanup";
-import { serviceFetch, sqlDatabase } from "./helpers";
+import { cleanD1TablesWithoutProviders } from "./cleanup";
+import { serviceFetch, serviceFetchWithBindings, sqlDatabase } from "./helpers";
 
 const SECRET = "sk-integration-secret-value";
 const actor = { userId: null };
@@ -49,7 +49,7 @@ async function insertSubscriptionAccount(id: string, provider: string) {
 }
 
 describe("provider API key store", () => {
-  beforeEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
 
   it("round-trips an encrypted payload and keeps ciphertext free of the secret", async () => {
     const id = await createProviderApiKey(
@@ -305,7 +305,7 @@ describe("provider API key store", () => {
 });
 
 describe("provider API key routes", () => {
-  beforeEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
 
   async function create(provider: string, fields: Record<string, string>, displayName?: string) {
     await tick();
@@ -420,7 +420,12 @@ describe("provider API key routes", () => {
       (await post("deepseek", { fields: { DEEPSEEK_API_KEY: SECRET, extra: "x" } })).status
     ).toBe(400);
     expect((await post("nope", { fields: { X: "y" } })).status).toBe(400);
-    expect((await post("noop", { fields: { NOOP_API_KEY: "k" } })).status).toBe(400);
+    const hiddenNoop = await serviceFetchWithBindings(
+      { ENABLE_NOOP_PROVIDER: undefined },
+      "https://test.local/model-providers/noop/api-keys",
+      { method: "POST", body: JSON.stringify({ fields: { NOOP_API_KEY: "k" } }) }
+    );
+    expect(hiddenNoop.status).toBe(400);
     for (const method of ["PUT", "PATCH", "DELETE"]) {
       expect((await api("/model-providers/deepseek/api-key", method, {})).status).toBe(404);
     }

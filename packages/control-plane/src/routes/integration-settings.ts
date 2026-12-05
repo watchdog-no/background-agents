@@ -13,6 +13,7 @@ import { getValidHarnessOrDefault } from "@open-inspect/shared/harnesses";
 import {
   IntegrationSettingsStore,
   IntegrationSettingsValidationError,
+  type IntegrationSettingsWriteOptions,
   isValidIntegrationId,
   supportsEnvironmentSettings,
 } from "../db/integration-settings";
@@ -35,6 +36,7 @@ import {
   environmentRequirement,
 } from "./shared";
 import { parseJsonBody } from "./body";
+import { getProviderConnections } from "../model-providers/connection-status";
 
 const logger = createLogger("router:integration-settings");
 
@@ -47,6 +49,23 @@ function extractSettings(body: unknown): Record<string, unknown> | Response {
     return error("Request body must include settings object", 400);
   }
   return body.settings;
+}
+
+/**
+ * Live state a settings write is checked against. Only the integrations that choose a model for
+ * their sessions need the connected providers, so the others skip the lookup.
+ */
+async function writeOptions(
+  id: IntegrationId,
+  env: Env,
+  db: SqlDatabase
+): Promise<IntegrationSettingsWriteOptions> {
+  if (id !== "github" && id !== "linear" && id !== "slack") return {};
+  return { providerConnections: await getProviderConnections(db, env) };
+}
+
+function validationErrorResponse(e: IntegrationSettingsValidationError): Response {
+  return e.code ? json({ error: e.message, code: e.code }, 400) : error(e.message, 400);
 }
 
 function integrationId(id: string): IntegrationId | null {
@@ -117,7 +136,7 @@ async function handleSetIntegrationSettings(
   const store = new IntegrationSettingsStore(ctx.db);
 
   try {
-    await store.setGlobal(id, settings);
+    await store.setGlobal(id, settings, await writeOptions(id, env, ctx.db));
 
     logger.info("integration_settings.updated", {
       event: "integration_settings.updated",
@@ -128,9 +147,7 @@ async function handleSetIntegrationSettings(
 
     return json({ status: "updated", integrationId: id });
   } catch (e) {
-    if (e instanceof IntegrationSettingsValidationError) {
-      return error(e.message, 400);
-    }
+    if (e instanceof IntegrationSettingsValidationError) return validationErrorResponse(e);
     logger.error("Failed to update integration settings", {
       error: e instanceof Error ? e.message : String(e),
       request_id: ctx.request_id,
@@ -228,7 +245,7 @@ async function handleSetRepoSettings(
   const repo = `${owner}/${name}`;
 
   try {
-    await store.setRepoSettings(id, repo, settings);
+    await store.setRepoSettings(id, repo, settings, await writeOptions(id, env, ctx.db));
 
     logger.info("integration_repo_settings.updated", {
       event: "integration_repo_settings.updated",
@@ -240,9 +257,7 @@ async function handleSetRepoSettings(
 
     return json({ status: "updated", integrationId: id, repo });
   } catch (e) {
-    if (e instanceof IntegrationSettingsValidationError) {
-      return error(e.message, 400);
-    }
+    if (e instanceof IntegrationSettingsValidationError) return validationErrorResponse(e);
     logger.error("Failed to update repo integration settings", {
       error: e instanceof Error ? e.message : String(e),
       request_id: ctx.request_id,
@@ -332,9 +347,7 @@ async function handleSetEnvironmentSettings(
 
     return json({ status: "updated", integrationId, environmentId });
   } catch (e) {
-    if (e instanceof IntegrationSettingsValidationError) {
-      return error(e.message, 400);
-    }
+    if (e instanceof IntegrationSettingsValidationError) return validationErrorResponse(e);
     logger.error("Failed to update environment integration settings", {
       error: e instanceof Error ? e.message : String(e),
       request_id: ctx.request_id,
@@ -404,6 +417,8 @@ async function handleGetResolvedConfig(
         model: githubSettings.model ?? null,
         harness,
         reasoningEffort: githubSettings.reasoningEffort ?? null,
+        // Applied by session creation for github-bot sessions; returned for display.
+        providerSelections: githubSettings.providerSelections ?? null,
         autoReviewOnOpen: githubSettings.autoReviewOnOpen ?? true,
         enabledRepos,
         allowedTriggerUsers: githubSettings.allowedTriggerUsers ?? null,
@@ -425,6 +440,8 @@ async function handleGetResolvedConfig(
         harness,
         model: linearSettings.model ?? null,
         reasoningEffort: linearSettings.reasoningEffort ?? null,
+        // Applied by session creation for linear-bot sessions; returned for display.
+        providerSelections: linearSettings.providerSelections ?? null,
         allowUserPreferenceOverride: linearSettings.allowUserPreferenceOverride ?? true,
         allowLabelModelOverride: linearSettings.allowLabelModelOverride ?? true,
         emitToolProgressActivities: linearSettings.emitToolProgressActivities ?? true,

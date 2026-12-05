@@ -13,6 +13,7 @@ import {
   applyModelPreferenceChanges,
   normalizeValidModels,
 } from "@open-inspect/shared/models";
+import type { ProviderConnection } from "@open-inspect/shared/model-providers";
 import { MODEL_PREFERENCES_KEY, useEnabledModels } from "@/hooks/use-enabled-models";
 import { ModelsSettings } from "./models-settings";
 
@@ -44,9 +45,14 @@ function CachedModels() {
   return <span data-testid="cached-models">{JSON.stringify(enabledModels)}</span>;
 }
 
+function apiKey(id: ProviderConnection["id"]): ProviderConnection {
+  return { id, apiKey: true, subscription: false };
+}
+
 function renderSettings(
   enabledModels = ["openai/gpt-5.4"],
-  children: ReactNode = <ModelsSettings />
+  children: ReactNode = <ModelsSettings />,
+  providerConnections?: ProviderConnection[]
 ) {
   return render(
     <SWRConfig
@@ -56,6 +62,7 @@ function renderSettings(
           [MODEL_PREFERENCES_KEY]: {
             enabledModels,
             revision: 1,
+            ...(providerConnections ? { providerConnections } : {}),
           },
         },
         revalidateIfStale: false,
@@ -125,6 +132,72 @@ describe("ModelsSettings", () => {
     await user.click(category.getByRole("button", { name: "Disable all" }));
     expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({
       changes: MODEL_OPTIONS[0].models.map((model) => ({ modelId: model.id, enabled: false })),
+    });
+  });
+
+  it("lists unconnected models disabled, with a link to connect their provider", async () => {
+    const fetchMock = createSaveMock(["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"]);
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderSettings(["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"], <ModelsSettings />, [
+      apiKey("openai"),
+    ]);
+
+    expect(getModelSwitch(/GPT 5.4/)).toBeEnabled();
+    expect(getModelSwitch(/Claude Haiku 4.5/)).toBeDisabled();
+    const haikuRow = getModelSwitch(/Claude Haiku 4.5/).parentElement!;
+    expect(within(haikuRow).getByText(/Anthropic not connected/)).toBeInTheDocument();
+    expect(within(haikuRow).getByRole("link", { name: "Connect provider" })).toHaveAttribute(
+      "href",
+      "/settings?tab=model-providers"
+    );
+    await user.click(getModelSwitch(/Claude Haiku 4.5/));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // An enabled model from an unconnected provider can still be switched off.
+    expect(getModelSwitch(/Claude Sonnet 4.6/)).toBeEnabled();
+    await user.click(getModelSwitch(/Claude Sonnet 4.6/));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+      changes: [{ modelId: "anthropic/claude-sonnet-4-6", enabled: false }],
+    });
+  });
+
+  it("hides a category action when none of its models is connected or enabled", () => {
+    renderSettings(["openai/gpt-5.4"], <ModelsSettings />, [apiKey("noop")]);
+    const category = within(screen.getByRole("heading", { name: "Anthropic" }).parentElement!);
+    // No Anthropic model is connected or enabled, so there is nothing to toggle.
+    expect(category.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("counts a model connected when any harness can use the subscription, and says which", () => {
+    renderSettings(["openai/gpt-5.4"], <ModelsSettings />, [
+      apiKey("openai"),
+      { id: "anthropic", apiKey: false, subscription: true },
+    ]);
+    // OpenCode cannot use a Claude subscription, but the Claude harness can.
+    expect(getModelSwitch(/Claude Haiku 4.5/)).toBeEnabled();
+    const haikuRow = getModelSwitch(/Claude Haiku 4.5/).parentElement!;
+    expect(
+      within(haikuRow).getByText(/Subscription only: runs on Claude Agent/)
+    ).toBeInTheDocument();
+    expect(
+      within(haikuRow).getByRole("link", { name: "Add API key for all harnesses" })
+    ).toBeInTheDocument();
+    // A provider connected by API key serves every harness: no note.
+    const gptRow = getModelSwitch(/GPT 5.4/).parentElement!;
+    expect(within(gptRow).queryByText(/Subscription only/)).not.toBeInTheDocument();
+  });
+
+  it("enables only connected models with Enable all", async () => {
+    const fetchMock = createSaveMock(["openai/gpt-5.4"]);
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderSettings(["openai/gpt-5.4"], <ModelsSettings />, [apiKey("openai")]);
+    const openai = MODEL_OPTIONS.find((group) => group.category === "OpenAI")!;
+    const category = within(screen.getByRole("heading", { name: "OpenAI" }).parentElement!);
+    await user.click(category.getByRole("button", { name: "Enable all" }));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+      changes: openai.models.map((model) => ({ modelId: model.id, enabled: true })),
     });
   });
 

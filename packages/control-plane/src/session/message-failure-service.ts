@@ -30,13 +30,17 @@ export class MessageFailureService {
     messageId: string,
     error: string,
     completedAt: number,
-    expectedStatus: "pending" | "processing"
+    expectedStatus: "pending" | "processing",
+    /** Why a prompt's model was refused, so clients can tell a disconnected provider apart. */
+    refusal?: { code: string; provider?: string }
   ): RecordedMessageFailure | null {
     const event: RecordedMessageFailure["event"] = {
       type: "execution_complete",
       messageId,
       success: false,
       error,
+      ...(refusal ? { code: refusal.code } : {}),
+      ...(refusal?.provider ? { provider: refusal.provider } : {}),
       sandboxId: "",
       timestamp: completedAt / 1000,
     };

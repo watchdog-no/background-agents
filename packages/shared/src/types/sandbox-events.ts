@@ -189,6 +189,13 @@ const nonArtifactSandboxEventSchemas = [
     managedMcpReady: z.boolean().optional(),
     success: z.boolean(),
     error: z.string().optional(),
+    /**
+     * Set when the control plane refused the prompt's model before dispatch:
+     * `provider_not_connected` or `HARNESS_MODEL_INCOMPATIBLE`.
+     */
+    code: z.string().optional(),
+    /** The model's catalog provider, for `provider_not_connected`. */
+    provider: z.string().optional(),
     /** Final cumulative reported cost of the turn. */
     messageCostUsd: z.number().nonnegative().optional(),
   }),

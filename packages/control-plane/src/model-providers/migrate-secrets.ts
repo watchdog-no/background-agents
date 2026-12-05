@@ -27,6 +27,7 @@ import {
 } from "../db/provider-api-keys";
 import { createLogger } from "../logger";
 import type { Env } from "../types";
+import { migrateLegacyOAuthSecrets, type LegacyOAuthMigrationDeps } from "./migrate-legacy-oauth";
 
 const logger = createLogger("model-provider-secret-migration");
 
@@ -284,14 +285,20 @@ function deleteStatement(db: SqlDatabase, { scope, key }: PlannedDeletion) {
   }
 }
 
-/** Run the migration, or with `dryRun` only report what it would do. Idempotent. */
-export async function migrateProviderSecrets(options: {
-  db: SqlDatabase;
-  env: Env;
-  encryptionKey: string;
-  actor: { userId: string | null };
-  dryRun: boolean;
-}): Promise<MigrationReport> {
+/**
+ * Run the migration, or with `dryRun` only report what it would do. Idempotent. Also turns global
+ * legacy OpenAI/xAI OAuth secrets into subscription accounts (see migrate-legacy-oauth.ts).
+ */
+export async function migrateProviderSecrets(
+  options: {
+    db: SqlDatabase;
+    env: Env;
+    encryptionKey: string;
+    actor: { userId: string | null };
+    dryRun: boolean;
+  },
+  legacyOAuthDeps: LegacyOAuthMigrationDeps = {}
+): Promise<MigrationReport> {
   const { db, env, encryptionKey, actor, dryRun } = options;
   const loaded = await loadCandidates(db, encryptionKey);
   // A value that cannot be read could be the one that should win: leave its env var alone.
@@ -373,12 +380,18 @@ export async function migrateProviderSecrets(options: {
     deleted: dryRun ? 0 : deletions.length,
   });
 
+  const legacyOAuth = await migrateLegacyOAuthSecrets(options, legacyOAuthDeps);
+
   return {
     dryRun,
     migrated,
     skipped,
     conflicts: plan.conflicts,
-    deleted: deletions.map(({ scope, key }) => ({ scope: scopeRef(scope), key })),
-    leftovers,
+    deleted: [
+      ...deletions.map(({ scope, key }) => ({ scope: scopeRef(scope), key })),
+      ...legacyOAuth.deleted,
+    ],
+    leftovers: [...leftovers, ...legacyOAuth.leftovers],
+    subscriptions: legacyOAuth.subscriptions,
   };
 }

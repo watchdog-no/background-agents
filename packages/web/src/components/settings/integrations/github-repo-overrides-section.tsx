@@ -23,9 +23,15 @@ import {
   getHarnessLabel,
   getHarnessReasoningConfig,
   isValidHarnessReasoningEffort,
+  reconcileProviderSelectionsForHarness,
   type HarnessId,
 } from "@open-inspect/shared/harnesses";
-import { filterModelOptionsForHarness, shouldClearModelForHarness } from "@/lib/session-harness";
+import type { ModelProviderSelections } from "@open-inspect/shared/types/provider-accounts";
+import {
+  selectableModelOptionsForHarness,
+  shouldClearModelForHarness,
+} from "@/lib/session-harness";
+import type { ProviderConnection } from "@open-inspect/shared/model-providers";
 import { HarnessSelect } from "./harness-select";
 import { browserApiFetch } from "@/lib/browser-api-fetch";
 import { Button } from "@/components/ui/button";
@@ -44,6 +50,12 @@ import {
 import { GitHubAutofixSettingsFields } from "./github-autofix-settings-fields";
 import { GitHubAutoReviewDeprecationNotice } from "./github-auto-review-deprecation-notice";
 import { AddRepositoryOverride } from "../add-repository-override";
+import { UnconnectedModelSelectItem } from "./unconnected-model-select-item";
+import { UNCONNECTED_DEFAULT_CONSEQUENCE } from "./model-reasoning-defaults-fields";
+import {
+  IntegrationProviderAuthFields,
+  providerSelectionsForHarness,
+} from "./integration-provider-auth-fields";
 
 const REPO_SETTINGS_KEY = "/api/integration-settings/github/repos";
 const INHERIT_MODEL_VALUE = "__inherit__";
@@ -57,6 +69,7 @@ export function RepoOverridesSection({
   overrides,
   availableRepos,
   enabledModelOptions,
+  providerConnections,
   defaultAutoReviewOnOpen,
   defaultAutofix,
   defaultHarness,
@@ -65,7 +78,9 @@ export function RepoOverridesSection({
 }: {
   overrides: RepoSettingsEntry[];
   availableRepos: EnrichedRepository[];
+  /** Every enabled model; pickers filter them by harness and provider connection. */
   enabledModelOptions: ModelCategory[];
+  providerConnections?: readonly ProviderConnection[];
   defaultAutoReviewOnOpen: boolean;
   defaultAutofix: ResolvedGitHubAutofixSettings;
   /** The inherited global harness filters the model picker. */
@@ -117,6 +132,7 @@ export function RepoOverridesSection({
               key={entry.repo}
               entry={entry}
               enabledModelOptions={enabledModelOptions}
+              providerConnections={providerConnections}
               defaultAutoReviewOnOpen={defaultAutoReviewOnOpen}
               defaultAutofix={defaultAutofix}
               defaultHarness={defaultHarness}
@@ -144,6 +160,7 @@ export function RepoOverridesSection({
 function RepoOverrideRow({
   entry,
   enabledModelOptions,
+  providerConnections,
   defaultAutoReviewOnOpen,
   defaultAutofix,
   defaultHarness,
@@ -152,6 +169,7 @@ function RepoOverrideRow({
 }: {
   entry: RepoSettingsEntry;
   enabledModelOptions: ModelCategory[];
+  providerConnections?: readonly ProviderConnection[];
   defaultAutoReviewOnOpen: boolean;
   defaultAutofix: ResolvedGitHubAutofixSettings;
   defaultHarness: HarnessId | null;
@@ -162,6 +180,14 @@ function RepoOverrideRow({
   const [model, setModel] = useState(entry.settings.model ?? "");
   const [effort, setEffort] = useState(entry.settings.reasoningEffort ?? "");
   const [harness, setHarness] = useState<HarnessId | undefined>(entry.settings.harness);
+  // A repository's selections replace the global ones as a whole, so they are inherited or
+  // overridden together, like the other per-repository settings.
+  const [authMode, setAuthMode] = useState<"global" | "override">(
+    entry.settings.providerSelections !== undefined ? "override" : "global"
+  );
+  const [providerSelections, setProviderSelections] = useState<ModelProviderSelections>(
+    entry.settings.providerSelections ?? {}
+  );
   const [triggerUserMode, setTriggerUserMode] = useState<"global" | "override">(
     entry.settings.allowedTriggerUsers !== undefined ? "override" : "global"
   );
@@ -213,7 +239,11 @@ function RepoOverrideRow({
     effort && !reasoningEfforts.some((value) => value === effort)
       ? [effort, ...reasoningEfforts]
       : reasoningEfforts;
-  const visibleModelOptions = filterModelOptionsForHarness(effectiveHarness, enabledModelOptions);
+  const visibleModelOptions = selectableModelOptionsForHarness(
+    effectiveHarness,
+    enabledModelOptions,
+    providerConnections
+  );
   const harnessNeedsModel =
     harness !== undefined && getHarnessCapabilities(harness).modelFamilies !== "any";
   const invalidModelSelection =
@@ -226,7 +256,8 @@ function RepoOverrideRow({
         effectiveHarness,
         getValidModelOrDefault(effectiveModel),
         undefined,
-        effectiveEffort
+        effectiveEffort,
+        providerConnections
       )
     : null;
 
@@ -242,6 +273,9 @@ function RepoOverrideRow({
 
   const handleHarnessChange = (next: HarnessId | undefined) => {
     setHarness(next);
+    setProviderSelections((current) =>
+      reconcileProviderSelectionsForHarness(next ?? defaultHarness ?? DEFAULT_HARNESS, current)
+    );
     if (shouldClearModelForHarness(next ?? defaultHarness ?? DEFAULT_HARNESS, model)) {
       setModel("");
       setEffort("");
@@ -282,6 +316,11 @@ function RepoOverrideRow({
       settings.commentActionInstructions = commentActionInstructions;
     if (autoReviewMode === "override") settings.autoReviewOnOpen = autoReviewOnOpen;
     if (autofixMode === "override") settings.autofix = autofixOverrides;
+    if (authMode === "override")
+      settings.providerSelections = providerSelectionsForHarness(
+        effectiveHarness,
+        providerSelections
+      );
 
     try {
       const res = await browserApiFetch(
@@ -359,6 +398,11 @@ function RepoOverrideRow({
             {!harnessNeedsModel && (
               <SelectItem value={INHERIT_MODEL_VALUE}>Use global model</SelectItem>
             )}
+            <UnconnectedModelSelectItem
+              model={model}
+              harness={effectiveHarness}
+              providerConnections={providerConnections}
+            />
             {visibleModelOptions.map((group) => (
               <SelectGroup key={group.category}>
                 <SelectLabel>{group.category}</SelectLabel>
@@ -419,10 +463,45 @@ function RepoOverrideRow({
       )}
       {!invalidModelSelection && mismatch && (
         <p className="text-xs text-warning">
-          {mismatch.message} Sessions using this default model will be refused. Choose a compatible
-          model or change the integration harness.
+          {mismatch.message}{" "}
+          {mismatch.code === "provider_not_connected"
+            ? UNCONNECTED_DEFAULT_CONSEQUENCE
+            : "Sessions using this default model will be refused. Choose a compatible model or change the integration harness."}
         </p>
       )}
+
+      <div>
+        <p className="text-xs font-medium text-muted-foreground mb-1">Authentication</p>
+        <div className="flex items-center gap-2 mb-2">
+          <Select
+            value={authMode}
+            onValueChange={(value: "global" | "override") => {
+              setAuthMode(value);
+              setDirty(true);
+            }}
+          >
+            <SelectTrigger density="compact" className="w-48" aria-label="Authentication">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="global">Use global default</SelectItem>
+              <SelectItem value="override">Override for this repo</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        {authMode === "override" && (
+          <IntegrationProviderAuthFields
+            harness={effectiveHarness}
+            value={providerSelections}
+            disabled={saving}
+            description="How each provider authenticates GitHub sessions for this repository, in place of the global choice. Default follows the provider's Default connection in Model Providers."
+            onChange={(next) => {
+              setProviderSelections(next);
+              setDirty(true);
+            }}
+          />
+        )}
+      </div>
 
       <div>
         <p className="text-xs font-medium text-muted-foreground mb-1">

@@ -18,7 +18,7 @@ import {
 import {
   BudgetExhaustedError,
   PromptQueueFullError,
-  HarnessModelIncompatibleError,
+  PromptModelRefusedError,
   PromptRequestConflictError,
   SessionNotPromptableError,
   SandboxPromptBlockedError,
@@ -64,9 +64,11 @@ export class MessagesHandler {
       if (error instanceof PromptQueueFullError) {
         return Response.json({ error: error.message, code: "PROMPT_QUEUE_FULL" }, { status: 429 });
       }
-      if (error instanceof HarnessModelIncompatibleError) {
+      if (error instanceof PromptModelRefusedError) {
+        // The same body as POST /sessions' `provider_not_connected` refusal.
+        const { code, message, provider } = error.refusal;
         return Response.json(
-          { error: error.message, code: "HARNESS_MODEL_INCOMPATIBLE" },
+          { error: message, code, ...(provider ? { provider } : {}) },
           { status: 400 }
         );
       }

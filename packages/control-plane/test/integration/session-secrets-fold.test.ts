@@ -5,7 +5,7 @@ import { RepoSecretsStore } from "../../src/db/repo-secrets";
 import { ModelProviderAccountStore } from "../../src/db/model-provider-accounts";
 import { createCloudflareEnv } from "../../src/cloudflare/platform";
 import { createProviderApiKey, deleteProviderApiKey } from "../../src/db/provider-api-keys";
-import { cleanD1Tables } from "./cleanup";
+import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { initNamedSession, initSession, sqlDatabase } from "./helpers";
 import { getUserEnvVars } from "./session-do-access";
 import type { SessionProviderAuthMode } from "@open-inspect/shared/types/provider-accounts";
@@ -63,7 +63,7 @@ async function initSessionWithProviderAuth(
 }
 
 describe("getUserEnvVars session-target fold", () => {
-  beforeEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
 
   it("folds member repo secrets with the primary winning collisions (ad-hoc list)", async () => {
     await new GlobalSecretsStore(env.DB, KEY()).setSecrets({ SHARED: "global", ONLY_GLOBAL: "g" });

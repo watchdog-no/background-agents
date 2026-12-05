@@ -220,7 +220,7 @@ describe("handleTargetSelection", () => {
         ],
         // A record stored before `launchPlan` existed still launches on the
         // model it resolved to.
-        launchPlan: { sessionDefaults: TURN_PLAN.effective },
+        launchPlan: { sessionDefaults: TURN_PLAN.effective, modelRequested: true },
       })
     );
     expect(deletePendingRequest).toHaveBeenCalledWith(env, REQUEST_ID);
@@ -322,6 +322,7 @@ describe("handleTargetSelection", () => {
             model: TEST_MODELS.reasoning,
             reasoningEffort: "high",
           },
+          modelRequested: true,
         },
         launchSettings,
       })

@@ -399,7 +399,7 @@ describe("personal memory in integration-started sessions", () => {
       service,
       actor,
       method: "POST",
-      body: JSON.stringify({ title: "Integration session", ...body }),
+      body: JSON.stringify({ title: "Integration session", model: TEST_MODELS.default, ...body }),
     });
     expect(response.status).toBe(201);
     const { sessionId } = (await response.json()) as { sessionId: string };
@@ -480,6 +480,7 @@ describe("child sessions spawned through the route", () => {
       repoOwner: null,
       repoName: null,
       repoId: null,
+      model: TEST_MODELS.default,
     });
     await seedSandboxAuthHash(stub, { authToken: `token-${id}`, sandboxId: `sandbox-${id}` });
     await seedPrompt(stub, promptBy);

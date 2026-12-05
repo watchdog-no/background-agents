@@ -30,6 +30,7 @@ import {
 } from "@open-inspect/shared/harnesses";
 import {
   HarnessAdmissionError,
+  harnessErrorResponse,
   resolveHarnessSelection,
   resolveHarnessAutomationUpdate,
   validateHarnessAutomationAuth,
@@ -49,9 +50,9 @@ import {
   toProviderSelections,
 } from "../db/automation-model-provider-auth";
 import {
-  AutomationProviderSelectionError,
-  parseAndValidateAutomationProviderSelections,
-} from "../model-provider-accounts/automation-provider-selection";
+  ProviderSelectionError,
+  parseAndValidateProviderSelections,
+} from "../model-provider-accounts/provider-selections";
 import { generateId } from "../auth/crypto";
 import {
   applyIdentityEnforcement,
@@ -74,6 +75,7 @@ import type { Env } from "../types";
 import type { SqlDatabase, SqlStatement } from "../db/sql-database";
 import { ProviderAccountSelectionPolicyError } from "../model-provider-accounts/selection-policy";
 import { createLogger } from "../logger";
+import { getProviderConnections } from "../model-providers/connection-status";
 import {
   AUTOMATION_READ,
   AUTOMATION_MANAGE,
@@ -341,9 +343,10 @@ async function handleCreateAutomation(
       harness,
       model: body.model,
       reasoningEffort: body.reasoningEffort,
+      providerConnections: await getProviderConnections(ctx.db, env),
     });
   } catch (cause) {
-    if (cause instanceof HarnessAdmissionError) return error(cause.message, cause.status);
+    if (cause instanceof HarnessAdmissionError) return harnessErrorResponse(cause);
     throw cause;
   }
   const { model, reasoningEffort } = harnessSelection;
@@ -366,12 +369,12 @@ async function handleCreateAutomation(
 
   let providerSelections: ModelProviderSelections;
   try {
-    providerSelections = await parseAndValidateAutomationProviderSelections(
+    providerSelections = await parseAndValidateProviderSelections(
       ctx.db,
       selectHarnessProviderSelections(harness, body.providerSelections ?? {})
     );
   } catch (e) {
-    if (e instanceof AutomationProviderSelectionError) return error(e.message, 400);
+    if (e instanceof ProviderSelectionError) return error(e.message, 400);
     if (e instanceof ProviderAccountSelectionPolicyError) return error(e.message, e.status);
     throw e;
   }
@@ -386,10 +389,8 @@ async function handleCreateAutomation(
   try {
     await validateHarnessAutomationAuth(ctx.db, harness, model, providerSelections);
   } catch (cause) {
-    if (
-      cause instanceof HarnessAdmissionError ||
-      cause instanceof ProviderAccountSelectionPolicyError
-    )
+    if (cause instanceof HarnessAdmissionError) return harnessErrorResponse(cause);
+    if (cause instanceof ProviderAccountSelectionPolicyError)
       return error(cause.message, cause.status);
     throw cause;
   }
@@ -576,7 +577,7 @@ async function handleUpdateAutomation(
   let replacementProviderSelections: ModelProviderSelections | null = null;
   if (body.providerSelections !== undefined) {
     try {
-      replacementProviderSelections = await parseAndValidateAutomationProviderSelections(
+      replacementProviderSelections = await parseAndValidateProviderSelections(
         ctx.db,
         selectHarnessProviderSelections(
           getValidHarnessOrDefault(body.harness ?? existing.harness),
@@ -584,7 +585,7 @@ async function handleUpdateAutomation(
         )
       );
     } catch (e) {
-      if (e instanceof AutomationProviderSelectionError) return error(e.message, 400);
+      if (e instanceof ProviderSelectionError) return error(e.message, 400);
       if (e instanceof ProviderAccountSelectionPolicyError) return error(e.message, e.status);
       throw e;
     }
@@ -672,6 +673,9 @@ async function handleUpdateAutomation(
         model: body.model,
         reasoningEffort: body.reasoningEffort,
         executionChanged,
+        providerConnections: executionChanged
+          ? await getProviderConnections(ctx.db, env)
+          : undefined,
       }
     );
     if (executionChanged)
@@ -682,10 +686,8 @@ async function handleUpdateAutomation(
         nextProviderSelections ?? {}
       );
   } catch (cause) {
-    if (
-      cause instanceof HarnessAdmissionError ||
-      cause instanceof ProviderAccountSelectionPolicyError
-    )
+    if (cause instanceof HarnessAdmissionError) return harnessErrorResponse(cause);
+    if (cause instanceof ProviderAccountSelectionPolicyError)
       return error(cause.message, cause.status);
     throw cause;
   }

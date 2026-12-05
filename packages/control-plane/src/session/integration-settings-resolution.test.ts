@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveSessionScopedSettings } from "./integration-settings-resolution";
+import {
+  resolveIntegrationProviderSelections,
+  resolveSessionScopedSettings,
+} from "./integration-settings-resolution";
 
 const mockState = vi.hoisted(() => ({
   resolvedCalls: [] as Array<{ id: string; repo: string; environmentId: string | null }>,
@@ -168,5 +171,84 @@ describe("resolveSessionScopedSettings", () => {
       vncEnabled: false,
       sandboxSettings: {},
     });
+  });
+});
+
+describe("resolveIntegrationProviderSelections", () => {
+  const ACCOUNT_ID = "b".repeat(32);
+  const repo = { repoOwner: "acme", repoName: "web" };
+  const none = { repoOwner: null, repoName: null };
+
+  beforeEach(() => {
+    mockState.resolvedCalls = [];
+    mockState.globalCalls = [];
+    mockState.resolved = {};
+    mockState.global = {};
+  });
+
+  it("is undefined for callers that are not integrations", async () => {
+    mockState.global.slack = { defaults: { providerSelections: { openai: { mode: "api_key" } } } };
+    for (const source of [undefined, "user", "automation", "agent"] as const) {
+      expect(await resolveIntegrationProviderSelections(DB, source, "opencode", repo)).toBe(
+        undefined
+      );
+    }
+    expect(mockState.globalCalls).toEqual([]);
+  });
+
+  it("resolves GitHub and Linear selections from the primary repository", async () => {
+    const selections = { openai: { mode: "api_key", accountId: ACCOUNT_ID } };
+    mockState.resolved.github = {
+      enabledRepos: null,
+      settings: { providerSelections: selections },
+    };
+    expect(await resolveIntegrationProviderSelections(DB, "github-bot", "opencode", repo)).toEqual({
+      integrationId: "github",
+      integrationName: "GitHub Bot",
+      selections,
+    });
+    expect(mockState.resolvedCalls).toEqual([
+      { id: "github", repo: "acme/web", environmentId: null },
+    ]);
+  });
+
+  it("uses global defaults for Slack and repository-less sessions", async () => {
+    const selections = { xai: { mode: "api_key" } };
+    mockState.global.slack = { defaults: { providerSelections: selections } };
+    mockState.global.linear = { defaults: { providerSelections: selections } };
+    expect(
+      (await resolveIntegrationProviderSelections(DB, "slack-bot", "opencode", repo))?.selections
+    ).toEqual(selections);
+    expect(
+      (await resolveIntegrationProviderSelections(DB, "linear-bot", "opencode", none))?.selections
+    ).toEqual(selections);
+    expect(mockState.resolvedCalls).toEqual([]);
+  });
+
+  it("drops a mode the session's harness cannot use, but keeps pinned accounts", async () => {
+    mockState.global.slack = {
+      defaults: {
+        providerSelections: {
+          anthropic: { mode: "provider_account", accountId: ACCOUNT_ID },
+          openai: { mode: "provider_account", accountId: ACCOUNT_ID },
+        },
+      },
+    };
+    expect(
+      (await resolveIntegrationProviderSelections(DB, "slack-bot", "opencode", none))?.selections
+    ).toEqual({ openai: { mode: "provider_account", accountId: ACCOUNT_ID } });
+    expect(
+      (await resolveIntegrationProviderSelections(DB, "slack-bot", "claude", none))?.selections
+    ).toEqual({
+      anthropic: { mode: "provider_account", accountId: ACCOUNT_ID },
+      openai: { mode: "provider_account", accountId: ACCOUNT_ID },
+    });
+  });
+
+  it("is undefined when nothing is selected", async () => {
+    mockState.global.slack = { defaults: { providerSelections: {} } };
+    expect(await resolveIntegrationProviderSelections(DB, "slack-bot", "opencode", none)).toBe(
+      undefined
+    );
   });
 });

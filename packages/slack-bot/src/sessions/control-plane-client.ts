@@ -54,11 +54,22 @@ interface CreateSessionOptions {
 export type SendPromptResult =
   | { ok: true; data: SendPromptResponse }
   | { ok: false; reason: "stale" | "forbidden" | "transient" | "channel_scope_denied" }
-  /** The session's harness cannot run the prompt's model; `message` is the control plane's explanation. */
-  | { ok: false; reason: "harness_model_incompatible"; message: string };
+  /**
+   * The control plane refused the prompt's model; `message` is its explanation.
+   * "provider_not_connected": the model's provider is not connected.
+   * "harness_model_incompatible": the session's harness cannot run the model.
+   */
+  | { ok: false; reason: "harness_model_incompatible" | "provider_not_connected"; message: string };
 
 export interface CreateSessionFailure {
-  error: { status: number; code?: string; reasonCode?: string; repository?: string };
+  error: {
+    status: number;
+    code?: string;
+    reasonCode?: string;
+    repository?: string;
+    /** The control plane's explanation, relayed as is for refusals written for users. */
+    message?: string;
+  };
 }
 
 export async function checkPublicationAccess(
@@ -200,6 +211,7 @@ export async function createSession(
           code: body.code,
           reasonCode: body.reason_code,
           repository: body.repository,
+          message: body.error,
         },
       };
     }
@@ -298,6 +310,9 @@ export async function sendPrompt(
       // The control plane always explains this refusal; the reply relays its message.
       if (response.status === 400 && body.code === "HARNESS_MODEL_INCOMPATIBLE" && body.error) {
         return { ok: false, reason: "harness_model_incompatible", message: body.error };
+      }
+      if (response.status === 400 && body.code === "provider_not_connected" && body.error) {
+        return { ok: false, reason: "provider_not_connected", message: body.error };
       }
       return {
         ok: false,

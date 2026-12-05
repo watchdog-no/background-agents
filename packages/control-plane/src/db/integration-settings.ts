@@ -26,6 +26,7 @@ import {
 } from "@open-inspect/shared/types/integrations";
 import {
   checkHarnessCompatibility,
+  checkModelProviderConnected,
   DEFAULT_HARNESS,
   getHarnessCapabilities,
   getHarnessLabel,
@@ -33,8 +34,16 @@ import {
   isValidHarnessReasoningEffort,
   type HarnessId,
 } from "@open-inspect/shared/harnesses";
-import { isValidModel } from "@open-inspect/shared/models";
+import { isValidModel, normalizeModelId } from "@open-inspect/shared/models";
+import type { ProviderConnection } from "@open-inspect/shared/model-providers";
+import type { ModelProviderSelections } from "@open-inspect/shared/types/provider-accounts";
 import { normalizeSandboxSettings } from "../sandbox/settings";
+import {
+  assertProviderSelectionsFitHarness,
+  parseAndValidateProviderSelections,
+  ProviderSelectionError,
+} from "../model-provider-accounts/provider-selections";
+import { ProviderAccountSelectionPolicyError } from "../model-provider-accounts/selection-policy";
 import type { SqlDatabase } from "./sql-database";
 
 type SettingsLevel = "global" | "repo";
@@ -48,11 +57,30 @@ type IntegrationSettingsAtLevel<
 const SLACK_MENTIONS_POLICIES = ["allow", "escape", "strip"] as const;
 
 export class IntegrationSettingsValidationError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** Set for rejections a client should recognize; today only `provider_not_connected`. */
+    readonly code?: "provider_not_connected"
+  ) {
     super(message);
     this.name = "IntegrationSettingsValidationError";
   }
 }
+
+/** Live deployment state a settings write is checked against; omitted checks are skipped. */
+export interface IntegrationSettingsWriteOptions {
+  /** A newly saved default model's provider must be reachable through these by its harness. */
+  providerConnections?: readonly ProviderConnection[];
+}
+
+/** Settings fields that choose how an integration's sessions run. */
+interface AgentSelectionSettings {
+  model?: string;
+  harness?: HarnessId;
+  providerSelections?: ModelProviderSelections;
+}
+
+const AGENT_SELECTION_INTEGRATIONS = new Set<string>(["github", "linear", "slack"]);
 
 const VALID_INTEGRATION_IDS = new Set<string>(INTEGRATION_DEFINITIONS.map((d) => d.id));
 
@@ -122,7 +150,8 @@ export class IntegrationSettingsStore {
 
   async setGlobal<K extends keyof IntegrationSettingsMap>(
     integrationId: K,
-    settings: IntegrationSettingsMap[K]["global"]
+    settings: IntegrationSettingsMap[K]["global"],
+    options: IntegrationSettingsWriteOptions = {}
   ): Promise<void> {
     settings = parseSettings(
       getIntegrationGlobalSettingsSchema(integrationId),
@@ -148,6 +177,13 @@ export class IntegrationSettingsStore {
         ...settings,
         defaults: this.validateAndNormalizeSettings(integrationId, settings.defaults, "global"),
       };
+      await this.validateAgentConnections(
+        integrationId,
+        settings.defaults as AgentSelectionSettings,
+        () => this.getGlobal(integrationId).then((stored) => stored?.defaults),
+        "global",
+        options
+      );
     }
 
     const now = Date.now();
@@ -193,7 +229,8 @@ export class IntegrationSettingsStore {
   async setRepoSettings<K extends keyof IntegrationSettingsMap>(
     integrationId: K,
     repo: string,
-    settings: IntegrationSettingsMap[K]["repo"]
+    settings: IntegrationSettingsMap[K]["repo"],
+    options: IntegrationSettingsWriteOptions = {}
   ): Promise<void> {
     const structurallyValid = parseSettings(
       getIntegrationRepoSettingsSchema(integrationId),
@@ -201,6 +238,13 @@ export class IntegrationSettingsStore {
       "Repo integration settings"
     );
     const normalized = this.validateAndNormalizeSettings(integrationId, structurallyValid, "repo");
+    await this.validateAgentConnections(
+      integrationId,
+      normalized as AgentSelectionSettings,
+      () => this.getRepoSettings(integrationId, repo),
+      "repo",
+      options
+    );
 
     const now = Date.now();
     await this.db
@@ -429,6 +473,87 @@ export class IntegrationSettingsStore {
   }
 
   /**
+   * The checks that need live deployment state: a default model's provider must be connected,
+   * and pinned provider connections must exist, be usable, and fit the harness the settings run
+   * on (saved at this level, else the stored global harness for a repo, else the built-in one). Only values that differ from what is
+   * stored at this level are checked, so editing other settings never fails because a provider
+   * was disconnected since; sessions refuse such a model or pin when they launch.
+   */
+  private async validateAgentConnections(
+    integrationId: keyof IntegrationSettingsMap,
+    next: AgentSelectionSettings,
+    readStored: () => Promise<object | null | undefined>,
+    level: SettingsLevel,
+    options: IntegrationSettingsWriteOptions
+  ): Promise<void> {
+    if (!AGENT_SELECTION_INTEGRATIONS.has(integrationId)) return;
+    const modelGiven = next.model !== undefined;
+    const selectionsGiven = next.providerSelections !== undefined;
+    if (!modelGiven && !selectionsGiven) return;
+    let stored: AgentSelectionSettings | undefined;
+    try {
+      stored = ((await readStored()) ?? undefined) as AgentSelectionSettings | undefined;
+    } catch (e) {
+      // Unreadable stored settings are replaced by this write; check everything it saves.
+      if (!(e instanceof IntegrationSettingsValidationError)) throw e;
+    }
+
+    // The harness these settings' sessions run on: the one saved at this level, else (for a repo)
+    // the stored global harness, else the built-in harness.
+    const effectiveHarness = async (): Promise<HarnessId> => {
+      if (next.harness) return next.harness;
+      if (level === "repo") {
+        try {
+          const global = (await this.getGlobal(integrationId))?.defaults as
+            AgentSelectionSettings | undefined;
+          if (global?.harness) return global.harness;
+        } catch (e) {
+          // Unreadable global settings fall back to the built-in harness, as sessions do.
+          if (!(e instanceof IntegrationSettingsValidationError)) throw e;
+        }
+      }
+      return DEFAULT_HARNESS;
+    };
+
+    // Recheck the model when it or the harness changed: a harness switch can leave the model's
+    // provider reachable only through a subscription the new harness cannot use.
+    if (
+      modelGiven &&
+      options.providerConnections &&
+      (normalizeModelIdForCompare(next.model) !== normalizeModelIdForCompare(stored?.model) ||
+        next.harness !== stored?.harness)
+    ) {
+      const notConnected = checkModelProviderConnected(
+        await effectiveHarness(),
+        next.model!,
+        options.providerConnections
+      );
+      if (notConnected) {
+        throw new IntegrationSettingsValidationError(
+          notConnected.message,
+          "provider_not_connected"
+        );
+      }
+    }
+
+    if (
+      !selectionsGiven ||
+      (JSON.stringify(next.providerSelections) === JSON.stringify(stored?.providerSelections) &&
+        next.harness === stored?.harness)
+    )
+      return;
+    const selections = next.providerSelections!;
+    try {
+      await parseAndValidateProviderSelections(this.db, selections);
+      assertProviderSelectionsFitHarness(await effectiveHarness(), selections);
+    } catch (e) {
+      if (e instanceof ProviderSelectionError || e instanceof ProviderAccountSelectionPolicyError)
+        throw new IntegrationSettingsValidationError(e.message);
+      throw e;
+    }
+  }
+
+  /**
    * Model, reasoning effort and (where the integration has one) harness, checked
    * together. A harness and model saved at the same level must be compatible,
    * like an automation on save. Sparse values merged from other levels can
@@ -636,6 +761,7 @@ export class IntegrationSettingsStore {
             "agentNotificationsEnabled",
             "harness",
             "model",
+            "providerSelections",
             "mentionsPolicy",
             "unboundChannels",
             "routingRules",
@@ -754,6 +880,10 @@ export class IntegrationSettingsStore {
     }
     return normalizeRoutingRules(parsedRules);
   }
+}
+
+function normalizeModelIdForCompare(model: string | undefined): string | undefined {
+  return model === undefined ? undefined : normalizeModelId(model);
 }
 
 export interface ResolvedIntegrationConfig<TRepo extends object = Record<string, unknown>> {

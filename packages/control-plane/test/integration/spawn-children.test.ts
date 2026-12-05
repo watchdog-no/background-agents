@@ -76,7 +76,7 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
       ...(opts?.userId != null && { userId: opts.userId }),
       ...(opts?.canonicalUserId != null && { canonicalUserId: opts.canonicalUserId }),
       ...(opts?.scmLogin != null && { scmLogin: opts.scmLogin }),
-      ...(opts?.model != null && { model: opts.model }),
+      model: opts?.model ?? TEST_MODELS.default,
       ...(opts?.reasoningEffort != null && { reasoningEffort: opts.reasoningEffort }),
     });
 
@@ -651,7 +651,10 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
   });
 
   it("persists inherited reasoning effort for children and grandchildren", async () => {
-    const { parentName, sandboxToken, store } = await setupParent({ reasoningEffort: "high" });
+    const { parentName, sandboxToken, store } = await setupParent({
+      model: TEST_MODELS.reasoning,
+      reasoningEffort: "high",
+    });
 
     const childRes = await SELF.fetch(`https://test.local/sessions/${parentName}/children`, {
       method: "POST",

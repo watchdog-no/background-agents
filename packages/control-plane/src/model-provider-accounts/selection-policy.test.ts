@@ -7,7 +7,10 @@ import {
 const KEY_ID = "4".repeat(32);
 
 function policy(keys: string[]) {
-  const apiKeys = { exists: vi.fn(async (_provider: string, id: string) => keys.includes(id)) };
+  const apiKeys = {
+    exists: vi.fn(async (_provider: string, id: string) => keys.includes(id)),
+    hasAny: vi.fn(async () => keys.length > 0),
+  };
   const accounts = { getById: vi.fn(async () => null) };
   return {
     apiKeys,
@@ -58,5 +61,24 @@ describe("ProviderAccountSelectionPolicy.validateConnection", () => {
       subject.validateConnection({ provider: "openai" }, "nope", { source: "Selected" })
     ).rejects.toMatchObject({ status: 400 });
     expect(apiKeys.exists).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProviderAccountSelectionPolicy.validateKeylessApiKeyUse", () => {
+  it("accepts a keyless API-key selection when the provider has any API key", async () => {
+    const { policy: subject, apiKeys } = policy([KEY_ID]);
+    await expect(
+      subject.validateKeylessApiKeyUse({ provider: "anthropic" }, "Selected")
+    ).resolves.toBeUndefined();
+    expect(apiKeys.hasAny).toHaveBeenCalledWith("anthropic");
+  });
+
+  it("refuses it with a conflict when the provider has no API key", async () => {
+    const { policy: subject } = policy([]);
+    const refusal = await subject
+      .validateKeylessApiKeyUse({ provider: "anthropic" }, "Selected")
+      .catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(ProviderAccountSelectionPolicyError);
+    expect(refusal).toMatchObject({ status: 409 });
   });
 });

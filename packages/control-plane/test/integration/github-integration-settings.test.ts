@@ -1,10 +1,15 @@
 import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it } from "vitest";
 import { cleanD1Tables } from "./cleanup";
+import { connectProviderApiKey } from "./connected-providers";
 import { serviceFetch } from "./helpers";
 
 describe("GitHub integration settings harness", () => {
-  beforeEach(cleanD1Tables);
+  // These cases exercise real Codex catalog entries, so OpenAI connects.
+  beforeEach(async () => {
+    await cleanD1Tables();
+    await connectProviderApiKey("openai", { OPENAI_API_KEY: "sk-integration-openai" });
+  });
 
   const globalEndpoint = "https://test.local/integration-settings/github";
   const repoEndpoint = `${globalEndpoint}/repos/acme/widgets`;

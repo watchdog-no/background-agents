@@ -26,6 +26,7 @@ const createBody = {
   instructions: "Run tests",
   scheduleCron: "0 9 * * *",
   scheduleTz: "UTC",
+  model: TEST_MODELS.default,
 };
 const invisibleRoutes: Array<{ method: string; suffix: string; body?: unknown }> = [
   { method: "GET", suffix: "" },

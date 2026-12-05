@@ -7,6 +7,7 @@ import { GitHubAutomationStore } from "../../src/db/github-automation-store";
 import type { AutomationRunStatus } from "@open-inspect/shared/types/automations";
 import type { GitHubAutomationEvent } from "@open-inspect/shared/triggers";
 import { cleanD1Tables } from "./cleanup";
+import { connectNoopProvider } from "./connected-providers";
 import { seedTeam } from "./ownership-test-helpers";
 import { makeRunRow, seedRun, fetchRuns } from "./run-helpers";
 import { createScheduler as createAutomationScheduler } from "../../src/scheduler/factory";
@@ -63,8 +64,9 @@ describe("Scheduler (integration)", () => {
     await cleanD1Tables();
     await seedActiveUser("user-1");
     await env.DB.exec(
-      "DELETE FROM model_provider_account_defaults; DELETE FROM model_provider_accounts;"
+      "DELETE FROM model_provider_account_defaults; DELETE FROM model_provider_account_credentials; DELETE FROM model_provider_accounts;"
     );
+    await connectNoopProvider();
   });
 
   it("resolves a Codex automation without configured OpenAI auth to the API key", async () => {

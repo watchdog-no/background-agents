@@ -686,6 +686,42 @@ describe("POST /events", () => {
     slackFetch.mockRestore();
   });
 
+  it("relays a new session's first prompt refused for a disconnected provider", async () => {
+    const order: string[] = [];
+    const slackFetch = mockSlackFetch(order);
+    const env = makeSessionEnv(order, {
+      prompt: { error: "Connect OpenAI under Model Providers.", code: "provider_not_connected" },
+      promptStatus: 400,
+    });
+    const ctx = makeCtx();
+
+    const response = await app.fetch(
+      slackEventRequest({
+        type: "app_mention",
+        text: "<@B123> fix the auth tests",
+        user: "U123",
+        channel: "C123",
+        ts: "111.222",
+      }),
+      env,
+      ctx
+    );
+
+    expect(response.status).toBe(200);
+    await flushWaitUntil(ctx);
+
+    expect(slackApiBodies(slackFetch, "chat.postMessage")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          thread_ts: "111.222",
+          text: "Connect OpenAI under Model Providers.",
+        }),
+      ])
+    );
+
+    slackFetch.mockRestore();
+  });
+
   it("sets Starting status for a direct message", async () => {
     const order: string[] = [];
     const slackFetch = mockSlackFetch(order);
@@ -1967,7 +2003,10 @@ describe("POST /events", () => {
             requestId,
             channel: "C123",
             threadTs: "111.222",
-            launchPlan: { sessionDefaults: { model: openAIModel, reasoningEffort: "high" } },
+            launchPlan: {
+              sessionDefaults: { model: openAIModel, reasoningEffort: "high" },
+              modelRequested: prefix.startsWith("!model"),
+            },
           })
         );
 
@@ -2181,6 +2220,30 @@ describe("POST /events", () => {
       ]);
       expect(postedTexts(slackFetch)).toEqual([
         'Model "openai/gpt-5.4" cannot run on the Claude Agent harness. A thread keeps the harness its session started on. Reply without `!model`, or start a new thread to use that model.',
+      ]);
+
+      slackFetch.mockRestore();
+    });
+
+    it("relays the control plane's refusal of a !model whose provider is not connected", async () => {
+      const slackFetch = mockSlackFetch();
+      const message =
+        'Model "openai/gpt-5.4" needs OpenAI, which is not connected. Connect OpenAI under Settings > Model Providers.';
+      const env = makeProviderSessionEnv([], {
+        enabledModels: [anthropicModel, openAIModel],
+        prompt: { error: message, code: "provider_not_connected", provider: "openai" },
+        promptStatus: 400,
+      });
+      await seedThread(env, anthropicModel);
+
+      await deliver(env, {
+        text: `<@B123> !model ${openAIModel} add coverage`,
+        ts: "333.444",
+        thread_ts: "111.222",
+      });
+
+      expect(postedTexts(slackFetch)).toEqual([
+        'Model "openai/gpt-5.4" needs OpenAI, which is not connected. Connect OpenAI under Settings &gt; Model Providers.',
       ]);
 
       slackFetch.mockRestore();

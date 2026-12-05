@@ -24,9 +24,12 @@ export interface ConnectionUseContext<P extends CatalogProviderId = CatalogProvi
   harness?: HarnessId;
 }
 
-/** Whether an id names an active API key of the provider. */
+/** The provider's stored API keys, by id only. */
 export interface ProviderApiKeyLookup {
+  /** Whether an id names an active API key of the provider. */
   exists(provider: CatalogProviderId, keyId: string): Promise<boolean>;
+  /** Whether the provider has any active API key. */
+  hasAny(provider: CatalogProviderId): Promise<boolean>;
 }
 
 type ConnectionSource = "Selected" | "Default";
@@ -88,6 +91,23 @@ export class ProviderAccountSelectionPolicy {
       throw new ProviderAccountSelectionPolicyError(
         `${source} ${context.provider} API key was not found`,
         404
+      );
+    }
+  }
+
+  /**
+   * An API key selection that names no key: sessions run on the provider's default API key, the
+   * only API-key credential they get (provider keys come only from the provider store). Refused
+   * when the provider has no API key, so it fails here instead of at every session launch.
+   */
+  async validateKeylessApiKeyUse(
+    context: ConnectionUseContext,
+    source: ConnectionSource
+  ): Promise<void> {
+    if (!this.apiKeys || !(await this.apiKeys.hasAny(context.provider))) {
+      throw new ProviderAccountSelectionPolicyError(
+        `${source} ${context.provider} authentication is an API key, but no ${context.provider} API key is connected`,
+        409
       );
     }
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { type ModelCategory } from "@open-inspect/shared/models";
 import {
   getHarnessLabel,
@@ -62,7 +63,9 @@ interface AutomationAgentFieldsProps {
   resolvedModel: string;
   enabledModelOptions: ModelCategory[];
   /** Why no listed model can be submitted, shown under the picker. */
-  modelError?: string;
+  modelError?: ReactNode;
+  /** A warning about the selected model that does not block saving, shown under the picker. */
+  modelNotice?: ReactNode;
   onChange: (value: AutomationAgentDraft) => void;
 }
 
@@ -71,6 +74,7 @@ export function AutomationAgentFields({
   resolvedModel,
   enabledModelOptions,
   modelError = "",
+  modelNotice,
   onChange,
 }: AutomationAgentFieldsProps) {
   const reasoningConfig = getHarnessReasoningConfig(value.harness, resolvedModel);
@@ -172,6 +176,7 @@ export function AutomationAgentFields({
             {modelError}
           </p>
         )}
+        {modelNotice}
       </div>
 
       <div>

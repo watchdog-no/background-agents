@@ -9,6 +9,13 @@ import {
   type ValidModel,
 } from "@open-inspect/shared/models";
 import type { InlinePromptOptions } from "@open-inspect/shared/inline-prompt-flags";
+import {
+  checkModelProviderConnected,
+  HARNESS_IDS,
+  type HarnessCompatibilityError,
+  type HarnessId,
+} from "@open-inspect/shared/harnesses";
+import type { ProviderConnection } from "@open-inspect/shared/model-providers";
 import { escapeMrkdwnText } from "@open-inspect/shared/slack";
 import { z } from "zod";
 
@@ -64,9 +71,24 @@ export type ResolvedTurnPlan = z.infer<typeof resolvedTurnPlanSchema>;
  */
 export const sessionLaunchPlanSchema = z.object({
   sessionDefaults: modelSelectionSchema,
+  /**
+   * True when the request named its model with `!model`. Such a model is
+   * refused rather than replaced when unusable; otherwise the model is the
+   * user's defaults and follows their origin. Absent on plans stored before
+   * this field existed.
+   */
+  modelRequested: z.boolean().optional(),
 });
 
 export type SessionLaunchPlan = z.infer<typeof sessionLaunchPlanSchema>;
+
+/** The launch plan for a resolved turn, recording whether it named a model. */
+export function launchPlanFromTurn(turnPlan: ResolvedTurnPlan): SessionLaunchPlan {
+  return {
+    sessionDefaults: turnPlan.effective,
+    modelRequested: turnPlan.promptOverrides.model !== undefined,
+  };
+}
 
 export type ResolveInlinePromptOptionsResult =
   { ok: true; turnPlan: ResolvedTurnPlan } | { ok: false; error: string };
@@ -102,15 +124,42 @@ export function sameModelSelection(a: ModelSelection, b: ModelSelection): boolea
 }
 
 /**
+ * Why `model` cannot be reached through the connections, or null. Connection
+ * depends on the harness; with the harness unknown (an existing thread's
+ * session), the model is refused only when no harness can reach it, and
+ * session admission decides the rest.
+ */
+function checkInlineModelConnected(
+  model: string,
+  providerConnections: readonly ProviderConnection[],
+  harness: HarnessId | undefined
+): HarnessCompatibilityError | null {
+  if (harness) return checkModelProviderConnected(harness, model, providerConnections);
+  const errors = HARNESS_IDS.map((candidate) =>
+    checkModelProviderConnected(candidate, model, providerConnections)
+  );
+  return errors.every((error) => error !== null) ? errors[0] : null;
+}
+
+/**
  * Resolve one-turn overrides against the session defaults and enabled model
- * list. Only an explicit `!model` must be enabled; the session defaults are
- * kept as given. New-session launches separately refuse disabled models;
- * existing-thread follow-ups keep their session model unless explicitly overridden.
+ * list. Only an explicit `!model` must be enabled and, when connection status
+ * is known, come from a provider the harness can reach; it is refused rather
+ * than swapped.
+ * The session defaults are kept as given. New-session launches separately
+ * refuse disabled models; existing-thread follow-ups keep their session model
+ * unless explicitly overridden.
  */
 export function resolveInlinePromptOptions(
   options: InlinePromptOptions,
   defaults: { model: string; reasoningEffort?: string },
-  enabledModels: readonly ValidModel[]
+  enabledModels: readonly ValidModel[],
+  connection?: {
+    /** Undefined when connection status is unknown; the check is then skipped. */
+    providerConnections?: readonly ProviderConnection[];
+    /** The harness the turn runs on; undefined when unknown. */
+    harness?: HarnessId;
+  }
 ): ResolveInlinePromptOptionsResult {
   const { model: sessionModel, reasoningEffort: sessionReasoningEffort } =
     normalizeModelSelection(defaults);
@@ -124,6 +173,11 @@ export function resolveInlinePromptOptions(
     if (!enabledModels.includes(modelOverride)) {
       return { ok: false, error: `Model "${modelOverride}" is not enabled.` };
     }
+    const providerConnections = connection?.providerConnections;
+    const notConnected = providerConnections
+      ? checkInlineModelConnected(modelOverride, providerConnections, connection?.harness)
+      : null;
+    if (notConnected) return { ok: false, error: escapeMrkdwnText(notConnected.message) };
   }
 
   const effectiveModel = modelOverride ?? sessionModel;

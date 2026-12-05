@@ -68,6 +68,10 @@ async function delegate(options: {
   envDefaultModel?: string;
   userModel?: string;
   existingSession?: boolean;
+  /** The GET /model-preferences body; omitted means the read fails. */
+  modelPreferences?: unknown;
+  /** A refusal returned by POST /sessions. */
+  sessionRefusal?: { status: number; body: unknown };
 }) {
   const { kv, store, putCalls } = createFakeKV({
     "oauth:client-credentials:org-1": validToken(),
@@ -117,6 +121,12 @@ async function delegate(options: {
     if (path.startsWith("/integration-settings/linear/resolved/")) {
       return Response.json({ config });
     }
+    if (path === "/model-preferences" && options.modelPreferences) {
+      return Response.json(options.modelPreferences);
+    }
+    if (path === "/sessions" && options.sessionRefusal) {
+      return Response.json(options.sessionRefusal.body, { status: options.sessionRefusal.status });
+    }
     if (path === "/sessions") {
       return Response.json({
         sessionId: "session-xyz",
@@ -151,7 +161,8 @@ async function delegate(options: {
       return request.variables?.input?.content ?? [];
     });
   const activities = activityContents.map(({ body }) => body).join("\n");
-  if (createCall) expect(paths).toContain("/sessions/session-xyz/prompt");
+  if (createCall && !options.sessionRefusal)
+    expect(paths).toContain("/sessions/session-xyz/prompt");
   expect(activities).not.toContain("Failed to create a coding session");
   return {
     createBody: createCall
@@ -361,5 +372,59 @@ describe("handleAgentSessionEvent harness selection", () => {
     expect(activities).toContain("Follow-up sent to existing session.");
     expect(activities).not.toContain("cannot run on");
     expect(issueSessionWrites).toBe(0);
+  });
+
+  describe("provider connection", () => {
+    const anthropicModel = "anthropic/claude-sonnet-4-6";
+    const modelPreferences = {
+      enabledModels: [anthropicModel, TEST_MODELS.reasoning, TEST_MODELS.default],
+      providerConnections: [{ id: "noop", apiKey: true, subscription: false }],
+    };
+
+    it("falls back from a configured model whose provider is not connected", async () => {
+      const { createBody, paths } = await delegate({
+        config: { model: anthropicModel },
+        envDefaultModel: anthropicModel,
+        modelPreferences,
+      });
+
+      expect(paths).toContain("/model-preferences");
+      expect(createBody).toMatchObject({ harness: "opencode", model: TEST_MODELS.reasoning });
+    });
+
+    it("refuses a model label whose provider is not connected", async () => {
+      const { createBody, activities } = await delegate({
+        config: { model: TEST_MODELS.default },
+        labels: [{ id: "label-1", name: "model:sonnet-4-6" }],
+        modelPreferences,
+      });
+
+      expect(createBody).toBeNull();
+      expect(activities).toContain("needs Anthropic, which is not connected");
+      expect(activities).toContain("Change the model label");
+    });
+
+    it("tells the user an admin must connect a provider when nothing is selectable", async () => {
+      const { createBody, activities } = await delegate({
+        config: { model: anthropicModel },
+        modelPreferences: { ...modelPreferences, providerConnections: [] },
+      });
+
+      expect(createBody).toBeNull();
+      expect(activities).toContain(
+        "Ask an admin to connect a provider under Settings › Model Providers"
+      );
+    });
+
+    it("relays the control plane's provider_selection_unavailable message", async () => {
+      const error =
+        "Provider account not found. The Linear integration is set to authenticate with it; choose another connection in the integration's settings.";
+      const { activities } = await delegate({
+        config: { model: TEST_MODELS.default },
+        sessionRefusal: { status: 404, body: { error, code: "provider_selection_unavailable" } },
+      });
+
+      expect(activities).toContain(`${error} No coding session was created.`);
+    });
   });
 });

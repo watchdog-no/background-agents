@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanD1Tables } from "./cleanup";
+import { cleanD1TablesWithoutProviders } from "./cleanup";
 
 const now = 1_700_000_000_000;
 
@@ -39,8 +39,8 @@ async function defaults() {
 }
 
 describe("migration 0113: provider API keys", () => {
-  beforeEach(cleanD1Tables);
-  afterEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
+  afterEach(cleanD1TablesWithoutProviders);
 
   it("defaults a key-only provider to its oldest key for connection and API key", async () => {
     await seedAccount("key-new", "deepseek", "api_key", now + 5);

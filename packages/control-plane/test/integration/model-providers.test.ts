@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_ENABLED_MODELS } from "@open-inspect/shared/models";
 import { MODEL_PROVIDERS } from "@open-inspect/shared/model-providers";
 import { createProviderApiKey } from "../../src/db/provider-api-keys";
-import { cleanD1Tables } from "./cleanup";
-import { serviceFetch, sqlDatabase } from "./helpers";
+import { cleanD1TablesWithoutProviders } from "./cleanup";
+import { serviceFetch, serviceFetchWithBindings, sqlDatabase } from "./helpers";
 
 interface ProviderStatus {
   id: string;
@@ -30,17 +30,25 @@ async function providers(): Promise<ProviderStatus[]> {
 }
 
 describe("GET /model-providers", () => {
-  beforeEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
 
   it("requires authentication", async () => {
     expect((await SELF.fetch("https://test.local/model-providers")).status).toBe(401);
   });
 
   it("lists every catalog provider except hidden noop, all disconnected when empty", async () => {
-    const list = await providers();
-    expect(list.map((p) => p.id)).toEqual(
-      MODEL_PROVIDERS.filter((p) => p.id !== "noop").map((p) => p.id)
+    const hidden = await serviceFetchWithBindings(
+      { ENABLE_NOOP_PROVIDER: undefined },
+      "https://test.local/model-providers"
     );
+    expect(hidden.status).toBe(200);
+    expect(
+      (await hidden.json<{ providers: ProviderStatus[] }>()).providers.map((p) => p.id)
+    ).toEqual(MODEL_PROVIDERS.filter((p) => p.id !== "noop").map((p) => p.id));
+
+    // The integration environment enables noop (ENABLE_NOOP_PROVIDER).
+    const list = await providers();
+    expect(list.map((p) => p.id)).toEqual(MODEL_PROVIDERS.map((p) => p.id));
     expect(list.every((p) => !p.subscription?.connected && !p.apiKey?.configured)).toBe(true);
     expect(list.find((p) => p.id === "deepseek")).toEqual({
       id: "deepseek",
@@ -118,7 +126,7 @@ describe("GET /model-providers", () => {
 });
 
 describe("GET /model-preferences connectedProviders", () => {
-  beforeEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
 
   it("is empty with no connected provider", async () => {
     const response = await serviceFetch("https://test.local/model-preferences");
@@ -126,6 +134,7 @@ describe("GET /model-preferences connectedProviders", () => {
       enabledModels: DEFAULT_ENABLED_MODELS,
       revision: 0,
       connectedProviders: [],
+      providerConnections: [],
     });
   });
 
@@ -140,7 +149,15 @@ describe("GET /model-preferences connectedProviders", () => {
     );
     const response = await serviceFetch("https://test.local/model-preferences?strict=true");
     expect(response.status).toBe(200);
-    const body = await response.json<{ connectedProviders: string[] }>();
+    const body = await response.json<{
+      connectedProviders: string[];
+      providerConnections: unknown[];
+    }>();
     expect(body.connectedProviders.sort()).toEqual(["deepseek", "openai"]);
+    // Per credential kind, so a harness can tell whether it can use the connection.
+    expect(body.providerConnections).toEqual([
+      { id: "openai", apiKey: false, subscription: true },
+      { id: "deepseek", apiKey: true, subscription: false },
+    ]);
   });
 });

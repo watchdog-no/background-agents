@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { env } from "cloudflare:test";
 import { DEFAULT_ENABLED_MODELS } from "@open-inspect/shared/models";
-import { cleanD1Tables } from "./cleanup";
+import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { serviceFetch } from "./helpers";
 
 async function seedPreferences(enabledModels: unknown): Promise<void> {
@@ -34,7 +34,7 @@ function patchPreferences(changes: Array<{ modelId: string; enabled: boolean }>)
 }
 
 describe("Model preferences API", () => {
-  beforeEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
 
   it("rejects legacy PUT writes without replacing preferences", async () => {
     const stored = ["anthropic/claude-sonnet-4-6"];
@@ -59,6 +59,7 @@ describe("Model preferences API", () => {
       enabledModels: DEFAULT_ENABLED_MODELS,
       revision: 0,
       connectedProviders: [],
+      providerConnections: [],
     });
   });
 
@@ -72,6 +73,7 @@ describe("Model preferences API", () => {
       enabledModels: ["openai/gpt-5.4"],
       revision: 1,
       connectedProviders: [],
+      providerConnections: [],
     });
   });
 
@@ -86,6 +88,7 @@ describe("Model preferences API", () => {
       enabledModels: ["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"],
       revision: 1,
       connectedProviders: [],
+      providerConnections: [],
     });
     expect(await getStoredModels()).toEqual(stored);
   });
@@ -99,6 +102,7 @@ describe("Model preferences API", () => {
       enabledModels: ["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"],
       revision: 1,
       connectedProviders: [],
+      providerConnections: [],
     });
   });
 
@@ -111,6 +115,7 @@ describe("Model preferences API", () => {
       enabledModels: DEFAULT_ENABLED_MODELS,
       revision: 1,
       connectedProviders: [],
+      providerConnections: [],
     });
   });
 
@@ -124,6 +129,7 @@ describe("Model preferences API", () => {
       enabledModels: DEFAULT_ENABLED_MODELS,
       revision: 1,
       connectedProviders: [],
+      providerConnections: [],
     });
   });
 

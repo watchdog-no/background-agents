@@ -29,12 +29,17 @@ import {
   getHarnessCapabilities,
   getHarnessLabel,
   getValidHarnessOrDefault,
+  reconcileProviderSelectionsForHarness,
   type HarnessId,
 } from "@open-inspect/shared/harnesses";
+import type { ModelProviderSelections } from "@open-inspect/shared/types/provider-accounts";
 import { browserApiFetch } from "@/lib/browser-api-fetch";
 import { useEnabledModels } from "@/hooks/use-enabled-models";
 import { ENVIRONMENTS_KEY } from "@/hooks/use-environments";
-import { filterModelOptionsForHarness, shouldClearModelForHarness } from "@/lib/session-harness";
+import {
+  selectableModelOptionsForHarness,
+  shouldClearModelForHarness,
+} from "@/lib/session-harness";
 import {
   environmentOptionValue,
   parseEnvironmentOptionValue,
@@ -69,6 +74,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
 import { AddRepositoryOverride } from "../add-repository-override";
+import { UnconnectedModelSelectItem } from "./unconnected-model-select-item";
+import { UNCONNECTED_DEFAULT_CONSEQUENCE } from "./model-reasoning-defaults-fields";
+import {
+  IntegrationProviderAuthFields,
+  savedProviderSelections,
+} from "./integration-provider-auth-fields";
+import {
+  NoSelectableModelsNotice,
+  UnconnectedModelNotice,
+} from "@/components/model-provider-connection-notice";
 
 const GLOBAL_SETTINGS_KEY = "/api/integration-settings/slack";
 const REPO_SETTINGS_KEY = "/api/integration-settings/slack/repos";
@@ -211,7 +226,12 @@ function GlobalSettingsSection({
   settings: SlackGlobalConfig | null | undefined;
   canManageGlobal: boolean;
 }) {
-  const { enabledModels, enabledModelOptions, loading: modelsLoading } = useEnabledModels();
+  const {
+    enabledModels,
+    enabledModelOptions,
+    providerConnections,
+    loading: modelsLoading,
+  } = useEnabledModels();
   const [agentNotificationsEnabled, setAgentNotificationsEnabled] = useState(
     settings?.defaults?.agentNotificationsEnabled ?? false
   );
@@ -219,6 +239,9 @@ function GlobalSettingsSection({
     getValidHarnessOrDefault(settings?.defaults?.harness)
   );
   const [model, setModel] = useState(settings?.defaults?.model ?? "");
+  const [providerSelections, setProviderSelections] = useState<ModelProviderSelections>(
+    settings?.defaults?.providerSelections ?? {}
+  );
   // The system default model is not visible here, so a harness limited to
   // some models needs an explicit default model it can run.
   const harnessNeedsModel = getHarnessCapabilities(harness).modelFamilies !== "any";
@@ -240,11 +263,18 @@ function GlobalSettingsSection({
     setAgentNotificationsEnabled(settings?.defaults?.agentNotificationsEnabled ?? false);
     setHarness(getValidHarnessOrDefault(settings?.defaults?.harness));
     setModel(settings?.defaults?.model ?? "");
+    setProviderSelections(settings?.defaults?.providerSelections ?? {});
     setMentionsPolicy(settings?.defaults?.mentionsPolicy ?? DEFAULT_MENTIONS_POLICY);
     setSessionInstructions(settings?.defaults?.sessionInstructions ?? "");
     setUnboundChannels(settings?.defaults?.unboundChannels ?? DEFAULT_SLACK_UNBOUND_CHANNELS);
   }, [settings, dirty, saving]);
 
+  // Only enabled models the harness can run and reach through a provider connection are offered.
+  const harnessModelOptions = selectableModelOptionsForHarness(
+    harness,
+    enabledModelOptions,
+    providerConnections
+  );
   const selectedModelEnabled = model ? enabledModels.includes(model) : true;
   const selectedModelLabel = model
     ? MODEL_OPTIONS.flatMap((group) => group.models).find((option) => option.id === model)?.name
@@ -276,6 +306,7 @@ function GlobalSettingsSection({
         setAgentNotificationsEnabled(false);
         setHarness(DEFAULT_HARNESS);
         setModel("");
+        setProviderSelections({});
         setMentionsPolicy(DEFAULT_MENTIONS_POLICY);
         setSessionInstructions("");
         setUnboundChannels(DEFAULT_SLACK_UNBOUND_CHANNELS);
@@ -299,6 +330,7 @@ function GlobalSettingsSection({
         agentNotificationsEnabled,
         harness: harness === DEFAULT_HARNESS ? undefined : harness,
         model: model || undefined,
+        providerSelections: savedProviderSelections(harness, providerSelections),
         mentionsPolicy,
         sessionInstructions: sessionInstructions || undefined,
         unboundChannels,
@@ -394,8 +426,9 @@ function GlobalSettingsSection({
         <p id="slack-harness-help" className="text-xs text-muted-foreground mb-2">
           Default harness for new Slack sessions; users can choose their own in Slack App Home, and
           existing threads keep theirs. Slack refuses a request whose model its harness cannot run.
-          Slack sessions use each provider&apos;s Default connection in Model Providers, which for{" "}
-          {CLAUDE_HARNESS_LABEL} is the default Claude account or an Anthropic API key.
+          Unless Authentication below pins a connection, Slack sessions use each provider&apos;s
+          Default connection in Model Providers, which for {CLAUDE_HARNESS_LABEL} is the default
+          Claude account or an Anthropic API key.
         </p>
         <HarnessSelect
           id="slack-harness"
@@ -405,6 +438,9 @@ function GlobalSettingsSection({
           value={harness}
           onChange={(nextHarness = DEFAULT_HARNESS) => {
             setHarness(nextHarness);
+            setProviderSelections((current) =>
+              reconcileProviderSelectionsForHarness(nextHarness, current)
+            );
             if (shouldClearModelForHarness(nextHarness, model)) setModel("");
             setDirty(true);
           }}
@@ -430,7 +466,12 @@ function GlobalSettingsSection({
             />
           </SelectTrigger>
           <SelectContent>
-            {filterModelOptionsForHarness(harness, enabledModelOptions).map((group) =>
+            <UnconnectedModelSelectItem
+              model={model}
+              harness={harness}
+              providerConnections={providerConnections}
+            />
+            {harnessModelOptions.map((group) =>
               group.models.map((option) => (
                 <SelectItem key={option.id} value={option.id}>
                   {option.name}
@@ -464,6 +505,35 @@ function GlobalSettingsSection({
             this default. Re-enable it or save an enabled default.
           </p>
         )}
+        {!modelsLoading && providerConnections && (
+          <NoSelectableModelsNotice
+            harness={harness}
+            enabledModelOptions={enabledModelOptions}
+            providerConnections={providerConnections}
+            className="text-xs text-destructive mt-2"
+          />
+        )}
+        <UnconnectedModelNotice
+          model={model}
+          harness={harness}
+          providerConnections={providerConnections}
+          consequence={UNCONNECTED_DEFAULT_CONSEQUENCE}
+          className="text-xs text-warning mt-2"
+        />
+      </div>
+
+      <div className="mb-4">
+        <p className="text-sm font-medium text-foreground mb-2">Authentication</p>
+        <IntegrationProviderAuthFields
+          harness={harness}
+          value={providerSelections}
+          disabled={!canManageGlobal || saving}
+          description="How each provider authenticates Slack sessions. Default follows the provider's Default connection in Model Providers. A pin the session's harness cannot use, such as when a user picks another harness in App Home, falls back to Default."
+          onChange={(next) => {
+            setProviderSelections(next);
+            setDirty(true);
+          }}
+        />
       </div>
 
       <div className="mb-4">

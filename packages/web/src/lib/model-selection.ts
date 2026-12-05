@@ -33,6 +33,15 @@ export function resolveModelPreference(
         fallbackModel: DEFAULT_MODEL,
       })
     : getValidModelOrDefault(preference.model);
+  return resolvePreferenceForModel(preference, model, harness);
+}
+
+/** The preference's reasoning effort carried over to an already resolved model. */
+export function resolvePreferenceForModel(
+  preference: ModelPreference,
+  model: ValidModel,
+  harness: HarnessId = DEFAULT_HARNESS
+): ResolvedModelPreference {
   // Efforts differ by harness (Codex offers `max` where the generic catalog does not).
   const reasoningConfig = getHarnessReasoningConfig(harness, model);
   return {

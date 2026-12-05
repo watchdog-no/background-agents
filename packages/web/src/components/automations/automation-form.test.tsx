@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import * as matchers from "@testing-library/jest-dom/matchers";
 import type { ReactNode } from "react";
 import { MAX_AUTOMATION_REPOSITORIES } from "@open-inspect/shared/types/automations";
+import type { ProviderConnection } from "@open-inspect/shared/model-providers";
 import { DEFAULT_MODEL, TEST_MODELS } from "@open-inspect/shared/models";
 import { DEFAULT_HARNESS } from "@open-inspect/shared/harnesses";
 import { AutomationForm, type AutomationFormValues } from "./automation-form";
@@ -41,6 +42,7 @@ function mockRepo(id: number, owner: string, name: string, defaultBranch = "main
 // Mutable per-test hook results; the hoisted mocks close over them.
 let enabledModelsValue: string[] = [TEST_MODELS.reasoning];
 let loadingModelsValue = false;
+let providerConnectionsValue: ProviderConnection[] | undefined;
 
 let reposValue: MockRepo[] = [];
 let environmentsValue: Array<{
@@ -70,6 +72,7 @@ beforeEach(() => {
   scopeMocks.allowWorkspace = true;
   enabledModelsValue = [TEST_MODELS.reasoning];
   loadingModelsValue = false;
+  providerConnectionsValue = undefined;
 
   environmentsValue = [];
   reposValue = [
@@ -109,6 +112,7 @@ vi.mock("@/hooks/use-enabled-models", () => ({
         models: [{ id: TEST_MODELS.reasoning, name: "Noop Reasoning", description: "Test model" }],
       },
     ],
+    providerConnections: providerConnectionsValue,
     loading: loadingModelsValue,
   }),
 }));
@@ -155,6 +159,73 @@ async function chooseTeam(user: ReturnType<typeof userEvent.setup>, name: string
   await user.click(screen.getByRole("combobox", { name: "Team" }));
   await user.click(await screen.findByRole("option", { name }));
 }
+
+describe("automation model provider connection", () => {
+  const values = {
+    name: "Nightly",
+    instructions: "Check the build",
+    repositories: singleRepository,
+    model: TEST_MODELS.reasoning,
+  };
+
+  it("keeps a saved model whose provider is no longer connected and says so", () => {
+    providerConnectionsValue = [{ id: "openai", apiKey: true, subscription: false }];
+    const onSubmit = vi.fn();
+    const { container } = render(
+      <AutomationForm mode="edit" submitting={false} onSubmit={onSubmit} initialValues={values} />
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(/^Noop \(test\) not connected/);
+    expect(screen.getByRole("link", { name: "Settings › Model Providers" })).toHaveAttribute(
+      "href",
+      "/settings?tab=model-providers"
+    );
+    fireEvent.submit(container.querySelector("form")!);
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ model: TEST_MODELS.reasoning })
+    );
+  });
+
+  it("blocks execution edits on a kept unconnected model until the model is changed", async () => {
+    providerConnectionsValue = [{ id: "openai", apiKey: true, subscription: false }];
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const { container } = render(
+      <AutomationForm mode="edit" submitting={false} onSubmit={onSubmit} initialValues={values} />
+    );
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeEnabled();
+
+    // The server refuses a reasoning-effort change while the model's provider is not connected.
+    await user.click(screen.getByRole("combobox", { name: "Reasoning Effort" }));
+    await user.click(await screen.findByRole("option", { name: "high" }));
+
+    expect(
+      screen.getByText(/Choose a model from a connected provider before changing the harness/)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled();
+    fireEvent.submit(container.querySelector("form")!);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    // Undoing the execution edit makes the non-execution save possible again.
+    await user.click(screen.getByRole("combobox", { name: "Reasoning Effort" }));
+    await user.click(await screen.findByRole("option", { name: "Use model default" }));
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeEnabled();
+  });
+
+  it("blocks a new automation when no enabled model has a connected provider", () => {
+    providerConnectionsValue = [];
+    const onSubmit = vi.fn();
+    const { container } = render(
+      <AutomationForm mode="create" submitting={false} onSubmit={onSubmit} initialValues={values} />
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/has a connected provider/);
+    expect(screen.getByRole("link", { name: "Settings › Model Providers" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create Automation" })).toBeDisabled();
+    fireEvent.submit(container.querySelector("form")!);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
 
 describe("automation cron submission", () => {
   it("submits a one-shot in local time without cron and rejects past times", async () => {

@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { ValidModel } from "@open-inspect/shared/models";
+import { TEST_MODELS, type ValidModel } from "@open-inspect/shared/models";
 import {
   normalizeModelSelection,
   resolveInlinePromptOptions,
   sessionLaunchPlanSchema,
 } from "./inline-flags";
+
+const noop = { id: "noop", apiKey: true, subscription: false } as const;
+const claudeSubscription = { id: "anthropic", apiKey: false, subscription: true } as const;
 
 describe("resolveInlinePromptOptions", () => {
   const defaults = { model: "anthropic/claude-sonnet-4-6", reasoningEffort: "high" };
@@ -88,6 +91,52 @@ describe("resolveInlinePromptOptions", () => {
         'Reasoning effort "max" is not valid for "openai/gpt-5.6-sol". Supported values: none, low, medium, high, xhigh.',
     });
   });
+
+  it("refuses a !model whose provider is not connected instead of swapping it", () => {
+    const result = resolveInlinePromptOptions(
+      { model: "openai/gpt-5.6-sol" },
+      { model: TEST_MODELS.default },
+      [TEST_MODELS.default, "openai/gpt-5.6-sol"],
+      { providerConnections: [noop], harness: "opencode" }
+    );
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error).toContain(
+      'Model "openai/gpt-5.6-sol" needs OpenAI, which is not connected.'
+    );
+  });
+
+  it("accepts a !model from a connected provider", () => {
+    expect(
+      resolveInlinePromptOptions(
+        { model: TEST_MODELS.reasoning },
+        { model: TEST_MODELS.default },
+        [TEST_MODELS.default, TEST_MODELS.reasoning],
+        { providerConnections: [noop], harness: "opencode" }
+      )
+    ).toMatchObject({ ok: true, turnPlan: { effective: { model: TEST_MODELS.reasoning } } });
+  });
+
+  it.each([
+    ["OpenCode", "opencode", false],
+    ["Claude Agent", "claude", true],
+    ["an unknown harness", undefined, true],
+  ] as const)(
+    "with only a Claude subscription, a !model Anthropic request on %s: accepted %s",
+    (_label, harness, accepted) => {
+      const result = resolveInlinePromptOptions(
+        { model: "anthropic/claude-haiku-4-5" },
+        { model: TEST_MODELS.default },
+        [TEST_MODELS.default, "anthropic/claude-haiku-4-5"],
+        { providerConnections: [noop, claudeSubscription], harness }
+      );
+      expect(result.ok).toBe(accepted);
+      if (!accepted) {
+        expect(!result.ok && result.error).toContain(
+          "the OpenCode harness cannot use the connected Anthropic subscription"
+        );
+      }
+    }
+  );
 
   it("escapes Slack control tokens in validation errors", () => {
     expect(resolveInlinePromptOptions({ model: "<!channel>" }, defaults, enabledModels)).toEqual({

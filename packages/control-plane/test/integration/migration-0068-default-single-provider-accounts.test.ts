@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanD1Tables } from "./cleanup";
+import { cleanD1TablesWithoutProviders } from "./cleanup";
 
 const now = 1_700_000_000_000;
 
@@ -26,8 +26,8 @@ async function applyMigration(): Promise<void> {
 }
 
 describe("migration 0068: default single provider accounts", () => {
-  beforeEach(cleanD1Tables);
-  afterEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
+  afterEach(cleanD1TablesWithoutProviders);
 
   it("defaults the sole active account without choosing between multiple accounts", async () => {
     await seedAccount("xai-only", "xai");

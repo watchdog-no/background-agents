@@ -1,6 +1,9 @@
 "use client";
 
-import type { ModelProviderConnectionStatus } from "@open-inspect/shared/model-providers";
+import type {
+  ModelProviderConnectionStatus,
+  ProviderConnection,
+} from "@open-inspect/shared/model-providers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_HARNESS,
@@ -66,6 +69,8 @@ export interface LaunchPreferencesInput {
   models: {
     enabledModels: readonly string[];
     enabledModelOptions: ModelCategory[];
+    /** How each provider is connected; undefined while unknown, which hides no model. */
+    providerConnections?: readonly ProviderConnection[];
     loading: boolean;
   };
   providerAccounts: {
@@ -85,7 +90,12 @@ export function useLaunchPreferences(
   { models, providerAccounts, modelProviders, availableHarnesses }: LaunchPreferencesInput,
   storage: LaunchPreferenceStorage = browserStorage
 ) {
-  const { enabledModels, enabledModelOptions, loading: loadingEnabledModels } = models;
+  const {
+    enabledModels,
+    enabledModelOptions,
+    providerConnections,
+    loading: loadingEnabledModels,
+  } = models;
   const [storedPreference, setStoredPreference] = useState<ModelPreference>({
     model: DEFAULT_MODEL,
     reasoningEffort: getHarnessReasoningConfig(DEFAULT_HARNESS, DEFAULT_MODEL)?.default,
@@ -182,9 +192,11 @@ export function useLaunchPreferences(
         preference: modelPreferenceDraft ?? storedPreference,
         enabledModels,
         enabledModelOptions,
+        providerConnections,
         loading: loadingEnabledModels,
       }),
     [
+      providerConnections,
       enabledModelOptions,
       enabledModels,
       harness,

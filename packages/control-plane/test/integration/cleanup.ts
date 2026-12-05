@@ -1,7 +1,20 @@
 import { env } from "cloudflare:test";
+import { connectNoopProvider } from "./connected-providers";
 
-/** Clear shared D1 state in foreign-key and grant-guard order between tests. */
+/**
+ * Clear shared D1 state in foreign-key and grant-guard order between tests, then reconnect the
+ * noop test provider (see connectNoopProvider) so `TEST_MODELS` stay selectable.
+ */
 export async function cleanD1Tables(): Promise<void> {
+  await cleanD1TablesWithoutProviders();
+  await connectNoopProvider();
+}
+
+/**
+ * `cleanD1Tables` without the connected noop provider: for tests that assert on provider
+ * connections, accounts and keys themselves, and so must start with none.
+ */
+export async function cleanD1TablesWithoutProviders(): Promise<void> {
   await env.DB.exec(`
     DELETE FROM mcp_oauth_transactions;
     DELETE FROM mcp_connections;

@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MODEL_PROVIDERS } from "@open-inspect/shared/model-providers";
 import type { SqlDatabase, SqlResult, SqlStatement } from "../db/sql-database";
 import {
-  getConnectedProviderIds,
+  createProviderConnectionsCache,
   getModelProviderConnectionStatuses,
+  getProviderConnections,
   secretHint,
 } from "./connection-status";
 
@@ -49,7 +50,7 @@ describe("getModelProviderConnectionStatuses", () => {
       subscription: { connected: false, accounts: 0 },
       apiKey: { configured: false },
     });
-    expect(await getConnectedProviderIds(database({}), {})).toEqual([]);
+    expect(await getProviderConnections(database({}), {})).toEqual([]);
   });
 
   it("counts active subscription accounts and returns null for absent methods", async () => {
@@ -70,8 +71,8 @@ describe("getModelProviderConnectionStatuses", () => {
       {}
     );
     expect(statuses.filter((s) => s.apiKey?.configured).map((s) => s.id)).toEqual(["opencode"]);
-    expect(await getConnectedProviderIds(database({ apiKeys: ["deepseek"] }), {})).toEqual([
-      "deepseek",
+    expect(await getProviderConnections(database({ apiKeys: ["deepseek"] }), {})).toEqual([
+      { id: "deepseek", apiKey: true, subscription: false },
     ]);
   });
 
@@ -90,6 +91,55 @@ describe("getModelProviderConnectionStatuses", () => {
     await expect(getModelProviderConnectionStatuses(database({ fail: true }), {})).rejects.toThrow(
       "d1 unavailable"
     );
+  });
+});
+
+describe("getProviderConnections", () => {
+  it("reports both credential kinds per connected provider", async () => {
+    expect(
+      await getProviderConnections(
+        database({ accounts: [{ provider: "anthropic", accounts: 1 }], apiKeys: ["openai"] }),
+        {}
+      )
+    ).toEqual([
+      { id: "openai", apiKey: true, subscription: false },
+      { id: "anthropic", apiKey: false, subscription: true },
+    ]);
+  });
+});
+
+describe("createProviderConnectionsCache", () => {
+  const connections = [{ id: "noop" as const, apiKey: true, subscription: false }];
+
+  it("reads once per TTL and again after it expires", async () => {
+    let now = 1_000;
+    const read = vi.fn(async () => connections);
+    const cached = createProviderConnectionsCache(read, { ttlMs: 100, now: () => now });
+    expect(await cached()).toBe(connections);
+    now += 99;
+    expect(await cached()).toBe(connections);
+    expect(read).toHaveBeenCalledTimes(1);
+    now += 1;
+    await cached();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares one read between concurrent callers", async () => {
+    const read = vi.fn(async () => connections);
+    const cached = createProviderConnectionsCache(read);
+    await Promise.all([cached(), cached(), cached()]);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not cache a failed read", async () => {
+    const read = vi
+      .fn<() => Promise<typeof connections>>()
+      .mockRejectedValueOnce(new Error("d1 unavailable"))
+      .mockResolvedValueOnce(connections);
+    const cached = createProviderConnectionsCache(read);
+    await expect(cached()).rejects.toThrow("d1 unavailable");
+    expect(await cached()).toBe(connections);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });
 

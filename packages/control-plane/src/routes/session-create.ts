@@ -6,7 +6,12 @@ import {
   checkHarnessCompatibility,
   getValidHarnessOrDefault,
 } from "@open-inspect/shared/harnesses";
-import { HarnessAdmissionError, resolveHarnessSelection } from "../harness-admission";
+import {
+  HarnessAdmissionError,
+  harnessErrorResponse,
+  resolveHarnessSelection,
+} from "../harness-admission";
+import { getProviderConnections } from "../model-providers/connection-status";
 import type {
   CreateSessionInput,
   CreateSessionResponse,
@@ -27,13 +32,22 @@ import { createLogger } from "../logger";
 import { parseCreateSessionInput } from "../session/create-session-input";
 import { initializeSession, type SessionInitInput } from "../session/initialize";
 import { resolveGitHubEnrichmentForRequest } from "../session/identity";
-import { resolveSessionScopedSettings } from "../session/integration-settings-resolution";
+import {
+  resolveIntegrationProviderSelections,
+  resolveSessionScopedSettings,
+} from "../session/integration-settings-resolution";
 import { resolveManagedSkills, SkillResolutionError } from "../session/skill-resolution";
 import { resolvedPin } from "../session/pinned";
 import { createSessionMemorySelector } from "../memory/session-memory-selector-factory";
 import type { Env } from "../types";
 import { resolveSessionProviderAuth } from "../session/provider-account-resolution";
 import { ProviderAccountSelectionPolicyError } from "../model-provider-accounts/selection-policy";
+import {
+  assertModelProviderSelectionUsable,
+  selectSessionProviderSelections,
+} from "../model-provider-accounts/provider-selections";
+import { getModelProviderId } from "@open-inspect/shared/models";
+import type { ModelProviderSelections } from "@open-inspect/shared/types/provider-accounts";
 import { authorizeEnvironmentTarget, authorizeSessionTarget } from "./session-target-authorization";
 import { resolveCreationOwnerTeam, teamRequiredResponse } from "./team-ownership";
 import {
@@ -271,15 +285,17 @@ export async function handleCreateSession(
 
   // Validate harness, model and reasoning effort once for both DO init and D1 index
   const harness = getValidHarnessOrDefault(body.harness);
+  const providerConnections = await getProviderConnections(ctx.db, env);
   let selection;
   try {
     selection = await resolveHarnessSelection(ctx.db, {
       harness,
       model: body.model,
       reasoningEffort: body.reasoningEffort,
+      providerConnections,
     });
   } catch (cause) {
-    if (cause instanceof HarnessAdmissionError) return error(cause.message, cause.status);
+    if (cause instanceof HarnessAdmissionError) return harnessErrorResponse(cause);
     throw cause;
   }
   const { model, reasoningEffort } = selection;
@@ -297,10 +313,59 @@ export async function handleCreateSession(
   );
 
   const sessionId = generateId();
+  // A bot's session authenticates as its integration settings select, unless the request
+  // names its own selections; unset providers use their Model Providers default.
+  const integrationSelections =
+    body.providerSelections === undefined
+      ? await resolveIntegrationProviderSelections(ctx.db, spawnSource, harness, {
+          repoOwner,
+          repoName,
+        })
+      : undefined;
+  // Only the pin for the model's provider can block the session; a stale pin for another
+  // provider is dropped so that provider resolves to its default instead.
+  let integrationExplicit: ModelProviderSelections | undefined;
+  if (integrationSelections) {
+    try {
+      const selected = await selectSessionProviderSelections(
+        ctx.db,
+        integrationSelections.selections,
+        getModelProviderId(model)
+      );
+      integrationExplicit = selected.selections;
+      if (selected.dropped.length > 0) {
+        logger.warn("integration_provider_selection.dropped", {
+          integration: integrationSelections.integrationId,
+          providers: selected.dropped,
+          model,
+          request_id: ctx.request_id,
+        });
+      }
+    } catch (e) {
+      if (!(e instanceof ProviderAccountSelectionPolicyError)) throw e;
+      // A pinned connection was removed or disabled after the integration was configured.
+      // Refuse rather than run on another connection.
+      return json(
+        {
+          error: `${e.message}. The ${integrationSelections.integrationName} integration is set to authenticate with it; choose another connection in the integration's settings.`,
+          code: "provider_selection_unavailable",
+        },
+        e.status
+      );
+    }
+  }
   let providerAuth;
   try {
+    // An integration's pins were checked above; the request's own are checked here.
+    if (body.providerSelections) {
+      await assertModelProviderSelectionUsable(
+        ctx.db,
+        body.providerSelections,
+        getModelProviderId(model)
+      );
+    }
     providerAuth = await resolveSessionProviderAuth(ctx.db, {
-      explicit: body.providerSelections,
+      explicit: body.providerSelections ?? integrationExplicit,
       // A token cannot establish that a person is present; like bot and automation sessions,
       // its sessions are recorded as unattended (the provider default applies either way).
       unattended:
@@ -317,7 +382,7 @@ export async function handleCreateSession(
     model,
     Object.fromEntries(providerAuth.map((auth) => [auth.provider, auth.authMode]))
   );
-  if (harnessAuthIncompatibility) return error(harnessAuthIncompatibility.message, 400);
+  if (harnessAuthIncompatibility) return harnessErrorResponse(harnessAuthIncompatibility);
 
   let managedSkillsManifest;
   try {
@@ -378,7 +443,7 @@ export async function handleCreateSession(
   try {
     await initializeSession(env, input, ctx);
   } catch (e) {
-    if (e instanceof HarnessAdmissionError) return error(e.message, e.status);
+    if (e instanceof HarnessAdmissionError) return harnessErrorResponse(e);
     logger.error("Failed to initialize session", {
       error: e instanceof Error ? e.message : String(e),
       session_id: sessionId,

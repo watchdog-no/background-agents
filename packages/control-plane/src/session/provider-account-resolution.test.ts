@@ -70,6 +70,7 @@ function stores(
       exists: vi.fn(async (_provider: string, keyId: string) =>
         (options.apiKeyIds ?? []).includes(keyId)
       ),
+      hasAny: vi.fn(async () => (options.apiKeyIds ?? []).length > 0),
     },
   };
 }

@@ -241,6 +241,8 @@ const serverMessageUnionSchema = z.discriminatedUnion("type", [
     code: z.string(),
     message: z.string(),
     clientRequestId: clientRequestIdSchema.optional(),
+    /** The model's catalog provider, for `provider_not_connected`. */
+    provider: z.string().optional(),
   }),
 ]);
 

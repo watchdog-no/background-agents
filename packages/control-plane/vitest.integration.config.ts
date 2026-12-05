@@ -217,6 +217,8 @@ export default defineConfig({
             // Every deployment sets the control plane's public URL; OAuth sign-in is built on it.
             WORKER_URL: "https://test.local",
             APP_NAME: "Open-Inspect",
+            // TEST_MODELS run on the noop provider; the test setup connects it.
+            ENABLE_NOOP_PROVIDER: "true",
             TEST_MIGRATIONS: migrations,
           },
         },

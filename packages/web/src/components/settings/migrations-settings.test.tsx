@@ -95,6 +95,86 @@ describe("MigrationsSettings", () => {
     ).toBeInTheDocument();
   });
 
+  const subscriptionReport: MigrationReport = {
+    ...emptyReport,
+    conflicts: [
+      {
+        provider: "openai",
+        envVar: "OPENAI_API_KEY",
+        scopes: [{ kind: "repo", id: "acme/web" }],
+      },
+    ],
+    deleted: [
+      { scope: { kind: "global" }, key: "OPENAI_OAUTH_REFRESH_TOKEN" },
+      { scope: { kind: "global" }, key: "OPENAI_OAUTH_ACCOUNT_ID" },
+    ],
+    leftovers: [
+      { scope: { kind: "repo", id: "acme/web" }, key: "OPENAI_OAUTH_REFRESH_TOKEN" },
+      { scope: { kind: "environment", id: "env-1" }, key: "OPENAI_OAUTH_ACCESS_TOKEN" },
+    ],
+    subscriptions: [
+      { provider: "openai", outcome: "migrated" },
+      { provider: "xai", outcome: "connect_failed" },
+    ],
+  };
+
+  it("previews legacy OAuth subscriptions, conflicts and scoped secrets left in place", async () => {
+    mocks.migrateProviderSecrets.mockResolvedValue(subscriptionReport);
+    render(<MigrationsSettings />);
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+
+    expect(
+      await screen.findByText("Subscription accounts from legacy OAuth secrets")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "OpenAI: would be connected as a subscription account, then its secrets deleted"
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/xAI: the refresh token was refused; secrets kept/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/OPENAI_API_KEY has different values in repository acme\/web/)
+    ).toBeInTheDocument();
+    expect(screen.getByText("Would delete")).toBeInTheDocument();
+    expect(screen.getByText("OPENAI_OAUTH_REFRESH_TOKEN (global)")).toBeInTheDocument();
+    expect(
+      screen.getByText(/OPENAI_OAUTH_REFRESH_TOKEN \(repository acme\/web\): not migrated/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/OPENAI_OAUTH_ACCESS_TOKEN \(environment env-1\): not migrated/)
+    ).toBeInTheDocument();
+  });
+
+  it("reports connected subscription accounts after a real run", async () => {
+    mocks.migrateProviderSecrets.mockResolvedValue({
+      ...emptyReport,
+      dryRun: false,
+      subscriptions: [
+        { provider: "openai", outcome: "migrated" },
+        { provider: "xai", outcome: "already_connected" },
+      ],
+    });
+    render(<MigrationsSettings />);
+    await userEvent.click(screen.getByRole("button", { name: "Run migration" }));
+    const confirm = await screen.findByRole("alertdialog");
+    await userEvent.click(
+      Array.from(confirm.querySelectorAll("button")).find(
+        (button) => button.textContent === "Run migration"
+      )!
+    );
+
+    expect(await screen.findByText("Migration complete.")).toBeInTheDocument();
+    expect(
+      screen.getByText("OpenAI: connected as a subscription account; its secrets were deleted")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("xAI: already has a subscription account; secrets left in place")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Nothing to migrate.")).not.toBeInTheDocument();
+  });
+
   it("requires confirmation before running without dryRun", async () => {
     mocks.migrateProviderSecrets.mockResolvedValue({ ...fullReport, dryRun: false });
     render(<MigrationsSettings />);

@@ -1,4 +1,9 @@
-import { HarnessAdmissionError, resolveChildHarnessSelection } from "../harness-admission";
+import {
+  HarnessAdmissionError,
+  harnessErrorResponse,
+  resolveChildHarnessSelection,
+} from "../harness-admission";
+import { getProviderConnections } from "../model-providers/connection-status";
 import { checkHarnessCompatibility } from "@open-inspect/shared/harnesses";
 import { parseBody } from "./body";
 import { Hono } from "hono";
@@ -234,9 +239,17 @@ export async function handleSpawnChild(
   const harness = spawnContext.harness;
   let selection;
   try {
-    selection = await resolveChildHarnessSelection(ctx.db, spawnContext, body, enabledModels);
+    // A child runs on the deployment's connections as they are now: a provider disconnected
+    // since the parent started cannot be inherited.
+    selection = await resolveChildHarnessSelection(
+      ctx.db,
+      spawnContext,
+      body,
+      enabledModels,
+      await getProviderConnections(ctx.db, env)
+    );
   } catch (cause) {
-    if (cause instanceof HarnessAdmissionError) return error(cause.message, cause.status);
+    if (cause instanceof HarnessAdmissionError) return harnessErrorResponse(cause);
     throw cause;
   }
   const { model, reasoningEffort } = selection;
@@ -261,7 +274,7 @@ export async function handleSpawnChild(
     model,
     Object.fromEntries(providerAuth.map((auth) => [auth.provider, auth.authMode]))
   );
-  if (harnessAuthIncompatibility) return error(harnessAuthIncompatibility.message, 400);
+  if (harnessAuthIncompatibility) return harnessErrorResponse(harnessAuthIncompatibility);
 
   const childDepth = parentDepth + 1;
   const childId = generateId();
@@ -351,7 +364,7 @@ export async function handleSpawnChild(
     await initializeSession(env, input, ctx);
   } catch (e) {
     await sessionStore.releaseChildAdmissionLease(admissionLease);
-    if (e instanceof HarnessAdmissionError) return error(e.message, e.status);
+    if (e instanceof HarnessAdmissionError) return harnessErrorResponse(e);
     logger.error("Failed to initialize child session", {
       error: e instanceof Error ? e.message : String(e),
       parent_id: parentId,

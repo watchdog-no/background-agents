@@ -5,8 +5,13 @@ import { createCloudflareEnv } from "../../src/cloudflare/platform";
 import { readProviderApiKey, createProviderApiKey } from "../../src/db/provider-api-keys";
 import { migrateProviderSecrets } from "../../src/model-providers/migrate-secrets";
 import type { SqlDatabase } from "../../src/db/sql-database";
-import { cleanD1Tables } from "./cleanup";
-import { serviceFetch, sqlDatabase } from "./helpers";
+import { cleanD1TablesWithoutProviders } from "./cleanup";
+import { seedActiveUser, serviceFetch, sqlDatabase } from "./helpers";
+import { ModelProviderAccountAdapterRegistry } from "../../src/auth/model-provider-account-adapters";
+import { OpenAIModelProviderAccountAdapter } from "../../src/auth/model-provider-account-openai-adapter";
+import { XaiModelProviderAccountAdapter } from "../../src/auth/model-provider-account-xai-adapter";
+import { getProviderConnections } from "../../src/model-providers/connection-status";
+import { resolveSessionProviderAuth } from "../../src/session/provider-account-resolution";
 
 const URL_ = "https://test.local/admin/model-providers/migrate-secrets";
 
@@ -27,7 +32,7 @@ async function globalKeys(): Promise<string[]> {
 }
 
 describe("POST /admin/model-providers/migrate-secrets", () => {
-  beforeEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
 
   it("reports a dry run without changing anything or exposing values", async () => {
     await seedGlobalSecret("DEEPSEEK_API_KEY", "sk-secret-value");
@@ -146,5 +151,173 @@ describe("POST /admin/model-providers/migrate-secrets", () => {
   it("rejects an invalid dryRun value", async () => {
     const response = await serviceFetch(`${URL_}?dryRun=maybe`, { method: "POST" });
     expect(response.status).toBe(400);
+  });
+});
+
+describe("legacy OAuth secrets in the provider secret migration", () => {
+  const ADMIN = "a".repeat(32);
+  /** A ChatGPT access token whose payload names the account, as OpenAI's do. */
+  const accessToken = (accountId: string) =>
+    `${btoa("{}")}.${btoa(JSON.stringify({ chatgpt_account_id: accountId }))}.sig`;
+  const refreshes: string[] = [];
+  /** Adapters whose provider refresh is stubbed: it rotates the token as the providers do. */
+  const adapters = new ModelProviderAccountAdapterRegistry([
+    new OpenAIModelProviderAccountAdapter(async (refreshToken) => {
+      refreshes.push(refreshToken);
+      return {
+        access_token: accessToken("acct-1"),
+        refresh_token: `${refreshToken}-rotated`,
+        expires_in: 3600,
+      };
+    }),
+    new XaiModelProviderAccountAdapter(async (refreshToken) => {
+      refreshes.push(refreshToken);
+      if (refreshToken === "rt-revoked") throw new Error("invalid_grant");
+      // A legacy token refresh lands while the account is being connected.
+      if (refreshToken === "rt-raced") {
+        await env.DB.prepare("UPDATE global_secrets SET encrypted_value = ? WHERE key = ?")
+          .bind(
+            await encryptToken("rt-newer", env.REPO_SECRETS_ENCRYPTION_KEY as string),
+            "XAI_OAUTH_REFRESH_TOKEN"
+          )
+          .run();
+      }
+      return { access_token: "xai-access", refresh_token: `${refreshToken}-rotated` };
+    }),
+  ]);
+  const run = (dryRun: boolean) =>
+    migrateProviderSecrets(
+      {
+        db: sqlDatabase(env.DB),
+        env: createCloudflareEnv(env),
+        encryptionKey: env.REPO_SECRETS_ENCRYPTION_KEY as string,
+        actor: { userId: ADMIN },
+        dryRun,
+      },
+      { adapters }
+    );
+
+  beforeEach(async () => {
+    await cleanD1TablesWithoutProviders();
+    await seedActiveUser(ADMIN);
+    refreshes.length = 0;
+  });
+
+  it("previews without refreshing the token or changing anything", async () => {
+    await seedGlobalSecret("OPENAI_OAUTH_REFRESH_TOKEN", "rt-openai");
+    await seedGlobalSecret("OPENAI_OAUTH_ACCOUNT_ID", "acct-1");
+    const report = await run(true);
+    expect(report.subscriptions).toEqual([{ provider: "openai", outcome: "migrated" }]);
+    expect(report.deleted).toEqual([
+      { scope: { kind: "global" }, key: "OPENAI_OAUTH_REFRESH_TOKEN" },
+      { scope: { kind: "global" }, key: "OPENAI_OAUTH_ACCOUNT_ID" },
+    ]);
+    expect(refreshes).toEqual([]);
+    expect(await globalKeys()).toEqual(["OPENAI_OAUTH_ACCOUNT_ID", "OPENAI_OAUTH_REFRESH_TOKEN"]);
+  });
+
+  it("connects the provider as its default subscription account and deletes the secrets", async () => {
+    await seedGlobalSecret("OPENAI_OAUTH_REFRESH_TOKEN", "rt-openai");
+    await seedGlobalSecret("OPENAI_OAUTH_ACCESS_TOKEN", accessToken("acct-1"));
+    await seedGlobalSecret("OPENAI_OAUTH_ACCESS_TOKEN_EXPIRES_AT", "1");
+    await seedGlobalSecret("KEEP_ME", "x");
+    const db = sqlDatabase(env.DB);
+    const cfEnv = createCloudflareEnv(env);
+    expect(await getProviderConnections(db, cfEnv)).toEqual([]);
+
+    const report = await run(false);
+
+    expect(report.subscriptions).toEqual([{ provider: "openai", outcome: "migrated" }]);
+    expect(refreshes).toEqual(["rt-openai"]);
+    expect(await globalKeys()).toEqual(["KEEP_ME"]);
+    expect(await getProviderConnections(db, cfEnv)).toEqual([
+      { id: "openai", apiKey: false, subscription: true },
+    ]);
+    // New OpenCode sessions resolve the migrated account, not the legacy path.
+    const auth = await resolveSessionProviderAuth(db, { harness: "opencode", unattended: false });
+    expect(auth.find((entry) => entry.provider === "openai")).toMatchObject({
+      authMode: "provider_account",
+      selectionSource: "installation_default",
+    });
+    // Idempotent: nothing left to migrate.
+    expect((await run(false)).subscriptions).toEqual([]);
+  });
+
+  it("keeps the secrets when the provider refuses the token", async () => {
+    await seedGlobalSecret("XAI_OAUTH_REFRESH_TOKEN", "rt-revoked");
+    const report = await run(false);
+    expect(report.subscriptions).toEqual([{ provider: "xai", outcome: "connect_failed" }]);
+    expect(report.deleted).toEqual([]);
+    expect(await globalKeys()).toEqual(["XAI_OAUTH_REFRESH_TOKEN"]);
+    expect(await getProviderConnections(sqlDatabase(env.DB), createCloudflareEnv(env))).toEqual([]);
+  });
+
+  it("leaves a provider that already has a subscription account alone", async () => {
+    await seedGlobalSecret("XAI_OAUTH_REFRESH_TOKEN", "rt-first");
+    await run(false);
+    await seedGlobalSecret("XAI_OAUTH_REFRESH_TOKEN", "rt-second");
+    const report = await run(false);
+    expect(report.subscriptions).toEqual([{ provider: "xai", outcome: "already_connected" }]);
+    expect(refreshes).toEqual(["rt-first"]);
+    expect(await globalKeys()).toEqual(["XAI_OAUTH_REFRESH_TOKEN"]);
+  });
+
+  it("keeps a global secret that changed while the account was being connected", async () => {
+    await seedGlobalSecret("XAI_OAUTH_REFRESH_TOKEN", "rt-raced");
+    await seedGlobalSecret("XAI_OAUTH_ACCESS_TOKEN", "xai-access-old");
+    const report = await run(false);
+    expect(report.subscriptions).toEqual([{ provider: "xai", outcome: "migrated" }]);
+    expect(report.deleted).toEqual([{ scope: { kind: "global" }, key: "XAI_OAUTH_ACCESS_TOKEN" }]);
+    expect(report.leftovers).toEqual([
+      { scope: { kind: "global" }, key: "XAI_OAUTH_REFRESH_TOKEN" },
+    ]);
+    expect(await globalKeys()).toEqual(["XAI_OAUTH_REFRESH_TOKEN"]);
+  });
+
+  describe("scoped legacy OAuth secrets", () => {
+    const scopedLeftovers = [
+      { scope: { kind: "environment", id: "env-1" }, key: "XAI_OAUTH_REFRESH_TOKEN" },
+      { scope: { kind: "repo", id: "acme/platform/repo" }, key: "OPENAI_OAUTH_REFRESH_TOKEN" },
+    ];
+
+    beforeEach(async () => {
+      const now = Date.now();
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO repo_secrets
+           (repo_id, repo_owner, repo_name, key, encrypted_value, created_at, updated_at)
+           VALUES (7, 'acme/platform', 'repo', 'OPENAI_OAUTH_REFRESH_TOKEN', 'ciphertext', ?, ?)`
+        ).bind(now, now),
+        env.DB.prepare(
+          `INSERT INTO environments (id, name, created_at, updated_at)
+           VALUES ('env-1', 'Environment', ?, ?)`
+        ).bind(now, now),
+        env.DB.prepare(
+          `INSERT INTO environment_secrets
+           (environment_id, key, encrypted_value, created_at, updated_at)
+           VALUES ('env-1', 'XAI_OAUTH_REFRESH_TOKEN', 'ciphertext', ?, ?)`
+        ).bind(now, now),
+      ]);
+    });
+
+    it("are reported when there is no global legacy secret", async () => {
+      for (const dryRun of [true, false]) {
+        const report = await run(dryRun);
+        expect(report.subscriptions).toEqual([]);
+        expect(report.leftovers).toEqual(scopedLeftovers);
+      }
+    });
+
+    it("are reported for both providers whatever the global outcome", async () => {
+      // OpenAI incomplete (no account identity); xAI refused by the provider.
+      await seedGlobalSecret("OPENAI_OAUTH_REFRESH_TOKEN", "rt-openai");
+      await seedGlobalSecret("XAI_OAUTH_REFRESH_TOKEN", "rt-revoked");
+      const report = await run(false);
+      expect(report.subscriptions).toEqual([
+        { provider: "openai", outcome: "incomplete" },
+        { provider: "xai", outcome: "connect_failed" },
+      ]);
+      expect(report.leftovers).toEqual(scopedLeftovers);
+    });
   });
 });

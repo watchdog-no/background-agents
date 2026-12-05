@@ -3,7 +3,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_HARNESS, getHarnessReasoningConfig } from "@open-inspect/shared/harnesses";
-import { DEFAULT_MODEL, type ModelCategory } from "@open-inspect/shared/models";
+import { DEFAULT_MODEL, TEST_MODELS, type ModelCategory } from "@open-inspect/shared/models";
 import type {
   ModelProviderAccount,
   ModelProviderSelections,
@@ -291,6 +291,73 @@ describe("useLaunchPreferences", () => {
     expect(storage.getItem(PROVIDER_KEY)).toBe(JSON.stringify({ xai: { mode: "api_key" } }));
   });
 
+  it("offers only models from connected providers and falls back to one", () => {
+    const noop: ModelCategory = {
+      category: "Noop",
+      models: [{ id: TEST_MODELS.default, name: "Noop", description: "" }],
+    };
+    const storage = memoryStorage({ [MODEL_KEY]: OPENAI_MODEL });
+    const { result, rerender } = renderHook(
+      (models) => useLaunchPreferences({ ...input, models }, storage),
+      {
+        initialProps: {
+          enabledModels: [OPENAI_MODEL, TEST_MODELS.default],
+          enabledModelOptions: [options[1], noop],
+          providerConnections: [{ id: "noop" as const, apiKey: true, subscription: false }],
+          loading: false,
+        },
+      }
+    );
+
+    expect(result.current.modelOptions).toEqual([noop]);
+    expect(result.current.selectedModel).toBe(TEST_MODELS.default);
+    expect(result.current.ready).toBe(true);
+    // The stored choice is left for when its provider is connected again.
+    expect(storage.getItem(MODEL_KEY)).toBe(OPENAI_MODEL);
+
+    rerender({
+      enabledModels: [OPENAI_MODEL, TEST_MODELS.default],
+      enabledModelOptions: [options[1], noop],
+      providerConnections: [],
+      loading: false,
+    });
+    expect(result.current.ready).toBe(false);
+    expect(result.current.modelAvailability).toMatchObject({
+      status: "unavailable",
+      reason: "provider_not_connected",
+    });
+  });
+
+  it("changes the model list with the harness when only a Claude subscription is connected", () => {
+    const storage = memoryStorage({ [HARNESS_KEY]: "claude", [MODEL_KEY]: DEFAULT_MODEL });
+    const { result } = renderHook(() =>
+      useLaunchPreferences(
+        {
+          ...input,
+          models: {
+            enabledModels: [DEFAULT_MODEL],
+            enabledModelOptions: [options[0]],
+            providerConnections: [{ id: "anthropic", apiKey: false, subscription: true }],
+            loading: false,
+          },
+        },
+        storage
+      )
+    );
+
+    expect(result.current.modelOptions).toEqual([options[0]]);
+    expect(result.current.selectedModel).toBe(DEFAULT_MODEL);
+    expect(result.current.modelAvailability).toEqual({ status: "available" });
+
+    act(() => result.current.handleHarnessChange("opencode"));
+    expect(result.current.modelOptions).toEqual([]);
+    expect(result.current.modelAvailability).toMatchObject({
+      status: "unavailable",
+      reason: "provider_not_connected",
+      subscriptionOnlyProviders: ["Anthropic"],
+    });
+  });
+
   it("separates provider readiness from model loading and unavailable models", () => {
     const storage = memoryStorage({ [HARNESS_KEY]: "claude", [MODEL_KEY]: OPENAI_MODEL });
     const { result, rerender } = renderHook(
@@ -315,6 +382,7 @@ describe("useLaunchPreferences", () => {
     expect(result.current.modelOptions).toEqual([]);
     expect(result.current.modelAvailability).toEqual({
       status: "unavailable",
+      reason: "harness",
       message: "No enabled models can run on Claude Agent.",
     });
   });

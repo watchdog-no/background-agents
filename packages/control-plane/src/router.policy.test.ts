@@ -388,7 +388,11 @@ describe("route policy table", () => {
     ],
     ["GET", "/integration-settings/slack/watched-channels", [{ service: "slack-bot" }]],
     ["GET", "/model-providers", [{ service: "slack-bot" }, { service: "github-bot" }]],
-    ["GET", "/model-preferences", [{ service: "slack-bot" }, { service: "github-bot" }]],
+    [
+      "GET",
+      "/model-preferences",
+      [{ service: "slack-bot" }, { service: "github-bot" }, { service: "linear-bot" }],
+    ],
     ["GET", "/automations", [{ service: "slack-bot" }]],
     ["GET", "/automations/auto-1", [{ service: "slack-bot" }]],
     ["GET", "/automations/auto-1/invocations", [{ service: "slack-bot" }]],
@@ -482,7 +486,11 @@ describe("route policy table", () => {
       kind: "active-global",
       service: {
         kind: "actor",
-        actorlessGrants: [{ service: "slack-bot" }, { service: "github-bot" }],
+        actorlessGrants: [
+          { service: "slack-bot" },
+          { service: "github-bot" },
+          { service: "linear-bot" },
+        ],
       },
     });
     expect(routeFor("GET", "/sessions")?.authorization).toMatchObject({

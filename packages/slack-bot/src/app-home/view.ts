@@ -2,13 +2,16 @@ import {
   HARNESS_IDS,
   getHarnessLabel,
   harnessSupportsModel,
+  isProviderConnectedForHarness,
   type HarnessId,
 } from "@open-inspect/shared/harnesses";
 import {
   getDefaultReasoningEffort,
   getModelDisplayName,
+  getModelProviderId,
   getReasoningConfig,
 } from "@open-inspect/shared/models";
+import { getModelProvider, type ProviderConnection } from "@open-inspect/shared/model-providers";
 import type { RepoConfig } from "@open-inspect/shared/types/repository-catalog";
 import { CLEAR_REPO_BRANCH_ACTION_ID, REPO_BRANCH_SELECTOR_ACTION_ID } from "../branch-preferences";
 import {
@@ -26,8 +29,22 @@ import { plainTextOption } from "../slack-options";
 
 export interface AppHomeViewState {
   appName: string;
-  /** Null means the authoritative enabled-model list is unavailable. */
+  /**
+   * Enabled models from connected providers. Null means the authoritative
+   * enabled-model list is unavailable.
+   */
   availableModels: ModelOption[] | null;
+  /** Undefined when connection status is unknown; `availableModels` is then only enabled. */
+  providerConnections?: readonly ProviderConnection[];
+  /** All enabled models, to tell a disabled current model from an unconnected one. */
+  enabledModels?: readonly string[];
+  /** Where `currentModel` came from; a default falls back when its provider is not connected. */
+  modelOrigin?: "app-home" | "default";
+  /**
+   * The model launches use in place of a default whose provider is not connected
+   * (`resolveDefaultModelFallback`); null when none is selectable.
+   */
+  defaultFallbackModel?: string | null;
   /** The harness the user chose; undefined follows the workspace harness. */
   userHarness: HarnessId | undefined;
   workspaceHarness: HarnessId;
@@ -105,15 +122,49 @@ function buildHarnessBlocks(
 }
 
 /**
- * The model picker lists only enabled models the harness can run. An unusable
- * current model is left unselected with a warning, because launches refuse it.
+ * Why the current model is missing from the available list: it is no longer
+ * enabled, or its provider is not connected. Phrased to follow "Your model `x`".
+ */
+function describeUnavailableModel(
+  harness: HarnessId,
+  currentModel: string,
+  providerConnections: readonly ProviderConnection[] | undefined,
+  enabledModels: readonly string[] | undefined
+): { reason: string; notConnected: boolean } {
+  const provider = getModelProviderId(currentModel);
+  if (
+    (!enabledModels || enabledModels.includes(currentModel)) &&
+    providerConnections &&
+    provider &&
+    !isProviderConnectedForHarness(harness, provider, providerConnections)
+  ) {
+    const name = getModelProvider(provider)?.displayName ?? provider;
+    const subscriptionOnly = providerConnections.some(
+      (entry) => entry.id === provider && entry.subscription
+    );
+    return {
+      reason: subscriptionOnly
+        ? `needs ${name} connected by API key, because ${getHarnessLabel(harness)} cannot use the ${name} subscription`
+        : `needs ${name}, which is not connected`,
+      notConnected: true,
+    };
+  }
+  return { reason: "is no longer enabled", notConnected: false };
+}
+
+/**
+ * The model picker lists only enabled models from connected providers that the
+ * harness can run. An unusable current model is left unselected with a
+ * warning, because launches refuse it.
  */
 function buildModelBlocks(
   harness: HarnessId,
   currentModel: string,
   currentModelInfo: ModelOption | undefined,
   modelOptions: ModelOption[] | null,
-  modelDisabled: boolean
+  unavailableReason: string | undefined,
+  noModelAvailable: boolean,
+  fallbackNotice: string | undefined
 ): AppHomeBlock[] {
   const harnessLabel = getHarnessLabel(harness);
   if (!modelOptions) {
@@ -133,7 +184,11 @@ function buildModelBlocks(
         type: "section",
         text: {
           type: "mrkdwn",
-          text: `*Model*\n${modelDisabled ? `Your model \`${currentModel}\` is no longer enabled. ` : ""}No enabled model can run on ${harnessLabel}. Choose another agent harness, or ask an admin to enable a model it can run.`,
+          text: `*Model*\n${unavailableReason ? `Your model \`${currentModel}\` ${unavailableReason}. ` : ""}${
+            noModelAvailable
+              ? "No enabled model comes from a connected provider. Ask an admin to connect a provider under Settings › Model Providers."
+              : `No enabled model can run on ${harnessLabel}. Choose another agent harness, or ask an admin to enable a model it can run.`
+          }`,
         },
       },
     ];
@@ -168,7 +223,9 @@ function buildModelBlocks(
             elements: [
               {
                 type: "mrkdwn" as const,
-                text: `Your model \`${currentModel}\` ${modelDisabled ? "is no longer enabled" : `can't run on ${harnessLabel}`}, so new requests are refused until you choose a model above.`,
+                text:
+                  fallbackNotice ??
+                  `Your model \`${currentModel}\` ${unavailableReason ?? `can't run on ${harnessLabel}`}, so new requests are refused until you choose a model above.`,
               },
             ],
           },
@@ -397,6 +454,10 @@ function buildSummaryBlock(
 export function buildAppHomeView({
   appName,
   availableModels,
+  providerConnections,
+  enabledModels,
+  modelOrigin,
+  defaultFallbackModel,
   userHarness,
   workspaceHarness,
   currentModel,
@@ -408,8 +469,24 @@ export function buildAppHomeView({
   const harness = userHarness ?? workspaceHarness;
   const modelOptions =
     availableModels?.filter((model) => harnessSupportsModel(harness, model.value)) ?? null;
-  const modelDisabled =
-    availableModels !== null && !availableModels.some((model) => model.value === currentModel);
+  const unavailable =
+    availableModels !== null && !availableModels.some((model) => model.value === currentModel)
+      ? describeUnavailableModel(harness, currentModel, providerConnections, enabledModels)
+      : undefined;
+  const unavailableReason = unavailable?.reason;
+  // A default whose provider is not connected is not refused: launches use the fallback.
+  const fallbackModelInfo =
+    unavailable?.notConnected && modelOrigin === "default" && defaultFallbackModel
+      ? (modelOptions?.find((model) => model.value === defaultFallbackModel) ?? {
+          label: getModelDisplayName(defaultFallbackModel),
+          value: defaultFallbackModel,
+        })
+      : undefined;
+  const fallbackNotice = fallbackModelInfo
+    ? `Your default model \`${currentModel}\` ${unavailableReason}; requests use \`${fallbackModelInfo.value}\`. Choose a model above to change it.`
+    : undefined;
+  // Only claim nothing is connected when the control plane reported connection status.
+  const noModelAvailable = providerConnections !== undefined && availableModels?.length === 0;
   const currentModelInfo = modelOptions
     ? modelOptions.find((model) => model.value === currentModel)
     : { label: getModelDisplayName(currentModel), value: currentModel };
@@ -431,11 +508,24 @@ export function buildAppHomeView({
       },
       { type: "divider" },
       ...buildHarnessBlocks(userHarness, workspaceHarness),
-      ...buildModelBlocks(harness, currentModel, currentModelInfo, modelOptions, modelDisabled),
+      ...buildModelBlocks(
+        harness,
+        currentModel,
+        currentModelInfo,
+        modelOptions,
+        unavailableReason,
+        noModelAvailable,
+        fallbackNotice
+      ),
       ...(currentModelInfo ? buildReasoningBlocks(currentModel, effectiveEffort) : []),
       ...buildGlobalBranchBlocks(currentBranch),
       ...buildRepoBranchBlocks(repos, repoBranchPreferences),
-      buildSummaryBlock(harness, currentModelInfo, effectiveEffort, currentBranch),
+      buildSummaryBlock(
+        harness,
+        currentModelInfo ?? fallbackModelInfo,
+        currentModelInfo ? effectiveEffort : undefined,
+        currentBranch
+      ),
     ],
   };
 }

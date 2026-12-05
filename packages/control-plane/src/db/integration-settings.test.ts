@@ -1,5 +1,5 @@
 import { TEST_MODELS } from "@open-inspect/shared/models";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_SESSION_INSTRUCTIONS_LENGTH,
   MAX_SLACK_ROUTING_KEYWORD_LENGTH,
@@ -12,6 +12,16 @@ import {
   resolveSlackSettings,
   supportsEnvironmentSettings,
 } from "./integration-settings";
+
+const providerSelectionMocks = vi.hoisted(() => ({
+  parseAndValidateProviderSelections: vi.fn(async (_db: unknown, value: unknown) => value),
+}));
+vi.mock("../model-provider-accounts/provider-selections", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  parseAndValidateProviderSelections: providerSelectionMocks.parseAndValidateProviderSelections,
+}));
+
+const ACCOUNT_ID = "a".repeat(32);
 
 type GlobalRow = {
   integration_id: string;
@@ -1812,5 +1822,186 @@ describe("IntegrationSettingsStore", () => {
       expect(resolveSlackSettings({ mentionsPolicy: "strip" }).mentionsPolicy).toBe("strip");
       expect(resolveSlackSettings({ mentionsPolicy: "escape" }).mentionsPolicy).toBe("escape");
     });
+  });
+});
+
+describe("IntegrationSettingsStore connection checks", () => {
+  let db: FakeD1Database;
+  let store: IntegrationSettingsStore;
+  const noopOnly = {
+    providerConnections: [{ id: "noop" as const, apiKey: true, subscription: false }],
+  };
+  const anthropicSubscription = {
+    providerConnections: [{ id: "anthropic" as const, apiKey: false, subscription: true }],
+  };
+
+  beforeEach(() => {
+    db = new FakeD1Database();
+    store = new IntegrationSettingsStore(db as unknown as D1Database);
+    providerSelectionMocks.parseAndValidateProviderSelections.mockClear();
+  });
+
+  it("rejects a new default model whose provider is not connected", async () => {
+    const rejection = store.setGlobal(
+      "github",
+      { defaults: { model: "anthropic/claude-sonnet-5-5" } },
+      noopOnly
+    );
+    await expect(rejection).rejects.toBeInstanceOf(IntegrationSettingsValidationError);
+    await expect(rejection).rejects.toMatchObject({
+      code: "provider_not_connected",
+      message: expect.stringContaining("Anthropic"),
+    });
+    await expect(
+      store.setRepoSettings(
+        "linear",
+        "acme/app",
+        { model: "anthropic/claude-sonnet-5-5" },
+        noopOnly
+      )
+    ).rejects.toMatchObject({ code: "provider_not_connected" });
+    await expect(
+      store.setGlobal("slack", { defaults: { model: TEST_MODELS.default } }, noopOnly)
+    ).resolves.toBeUndefined();
+  });
+
+  it("keeps an unchanged default model whose provider was disconnected since", async () => {
+    await store.setGlobal("github", { defaults: { model: "anthropic/claude-sonnet-5-5" } });
+    await expect(
+      store.setGlobal(
+        "github",
+        { defaults: { model: "claude-sonnet-5-5", autoReviewOnOpen: false } },
+        noopOnly
+      )
+    ).resolves.toBeUndefined();
+  });
+
+  it("skips the connection check when the caller does not supply the status", async () => {
+    await expect(
+      store.setGlobal("github", { defaults: { model: "anthropic/claude-sonnet-5-5" } })
+    ).resolves.toBeUndefined();
+  });
+
+  it("validates new provider selections and stores them", async () => {
+    const providerSelections = { anthropic: { mode: "provider_account", accountId: ACCOUNT_ID } };
+    await store.setGlobal("slack", {
+      defaults: { harness: "claude", model: TEST_MODELS.default, providerSelections },
+    } as never);
+    expect(providerSelectionMocks.parseAndValidateProviderSelections).toHaveBeenCalledWith(
+      expect.anything(),
+      providerSelections
+    );
+    expect((await store.getGlobal("slack"))?.defaults?.providerSelections).toEqual(
+      providerSelections
+    );
+  });
+
+  it("rejects an account the integration's harness cannot use", async () => {
+    await expect(
+      store.setGlobal("github", {
+        defaults: {
+          providerSelections: { anthropic: { mode: "provider_account", accountId: ACCOUNT_ID } },
+        },
+      })
+    ).rejects.toThrow("OpenCode harness cannot use a connected Claude account");
+    await expect(
+      store.setGlobal("linear", {
+        defaults: {
+          harness: "claude",
+          model: TEST_MODELS.default,
+          providerSelections: { anthropic: { mode: "provider_account", accountId: ACCOUNT_ID } },
+        },
+      })
+    ).resolves.toBeUndefined();
+  });
+
+  it("reports a removed pinned account as a validation error", async () => {
+    const { ProviderAccountSelectionPolicyError } =
+      await import("../model-provider-accounts/selection-policy");
+    providerSelectionMocks.parseAndValidateProviderSelections.mockRejectedValueOnce(
+      new ProviderAccountSelectionPolicyError("Selected openai provider account was not found", 404)
+    );
+    await expect(
+      store.setRepoSettings("github", "acme/app", {
+        providerSelections: { openai: { mode: "provider_account", accountId: ACCOUNT_ID } },
+      })
+    ).rejects.toThrow(IntegrationSettingsValidationError);
+  });
+
+  it("does not revalidate unchanged selections", async () => {
+    const providerSelections = { openai: { mode: "api_key" as const } };
+    await store.setGlobal("github", { defaults: { providerSelections } });
+    providerSelectionMocks.parseAndValidateProviderSelections.mockClear();
+    await store.setGlobal("github", { defaults: { providerSelections, autoReviewOnOpen: true } });
+    expect(providerSelectionMocks.parseAndValidateProviderSelections).not.toHaveBeenCalled();
+  });
+
+  it("checks a new model against the harness that runs it", async () => {
+    // OpenCode (the built-in harness) reaches Anthropic only through an API key.
+    await expect(
+      store.setGlobal(
+        "github",
+        { defaults: { model: "anthropic/claude-sonnet-5-5" } },
+        anthropicSubscription
+      )
+    ).rejects.toMatchObject({ code: "provider_not_connected" });
+    await expect(
+      store.setGlobal(
+        "github",
+        { defaults: { harness: "claude", model: "anthropic/claude-sonnet-5-5" } },
+        anthropicSubscription
+      )
+    ).resolves.toBeUndefined();
+    // A repo without its own harness runs on the stored global harness (Claude here).
+    await expect(
+      store.setRepoSettings(
+        "github",
+        "acme/app",
+        { model: "anthropic/claude-sonnet-5-5" },
+        anthropicSubscription
+      )
+    ).resolves.toBeUndefined();
+  });
+
+  it("rechecks an unchanged model when the harness changes", async () => {
+    await store.setGlobal("github", {
+      defaults: { harness: "claude", model: "anthropic/claude-sonnet-5-5" },
+    });
+    await expect(
+      store.setGlobal(
+        "github",
+        { defaults: { harness: "opencode", model: "anthropic/claude-sonnet-5-5" } },
+        anthropicSubscription
+      )
+    ).rejects.toMatchObject({ code: "provider_not_connected" });
+  });
+
+  it("fits repo pins to the stored global harness when the repo sets none", async () => {
+    const pin = { anthropic: { mode: "provider_account" as const, accountId: ACCOUNT_ID } };
+    // Global harness OpenCode (built-in default): a Claude account pin cannot run.
+    await expect(
+      store.setRepoSettings("github", "acme/app", { providerSelections: pin })
+    ).rejects.toThrow("OpenCode harness cannot use a connected Claude account");
+    await store.setGlobal("github", {
+      defaults: { harness: "claude", model: "anthropic/claude-sonnet-5-5" },
+    });
+    await expect(
+      store.setRepoSettings("github", "acme/app", { providerSelections: pin })
+    ).resolves.toBeUndefined();
+    await store.setGlobal("linear", {
+      defaults: { harness: "codex", model: TEST_MODELS.codex },
+    });
+    // Codex does not run Anthropic, so the pin is unreachable rather than invalid.
+    await expect(
+      store.setRepoSettings("linear", "acme/app", { providerSelections: pin })
+    ).resolves.toBeUndefined();
+  });
+
+  it("keeps provider selections global-only for Slack", async () => {
+    await expect(
+      store.setRepoSettings("slack", "acme/app", {
+        providerSelections: { openai: { mode: "api_key" } },
+      } as never)
+    ).rejects.toThrow(IntegrationSettingsValidationError);
   });
 });

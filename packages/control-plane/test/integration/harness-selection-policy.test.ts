@@ -9,6 +9,7 @@ import { AutomationStore, type AutomationRow } from "../../src/db/automation-sto
 import { createCloudflareEnv } from "../../src/cloudflare/platform";
 import { createProviderApiKey } from "../../src/db/provider-api-keys";
 import { cleanD1Tables } from "./cleanup";
+import { connectProviderApiKey } from "./connected-providers";
 import { resolveSessionProviderAuth } from "../../src/session/provider-account-resolution";
 import {
   closeWebSocket,
@@ -66,7 +67,12 @@ async function updateAutomation(id: string, body: Record<string, unknown>): Prom
 }
 
 describe("harness policy with real D1 and Durable Object storage", () => {
-  beforeEach(cleanD1Tables);
+  // These cases exercise real Codex and Anthropic catalog entries, so their providers connect.
+  beforeEach(async () => {
+    await cleanD1Tables();
+    await connectProviderApiKey("openai", { OPENAI_API_KEY: "sk-integration-openai" });
+    await connectProviderApiKey("anthropic", { ANTHROPIC_API_KEY: "sk-ant-integration" });
+  });
 
   async function setEnabledModels(models: string[]) {
     await env.DB.prepare(
@@ -243,6 +249,21 @@ describe("harness policy with real D1 and Durable Object storage", () => {
       } finally {
         await closeWebSocket(ws!, { bestEffort: true });
       }
+    });
+
+    it("refuses a model override whose provider is not connected with provider_not_connected", async () => {
+      const { stub } = await initNamedSession(`prompt-disconnected-${crypto.randomUUID()}`, {
+        harness: "opencode",
+        model: DEFAULT_MODEL,
+      });
+      const response = await prompt(stub, { content: "Use Grok", model: "xai/grok-4.5" });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: expect.stringContaining("not connected"),
+        code: "provider_not_connected",
+        provider: "xai",
+      });
+      expect(await queryDO(stub, "SELECT id FROM messages")).toEqual([]);
     });
 
     it("returns the original message for an identical retry after the model is disabled", async () => {

@@ -2,10 +2,15 @@ import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it } from "vitest";
 import { env } from "cloudflare:test";
 import { cleanD1Tables } from "./cleanup";
+import { connectProviderApiKey } from "./connected-providers";
 import { serviceFetch } from "./helpers";
 
 describe("Linear integration settings access", () => {
-  beforeEach(cleanD1Tables);
+  // These cases exercise real Codex catalog entries, so OpenAI connects.
+  beforeEach(async () => {
+    await cleanD1Tables();
+    await connectProviderApiKey("openai", { OPENAI_API_KEY: "sk-integration-openai" });
+  });
 
   it("allows only matching actorless global reads, not repo reads or writes", async () => {
     const endpoint = "https://test.local/integration-settings/linear";

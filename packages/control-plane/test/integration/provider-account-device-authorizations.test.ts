@@ -13,7 +13,7 @@ import { encryptProviderAuthorizationPayload } from "../../src/auth/provider-acc
 import type { SqlDatabase, SqlStatement } from "../../src/db/sql-database";
 import { ProviderDeviceAuthorizationFinalizer } from "../../src/model-provider-accounts/device-authorization-finalizer";
 import { ProviderDeviceAuthorizationService } from "../../src/model-provider-accounts/device-authorization-service";
-import { cleanD1Tables } from "./cleanup";
+import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { serviceFetch } from "./helpers";
 
 const ACCOUNT_ID = "22".repeat(16);
@@ -76,8 +76,8 @@ function parseOpenAICredential(
 }
 
 describe("provider account device authorization routes", () => {
-  beforeEach(cleanD1Tables);
-  afterEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
+  afterEach(cleanD1TablesWithoutProviders);
 
   it("creates an account, keeps responses secret-free, and replays the connected result", async () => {
     const { response, result } = await start();

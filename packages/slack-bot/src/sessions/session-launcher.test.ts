@@ -305,3 +305,260 @@ describe("startSessionAndSendPrompt harness", () => {
     );
   });
 });
+
+describe("startSessionAndSendPrompt provider connection", () => {
+  const anthropicModel = "anthropic/claude-haiku-4-5";
+
+  function settings(
+    modelSource: SlackLaunchSettings["modelSource"],
+    model: string,
+    overrides: Partial<SlackLaunchSettings> = {}
+  ): SlackLaunchSettings {
+    return {
+      modelSource,
+      enabledModels: [anthropicModel, TEST_MODELS.reasoning, TEST_MODELS.default],
+      providerConnections: [{ id: "noop", apiKey: true, subscription: false }],
+      slackConfig: { harness: "opencode" },
+      userPreferences: {
+        model,
+        modelOrigin: modelSource === "app-home" ? "app-home" : "default",
+        reasoningEffort: undefined,
+        branch: undefined,
+        harness: "opencode",
+      },
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getUserRepoBranchPreference).mockResolvedValue(undefined);
+    vi.mocked(createSession).mockResolvedValue({ sessionId: "session-1", status: "created" });
+    vi.mocked(deliverPrompt).mockResolvedValue({ ok: true, data: { messageId: "message-1" } });
+    vi.mocked(postMessage).mockResolvedValue({ ok: true, channel: "C123", ts: "111.333" });
+  });
+
+  it.each([
+    ["OpenCode", "opencode", TEST_MODELS.reasoning],
+    ["Claude Agent", "claude", "anthropic/claude-haiku-4-5"],
+  ] as const)(
+    "with only a Claude subscription, %s launches the Anthropic default as %s",
+    async (_label, harness, expected) => {
+      const env = { ...makeEnv(), DEFAULT_MODEL: anthropicModel } as Env;
+      const base = settings("slack-default", anthropicModel, {
+        providerConnections: [
+          { id: "noop", apiKey: true, subscription: false },
+          { id: "anthropic", apiKey: false, subscription: true },
+        ],
+      });
+
+      await startSessionAndSendPrompt(env, {
+        ...options,
+        launchSettings: { ...base, userPreferences: { ...base.userPreferences, harness } },
+      });
+
+      expect(vi.mocked(createSession).mock.calls[0][1]).toMatchObject({
+        harness,
+        model: expected,
+      });
+    }
+  );
+
+  it.each(["slack-default", "system-default"] as const)(
+    "falls back from a %s model whose provider is not connected",
+    async (modelSource) => {
+      const env = { ...makeEnv(), DEFAULT_MODEL: anthropicModel } as Env;
+
+      const result = await startSessionAndSendPrompt(env, {
+        ...options,
+        launchSettings: settings(modelSource, anthropicModel),
+      });
+
+      expect(createSession).toHaveBeenCalledWith(
+        env,
+        expect.objectContaining({ model: TEST_MODELS.reasoning })
+      );
+      expect(result).toEqual(
+        expect.objectContaining({
+          sessionDefaults: expect.objectContaining({ model: TEST_MODELS.reasoning }),
+          differsFromUserDefaults: true,
+        })
+      );
+    }
+  );
+
+  it("prefers the deployment default when falling back", async () => {
+    const env = { ...makeEnv(), DEFAULT_MODEL: TEST_MODELS.default } as Env;
+
+    await startSessionAndSendPrompt(env, {
+      ...options,
+      launchSettings: settings("slack-default", anthropicModel),
+    });
+
+    expect(createSession).toHaveBeenCalledWith(
+      env,
+      expect.objectContaining({ model: TEST_MODELS.default })
+    );
+  });
+
+  it.each([
+    [
+      "app-home",
+      undefined,
+      "Choose another model in the Slack app's Home tab, or start your request with `!model` and a model from a connected provider.",
+    ],
+    [
+      "slack-default",
+      { sessionDefaults: { model: anthropicModel }, modelRequested: true },
+      "Start a new request with `!model` and a model from a connected provider.",
+    ],
+  ] as const)(
+    "refuses a %s choice whose provider is not connected instead of swapping it",
+    async (modelSource, launchPlan, guidance) => {
+      const env = makeEnv();
+
+      expect(
+        await startSessionAndSendPrompt(env, {
+          ...options,
+          launchSettings: settings(modelSource, anthropicModel),
+          launchPlan,
+        })
+      ).toBeNull();
+
+      expect(createSession).not.toHaveBeenCalled();
+      expect(postMessage).toHaveBeenCalledWith(
+        env.SLACK_BOT_TOKEN,
+        "C123",
+        expect.stringContaining("needs Anthropic, which is not connected"),
+        { thread_ts: "111.222" }
+      );
+      expect(vi.mocked(postMessage).mock.calls[0][2]).toContain(guidance);
+    }
+  );
+
+  it.each([
+    [TEST_MODELS.reasoning, "high", "high"],
+    [TEST_MODELS.default, "high", undefined],
+  ] as const)(
+    "falls back for a `!reasoning` request on an unconnected default (%s)",
+    async (fallback, requested, expected) => {
+      const env = { ...makeEnv(), DEFAULT_MODEL: fallback } as Env;
+
+      expect(
+        await startSessionAndSendPrompt(env, {
+          ...options,
+          launchSettings: settings("slack-default", anthropicModel),
+          launchPlan: {
+            sessionDefaults: { model: anthropicModel, reasoningEffort: requested },
+            modelRequested: false,
+          },
+        })
+      ).toEqual(expect.objectContaining({ sessionId: "session-1" }));
+
+      // The effort is checked again against the fallback model.
+      const created = vi.mocked(createSession).mock.calls[0][1];
+      expect(created.model).toBe(fallback);
+      expect(created.reasoningEffort).toBe(expected);
+    }
+  );
+
+  it.each([
+    ["differs from", TEST_MODELS.default],
+    ["equals", anthropicModel],
+  ] as const)(
+    "refuses a legacy plan whose model %s the user's defaults",
+    async (_relation, userModel) => {
+      const env = makeEnv();
+
+      // A plan without `modelRequested` may have come from `!model`, so its
+      // model is never swapped for a fallback, whatever the current defaults.
+      expect(
+        await startSessionAndSendPrompt(env, {
+          ...options,
+          launchSettings: settings("slack-default", userModel),
+          launchPlan: { sessionDefaults: { model: anthropicModel } },
+        })
+      ).toBeNull();
+      expect(createSession).not.toHaveBeenCalled();
+      expect(vi.mocked(postMessage).mock.calls[0][2]).toContain(
+        "needs Anthropic, which is not connected"
+      );
+    }
+  );
+
+  it("tells the user an admin must connect a provider when nothing is selectable", async () => {
+    const env = makeEnv();
+
+    expect(
+      await startSessionAndSendPrompt(env, {
+        ...options,
+        launchSettings: settings("system-default", anthropicModel, { providerConnections: [] }),
+      })
+    ).toBeNull();
+
+    expect(createSession).not.toHaveBeenCalled();
+    expect(postMessage).toHaveBeenCalledWith(
+      env.SLACK_BOT_TOKEN,
+      "C123",
+      expect.stringContaining(
+        "Ask an admin to connect a provider under Settings › Model Providers"
+      ),
+      { thread_ts: "111.222" }
+    );
+  });
+
+  it("names the harness when connected models exist but none can run on it", async () => {
+    const env = makeEnv();
+    const launch = settings("system-default", anthropicModel, {
+      enabledModels: [anthropicModel, TEST_MODELS.default],
+    });
+
+    expect(
+      await startSessionAndSendPrompt(env, {
+        ...options,
+        launchSettings: {
+          ...launch,
+          userPreferences: { ...launch.userPreferences, harness: "codex" },
+        },
+      })
+    ).toBeNull();
+
+    expect(createSession).not.toHaveBeenCalled();
+    expect(vi.mocked(postMessage).mock.calls[0][2]).toContain(
+      "No enabled model from a connected provider can run on"
+    );
+  });
+
+  it("keeps the model when connection status is unknown", async () => {
+    const env = makeEnv();
+
+    await startSessionAndSendPrompt(env, {
+      ...options,
+      launchSettings: settings("slack-default", anthropicModel, { providerConnections: undefined }),
+    });
+
+    expect(createSession).toHaveBeenCalledWith(
+      env,
+      expect.objectContaining({ model: anthropicModel })
+    );
+  });
+
+  it.each(["provider_not_connected", "provider_selection_unavailable"])(
+    "relays the control plane's %s message",
+    async (code) => {
+      const message = "The pinned <connection> was removed. Choose another connection.";
+      vi.mocked(createSession).mockResolvedValue({ error: { status: 400, code, message } });
+      const env = makeEnv();
+
+      expect(await startSessionAndSendPrompt(env, options)).toBeNull();
+
+      expect(postMessage).toHaveBeenCalledWith(
+        env.SLACK_BOT_TOKEN,
+        "C123",
+        "The pinned &lt;connection&gt; was removed. Choose another connection.",
+        { thread_ts: "111.222" }
+      );
+      expect(deliverPrompt).not.toHaveBeenCalled();
+    }
+  );
+});

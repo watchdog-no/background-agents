@@ -4,12 +4,16 @@
 
 import type { TeamRepoMapping, StaticTargetConfig } from "./types";
 import {
+  checkModelProviderConnected,
   DEFAULT_HARNESS,
+  getHarnessLabel,
   getHarnessReasoningConfig,
   HARNESS_IDS,
   isValidHarnessReasoningEffort,
+  resolveSelectableModel,
   type HarnessId,
 } from "@open-inspect/shared/harnesses";
+import type { ModelAvailability } from "./model-availability";
 import {
   getValidModelOrDefault,
   isValidModel,
@@ -85,24 +89,26 @@ export interface ResolveSessionAgentInput {
  * reasoning effort, and the configured harness. Compatibility is checked by
  * the webhook handler before session creation.
  */
+type ModelSource = "config" | "env" | "user" | "label";
+
+function selectModel(input: ResolveSessionAgentInput): { model: string; modelSource: ModelSource } {
+  if (input.allowLabelModelOverride && input.labelModel) {
+    return { model: input.labelModel, modelSource: "label" };
+  }
+  if (input.allowUserPreferenceOverride && input.userModel) {
+    return { model: input.userModel, modelSource: "user" };
+  }
+  return input.configModel
+    ? { model: input.configModel, modelSource: "config" }
+    : { model: input.envDefaultModel, modelSource: "env" };
+}
+
 export function resolveSessionAgentSettings(input: ResolveSessionAgentInput): {
   harness: HarnessId;
   model: string;
   reasoningEffort: string | undefined;
 } {
-  let model = input.configModel ?? input.envDefaultModel;
-  let modelSource: "config" | "env" | "user" | "label" = input.configModel ? "config" : "env";
-
-  if (input.allowUserPreferenceOverride && input.userModel) {
-    model = input.userModel;
-    modelSource = "user";
-  }
-
-  if (input.allowLabelModelOverride && input.labelModel) {
-    model = input.labelModel;
-    modelSource = "label";
-  }
-
+  const { model, modelSource } = selectModel(input);
   const normalizedModel = getValidModelOrDefault(model);
   const harness = input.configHarness ?? DEFAULT_HARNESS;
   return {
@@ -112,11 +118,70 @@ export function resolveSessionAgentSettings(input: ResolveSessionAgentInput): {
   };
 }
 
+export type ConnectedSessionAgentSettings =
+  | { ok: true; harness: HarnessId; model: string; reasoningEffort: string | undefined }
+  | { ok: false; message: string };
+
+/**
+ * Resolve the session's agent settings against the connected model providers.
+ * A model label or user preference whose provider is not connected is refused,
+ * never swapped. A configured or deployment default whose provider is not
+ * connected falls back to the deployment default, else the first enabled model
+ * from a connected provider the harness can run. Without availability, or
+ * without connection status, the settings are kept and session admission
+ * decides.
+ */
+export function resolveConnectedSessionAgentSettings(
+  input: ResolveSessionAgentInput,
+  availability: ModelAvailability | null
+): ConnectedSessionAgentSettings {
+  const settings = resolveSessionAgentSettings(input);
+  const providerConnections = availability?.providerConnections;
+  if (!availability || !providerConnections) return { ok: true, ...settings };
+  const { harness } = settings;
+  const notConnected = checkModelProviderConnected(harness, settings.model, providerConnections);
+  if (!notConnected) return { ok: true, ...settings };
+
+  const { modelSource } = selectModel(input);
+  if (modelSource === "label" || modelSource === "user") {
+    const choice = modelSource === "label" ? "model label" : "model preference";
+    return {
+      ok: false,
+      message: `No coding session was created. ${notConnected.message} Change the ${choice} to a model from a connected provider, then delegate again.`,
+    };
+  }
+
+  const fallback = resolveSelectableModel({
+    model: settings.model,
+    fallbackModel: input.envDefaultModel,
+    enabledModels: availability.enabledModels,
+    providerConnections,
+    harness,
+  });
+  if (!fallback) {
+    const anyConnected = availability.enabledModels.some(
+      (model) => checkModelProviderConnected(harness, model, providerConnections) === null
+    );
+    return {
+      ok: false,
+      message: anyConnected
+        ? `No coding session was created. No enabled model from a connected provider can run on the ${getHarnessLabel(harness)} harness. Ask an admin to connect a provider under Settings › Model Providers or change the Linear integration harness, then delegate again.`
+        : "No coding session was created because no enabled model comes from a connected provider. Ask an admin to connect a provider under Settings › Model Providers, then delegate again.",
+    };
+  }
+  return {
+    ok: true,
+    harness,
+    model: fallback,
+    reasoningEffort: resolveReasoningEffort(input, harness, fallback, modelSource),
+  };
+}
+
 function resolveReasoningEffort(
   input: ResolveSessionAgentInput,
   harness: HarnessId,
   model: string,
-  modelSource: "config" | "env" | "user" | "label"
+  modelSource: ModelSource
 ): string | undefined {
   if (
     input.allowUserPreferenceOverride &&

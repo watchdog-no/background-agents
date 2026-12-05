@@ -4,7 +4,12 @@
 
 import { Hono } from "hono";
 import type { Env } from "../types";
-import type { ModelProviderId } from "@open-inspect/shared/model-providers";
+import {
+  connectedProviderIds,
+  providerConnectionsFromStatuses,
+  type ModelProviderId,
+  type ProviderConnection,
+} from "@open-inspect/shared/model-providers";
 import {
   DEFAULT_ENABLED_MODELS,
   isValidModel,
@@ -28,7 +33,7 @@ import {
   requirePermission,
 } from "./shared";
 import { parseJsonBody } from "./body";
-import { getConnectedProviderIds } from "../model-providers/connection-status";
+import { getModelProviderConnectionStatuses } from "../model-providers/connection-status";
 
 const logger = createLogger("router:model-preferences");
 
@@ -47,11 +52,10 @@ async function getModelPreferences(
 
   try {
     const snapshot = await store.getSnapshot();
-    const connectedProviders = await connectedProvidersOrUndefined(env, ctx);
     return json({
       enabledModels: snapshot.enabledModels,
       revision: snapshot.revision,
-      connectedProviders,
+      ...(await connectionsOrEmpty(env, ctx)),
     });
   } catch (e) {
     logger.error("Failed to get model preferences", {
@@ -64,29 +68,38 @@ async function getModelPreferences(
       : json({
           enabledModels: DEFAULT_ENABLED_MODELS,
           revision: 0,
-          connectedProviders: await connectedProvidersOrUndefined(env, ctx),
+          ...(await connectionsOrEmpty(env, ctx)),
         });
   }
 }
 
 /**
  * Connection status is additive context for preference readers, so a failure to
- * read it never hides the preferences. The field is omitted rather than empty:
+ * read it never hides the preferences. The fields are omitted rather than empty:
  * `[]` would claim that no provider is connected.
+ *
+ * `providerConnections` says which credential kinds each provider has, so a
+ * reader can tell whether a harness can use it (`isProviderConnectedForHarness`).
+ * `connectedProviders` (providers with any connection) stays for bots deployed
+ * before `providerConnections` existed.
  */
-async function connectedProvidersOrUndefined(
+async function connectionsOrEmpty(
   env: Env,
   ctx: RequestContext
-): Promise<ModelProviderId[] | undefined> {
+): Promise<{ connectedProviders?: ModelProviderId[]; providerConnections?: ProviderConnection[] }> {
   try {
-    return await getConnectedProviderIds(ctx.db, env);
+    const statuses = await getModelProviderConnectionStatuses(ctx.db, env);
+    return {
+      connectedProviders: connectedProviderIds(statuses),
+      providerConnections: providerConnectionsFromStatuses(statuses),
+    };
   } catch (e) {
     logger.error("Failed to get connected model providers", {
       error: e instanceof Error ? e.message : String(e),
       request_id: ctx.request_id,
       trace_id: ctx.trace_id,
     });
-    return undefined;
+    return {};
   }
 }
 
@@ -173,7 +186,12 @@ modelPreferencesRoutes.get(
   admit({
     ...GITHUB_USER_OR_SERVICE_ROUTE,
     authorization: activeGlobal({
-      actorlessGrants: [{ service: "slack-bot" }, { service: "github-bot" }],
+      actorlessGrants: [
+        { service: "slack-bot" },
+        { service: "github-bot" },
+        // Linear resolves its default model against the enabled and connected models.
+        { service: "linear-bot" },
+      ],
     }),
     // Every active browser user reads the model list. A token reads it only to choose a model for
     // a new session, so it needs sessions.create; browser users are unaffected.

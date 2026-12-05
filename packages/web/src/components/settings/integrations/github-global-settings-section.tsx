@@ -10,14 +10,17 @@ import {
   type ResolvedGitHubAutofixSettings,
 } from "@open-inspect/shared";
 import { isValidModel, type ModelCategory } from "@open-inspect/shared/models";
+import type { ProviderConnection } from "@open-inspect/shared/model-providers";
 import {
   DEFAULT_HARNESS,
   getHarnessCapabilities,
   getHarnessLabel,
   isValidHarnessReasoningEffort,
+  reconcileProviderSelectionsForHarness,
   type HarnessId,
 } from "@open-inspect/shared/harnesses";
-import { filterModelOptionsForHarness, shouldClearModelForHarness } from "@/lib/session-harness";
+import type { ModelProviderSelections } from "@open-inspect/shared/types/provider-accounts";
+import { shouldClearModelForHarness } from "@/lib/session-harness";
 import { HarnessSelect } from "./harness-select";
 import { browserApiFetch } from "@/lib/browser-api-fetch";
 import { Button } from "@/components/ui/button";
@@ -34,6 +37,10 @@ import {
 } from "./integration-settings-section";
 import { ModelReasoningDefaultsFields } from "./model-reasoning-defaults-fields";
 import { RepositoryScopeSelector } from "./repository-scope-selector";
+import {
+  IntegrationProviderAuthFields,
+  savedProviderSelections,
+} from "./integration-provider-auth-fields";
 
 const GLOBAL_SETTINGS_KEY = "/api/integration-settings/github";
 
@@ -41,14 +48,20 @@ export function GlobalSettingsSection({
   settings,
   availableRepos,
   enabledModelOptions,
+  providerConnections,
 }: {
   settings: GitHubGlobalConfig | null | undefined;
   availableRepos: EnrichedRepository[];
+  /** Every enabled model; the picker filters them by harness and provider connection. */
   enabledModelOptions: ModelCategory[];
+  providerConnections?: readonly ProviderConnection[];
 }) {
   const [model, setModel] = useState(settings?.defaults?.model ?? "");
   const [effort, setEffort] = useState(settings?.defaults?.reasoningEffort ?? "");
   const [harness, setHarness] = useState<HarnessId>(settings?.defaults?.harness ?? DEFAULT_HARNESS);
+  const [providerSelections, setProviderSelections] = useState<ModelProviderSelections>(
+    settings?.defaults?.providerSelections ?? {}
+  );
   const [autoReviewOnOpen, setAutoReviewOnOpen] = useState(
     settings?.defaults?.autoReviewOnOpen ?? true
   );
@@ -88,6 +101,7 @@ export function GlobalSettingsSection({
         setModel(settings.defaults?.model ?? "");
         setEffort(settings.defaults?.reasoningEffort ?? "");
         setHarness(settings.defaults?.harness ?? DEFAULT_HARNESS);
+        setProviderSelections(settings.defaults?.providerSelections ?? {});
         setAutoReviewOnOpen(settings.defaults?.autoReviewOnOpen ?? true);
         setEnabledRepos(settings.enabledRepos ?? []);
         setRepoScopeMode(settings.enabledRepos === undefined ? "all" : "selected");
@@ -111,7 +125,6 @@ export function GlobalSettingsSection({
 
   // The model picker only offers models the selected harness can run. A model
   // the new harness cannot run is cleared, mirroring the composer behavior.
-  const visibleModelOptions = filterModelOptionsForHarness(harness, enabledModelOptions);
   const harnessNeedsModel = getHarnessCapabilities(harness).modelFamilies !== "any";
   const invalidModelSelection =
     (harnessNeedsModel && !model) ||
@@ -120,6 +133,8 @@ export function GlobalSettingsSection({
   const handleHarnessChange = (next: HarnessId | undefined) => {
     const value = next ?? DEFAULT_HARNESS;
     setHarness(value);
+    // Pins the new harness cannot honour are dropped, as in the automation form.
+    setProviderSelections((current) => reconcileProviderSelectionsForHarness(value, current));
     if (shouldClearModelForHarness(value, model)) {
       setModel("");
       setEffort("");
@@ -145,6 +160,7 @@ export function GlobalSettingsSection({
         setModel("");
         setEffort("");
         setHarness(DEFAULT_HARNESS);
+        setProviderSelections({});
         setAutoReviewOnOpen(true);
         setEnabledRepos([]);
         setRepoScopeMode("all");
@@ -179,6 +195,8 @@ export function GlobalSettingsSection({
         ...(model ? { model } : {}),
         ...(harness !== DEFAULT_HARNESS ? { harness } : {}),
         ...(effort ? { reasoningEffort: effort } : {}),
+        // Undefined (nothing pinned) is dropped from the JSON body, clearing stored pins.
+        providerSelections: savedProviderSelections(harness, providerSelections),
         ...(triggerUserMode === "specific" ? { allowedTriggerUsers } : {}),
         ...(triggerUserMode === "write_access" && additionalTriggerUsers.length > 0
           ? { additionalTriggerUsers }
@@ -235,8 +253,9 @@ export function GlobalSettingsSection({
         model={model}
         harness={harness}
         reasoningEffort={effort}
-        modelOptions={visibleModelOptions}
+        enabledModelOptions={enabledModelOptions}
         modelRequired={harnessNeedsModel}
+        providerConnections={providerConnections}
         onChange={(nextModel, nextEffort) => {
           setModel(nextModel);
           setEffort(nextEffort);
@@ -289,6 +308,20 @@ export function GlobalSettingsSection({
         <p className="text-xs text-muted-foreground mt-1">
           Harness that runs GitHub-triggered sessions. It decides which models are available above.
         </p>
+      </div>
+
+      <div className="mb-4">
+        <p className="block text-sm font-medium text-foreground mb-1">Authentication</p>
+        <IntegrationProviderAuthFields
+          harness={harness}
+          value={providerSelections}
+          disabled={saving}
+          onChange={(next) => {
+            setProviderSelections(next);
+            setDirty(true);
+            setError("");
+          }}
+        />
       </div>
 
       <RepositoryScopeSelector

@@ -141,9 +141,23 @@ describe("prompt harness refusal", () => {
     });
   });
 
+  it("keeps the control plane's message when the model's provider is not connected", async () => {
+    const message = 'Model "openai/gpt-5.4" needs OpenAI, which is not connected.';
+    const fetch = vi.fn(async () =>
+      okJson({ error: message, code: "provider_not_connected", provider: "openai" }, 400)
+    );
+
+    expect(await sendPrompt(makeEnv(fetch), promptOptions)).toEqual({
+      ok: false,
+      reason: "provider_not_connected",
+      message,
+    });
+  });
+
   it.each([
     { error: "Invalid attachment" },
     { code: "HARNESS_MODEL_INCOMPATIBLE" },
+    { code: "provider_not_connected" },
     { code: "PROMPT_QUEUE_FULL", error: "Prompt queue is full" },
   ])("keeps other refusals transient: %j", async (body) => {
     const fetch = vi.fn(async () => okJson(body, 400));

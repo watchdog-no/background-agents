@@ -142,3 +142,16 @@ export function setProviderSelection(
   delete next[provider];
   return next;
 }
+
+/** Whether two selection sets pin the same providers to the same mode and account. */
+export function sameProviderSelections(
+  left: ModelProviderSelections,
+  right: ModelProviderSelections
+): boolean {
+  return SUBSCRIPTION_PROVIDER_IDS.every((provider) => {
+    const a = left[provider];
+    const b = right[provider];
+    if (!a || !b) return !a && !b;
+    return a.mode === b.mode && (a.accountId ?? null) === (b.accountId ?? null);
+  });
+}

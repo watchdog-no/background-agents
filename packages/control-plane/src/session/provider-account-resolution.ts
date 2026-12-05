@@ -9,7 +9,7 @@ import {
   type HarnessId,
 } from "@open-inspect/shared/harnesses";
 import { ProviderDefaultStore } from "../db/provider-account-defaults";
-import { apiKeyExists } from "../db/provider-api-keys";
+import { providerApiKeyLookup } from "../db/provider-api-keys";
 import { ModelProviderAccountStore } from "../db/model-provider-accounts";
 import type { SessionModelProviderAuthInput } from "../model-provider-accounts/provider-auth-contracts";
 import type { SqlDatabase } from "../db/sql-database";
@@ -170,6 +170,6 @@ export function resolveSessionProviderAuth(
     defaults: new ProviderDefaultStore(db),
     accounts: new ModelProviderAccountStore(db),
     adapters: modelProviderAccountAdapterRegistry,
-    apiKeys: { exists: (provider, keyId) => apiKeyExists(db, provider, keyId) },
+    apiKeys: providerApiKeyLookup(db),
   });
 }

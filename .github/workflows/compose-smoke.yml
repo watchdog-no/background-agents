@@ -45,7 +45,9 @@ jobs:
         run: |
           # Protect inputs inside otherwise unrelated directories first.
           # npm ci installs all workspaces; the image copies sandbox JSON and
-          # migrations, and the driver/fake Modal live under test/smoke.
+          # migrations, and the driver/fake Modal live under test/smoke. The
+          # smoke's Owner login is seeded with the shared browser-session
+          # test support.
           required_inputs=(
             ':(glob)packages/*/package.json'
             ':(glob)packages/*/package-lock.json'
@@ -54,6 +56,7 @@ jobs:
             ':(glob)packages/sandbox-runtime/src/sandbox_runtime/*.json'
             terraform/d1/migrations
             packages/control-plane/test/smoke
+            packages/control-plane/test/support
           )
           # These are not built or executed by this smoke. Keep this list in
           # sync with Dockerfile COPYs, .dockerignore and compose-smoke.sh.

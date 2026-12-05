@@ -327,7 +327,10 @@ describe("getGitHubConfig", () => {
 });
 
 describe("resolveModelSelection harness", () => {
-  const env = {} as unknown as Env;
+  // Model preferences without connection status: no connection fallback applies.
+  const env = createMockEnv(() =>
+    Promise.resolve(Response.json({ enabledModels: ["anthropic/claude-sonnet-5-5"] }))
+  );
 
   it("sends the built-in harness with the canonical model when unconfigured", async () => {
     const log = createMockLogger();
@@ -454,20 +457,22 @@ describe("resolveModelSelection harness", () => {
   ])(
     "checks the canonical model from $source without changing the configured harness",
     async ({ configModel }) => {
-      const configuredEnv = createMockEnv(() =>
+      const configuredEnv = createMockEnv((url) =>
         Promise.resolve(
-          Response.json({
-            config: {
-              model: configModel,
-              harness: "claude",
-              reasoningEffort: null,
-              autoReviewOnOpen: true,
-              enabledRepos: null,
-              allowedTriggerUsers: null,
-              codeReviewInstructions: null,
-              commentActionInstructions: null,
-            },
-          })
+          url.startsWith("https://internal/model-preferences")
+            ? Response.json({ enabledModels: ["openai/gpt-6-sol"] })
+            : Response.json({
+                config: {
+                  model: configModel,
+                  harness: "claude",
+                  reasoningEffort: null,
+                  autoReviewOnOpen: true,
+                  enabledRepos: null,
+                  allowedTriggerUsers: null,
+                  codeReviewInstructions: null,
+                  commentActionInstructions: null,
+                },
+              })
         )
       );
       configuredEnv.DEFAULT_MODEL = "gpt-6-sol";

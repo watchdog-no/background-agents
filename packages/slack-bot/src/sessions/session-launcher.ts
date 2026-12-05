@@ -1,8 +1,19 @@
 import { escapeMrkdwnText, postMessage, updateMessage } from "@open-inspect/shared/slack";
 import type { CallbackContext } from "@open-inspect/shared/types/session-api";
 import type { ValidModel } from "@open-inspect/shared/models";
-import { checkHarnessCompatibility } from "@open-inspect/shared/harnesses";
-import { getAuthoritativeModels, MODEL_PREFERENCES_UNAVAILABLE_MESSAGE } from "../app-home/models";
+import type { ProviderConnection } from "@open-inspect/shared/model-providers";
+import {
+  checkHarnessCompatibility,
+  checkModelProviderConnected,
+  getHarnessLabel,
+} from "@open-inspect/shared/harnesses";
+import {
+  getAuthoritativeModelAvailability,
+  MODEL_PREFERENCES_UNAVAILABLE_MESSAGE,
+  NO_CONNECTED_PROVIDER_MESSAGE,
+  resolveDefaultModelFallback,
+  selectableModels,
+} from "../app-home/models";
 import {
   notifyDroppedAttachments,
   preparePromptImageAttachments,
@@ -14,6 +25,7 @@ import {
   formatDisabledModelLaunchRefusal,
   formatHarnessLaunchRefusal,
   formatSessionDefaultsNotice,
+  formatUnconnectedModelLaunchRefusal,
   scheduleStartingStatus,
   type LaunchModelSource,
 } from "../messages/blocks";
@@ -44,6 +56,8 @@ const log = createLogger("session-launcher");
 
 export interface SlackLaunchSettings {
   enabledModels: ValidModel[];
+  /** Undefined when connection status is unknown; admission then decides. */
+  providerConnections?: ProviderConnection[];
   slackConfig: SlackSettings;
   userPreferences: ResolvedUserPreferences;
   modelSource: Exclude<LaunchModelSource, "request">;
@@ -55,12 +69,12 @@ export async function loadAuthoritativeSlackLaunchSettings(
   traceId?: string
 ): Promise<SlackLaunchSettings | null> {
   try {
-    const [enabledModels, slackConfig, prefs] = await Promise.all([
-      getAuthoritativeModels(env, traceId),
+    const [availability, slackConfig, prefs] = await Promise.all([
+      getAuthoritativeModelAvailability(env, traceId),
       getAuthoritativeSlackSettings(env, traceId),
       getAuthoritativeUserPreferences(env, userId),
     ]);
-    if (!enabledModels || !slackConfig) return null;
+    if (!availability || !slackConfig) return null;
     const userPreferences = resolveUserPreferences(
       prefs,
       slackConfig.defaultModel ?? env.DEFAULT_MODEL,
@@ -72,7 +86,7 @@ export async function loadAuthoritativeSlackLaunchSettings(
         : slackConfig.defaultModel
           ? "slack-default"
           : "system-default";
-    return { enabledModels, slackConfig, userPreferences, modelSource };
+    return { ...availability, slackConfig, userPreferences, modelSource };
   } catch (error) {
     log.warn("slack.launch_settings.unavailable", {
       trace_id: traceId,
@@ -166,13 +180,28 @@ export async function startSessionAndSendPrompt(
     });
     return null;
   }
-  const { enabledModels, slackConfig, userPreferences: userPrefs, modelSource } = launchSettings;
+  const {
+    enabledModels,
+    providerConnections,
+    slackConfig,
+    userPreferences: userPrefs,
+    modelSource,
+  } = launchSettings;
+  // The harness is the user's App Home choice, else the workspace setting. A
+  // model it cannot run is refused, never moved to another harness, so a
+  // session always runs where the user expects.
+  const { harness } = userPrefs;
+  const userDefaults = normalizeModelSelection(userPrefs);
+  // Provenance, not value, decides refusal versus fallback. A plan stored before
+  // `modelRequested` existed may have come from `!model`, even one naming the
+  // defaults' model, so it is treated as requested and never substituted.
+  const modelRequested = launchPlan ? (launchPlan.modelRequested ?? true) : false;
+  const source = launchPlan ? "request" : modelSource;
   // Deferred plans may outlive a model's enablement. Refuse the selected model
   // rather than substituting one the user never chose.
-  const sessionDefaults = normalizeModelSelection(launchPlan?.sessionDefaults ?? userPrefs);
-  const { model, reasoningEffort } = sessionDefaults;
-  if (!enabledModels.includes(model)) {
-    const source = launchPlan ? "request" : modelSource;
+  let sessionDefaults = normalizeModelSelection(launchPlan?.sessionDefaults ?? userPrefs);
+  if (!enabledModels.includes(sessionDefaults.model)) {
+    const { model } = sessionDefaults;
     log.info("slack.session.disabled_model_refused", { trace_id: traceId, model, source });
     await postMessage(
       env.SLACK_BOT_TOKEN,
@@ -182,14 +211,61 @@ export async function startSessionAndSendPrompt(
     );
     return null;
   }
-  const differsFromUserDefaults = !sameModelSelection(
-    sessionDefaults,
-    normalizeModelSelection(userPrefs)
-  );
-  // The harness is the user's App Home choice, else the workspace setting. A
-  // model it cannot run is refused, never moved to another harness, so a
-  // session always runs where the user expects.
-  const { harness } = userPrefs;
+  const notConnected = providerConnections
+    ? checkModelProviderConnected(harness, sessionDefaults.model, providerConnections)
+    : null;
+  if (notConnected && providerConnections) {
+    const { model } = sessionDefaults;
+    if (modelRequested || userPrefs.modelOrigin === "app-home") {
+      // A model the user chose is refused, never swapped for one they did not choose.
+      log.info("slack.session.unconnected_model_refused", {
+        trace_id: traceId,
+        model,
+        source,
+        provider: notConnected.provider,
+      });
+      await postMessage(
+        env.SLACK_BOT_TOKEN,
+        channel,
+        formatUnconnectedModelLaunchRefusal(
+          notConnected.message,
+          modelRequested ? "request" : "app-home"
+        ),
+        { thread_ts: threadTs }
+      );
+      return null;
+    }
+    // A workspace or system default whose provider is not connected falls back
+    // to a connected, enabled model the harness can run.
+    const fallback = resolveDefaultModelFallback(
+      env,
+      model,
+      { enabledModels, providerConnections },
+      harness
+    );
+    if (!fallback) {
+      log.info("slack.session.no_selectable_model", { trace_id: traceId, model, harness });
+      const message =
+        selectableModels({ enabledModels, providerConnections }, harness).length === 0
+          ? NO_CONNECTED_PROVIDER_MESSAGE
+          : `No enabled model from a connected provider can run on ${getHarnessLabel(harness)}. Change your agent harness in the Slack app's Home tab, or ask an admin to connect a provider under Settings › Model Providers.`;
+      await postMessage(env.SLACK_BOT_TOKEN, channel, message, { thread_ts: threadTs });
+      return null;
+    }
+    log.info("slack.session.default_model_fallback", {
+      trace_id: traceId,
+      model,
+      fallback_model: fallback,
+      source,
+    });
+    // Keeps a requested or preferred effort only when the fallback model supports it.
+    sessionDefaults = normalizeModelSelection({
+      model: fallback,
+      reasoningEffort: sessionDefaults.reasoningEffort,
+    });
+  }
+  const { model, reasoningEffort } = sessionDefaults;
+  const differsFromUserDefaults = !sameModelSelection(sessionDefaults, userDefaults);
   const incompatibility = checkHarnessCompatibility(harness, model);
   if (incompatibility) {
     log.info("slack.session.harness_model_refused", { trace_id: traceId, harness, model });
@@ -236,6 +312,13 @@ export async function startSessionAndSendPrompt(
       failure.repository
     ) {
       message = `This channel's team does not have access to repository ${escapeMrkdwnText(failure.repository)}.`;
+    } else if (
+      (failure?.code === "provider_not_connected" ||
+        failure?.code === "provider_selection_unavailable") &&
+      failure.message
+    ) {
+      // The control plane names the provider or connection and where to fix it.
+      message = escapeMrkdwnText(failure.message);
     }
     await postMessage(env.SLACK_BOT_TOKEN, channel, message, { thread_ts: threadTs });
     return null;
@@ -269,7 +352,12 @@ export async function startSessionAndSendPrompt(
   if (!delivery.ok) {
     // "no_images_delivered" already told the user nothing ran; the other
     // failures deserve an explicit retry hint against the created session.
-    if (delivery.reason !== "no_images_delivered") {
+    if (delivery.reason === "provider_not_connected") {
+      // The control plane names the provider and where to connect it.
+      await postMessage(env.SLACK_BOT_TOKEN, channel, escapeMrkdwnText(delivery.message), {
+        thread_ts: threadTs,
+      });
+    } else if (delivery.reason !== "no_images_delivered") {
       await postMessage(
         env.SLACK_BOT_TOKEN,
         channel,

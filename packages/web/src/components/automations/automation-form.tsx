@@ -6,8 +6,21 @@ import { useEnvironments } from "@/hooks/use-environments";
 import { useResourceTeams } from "@/hooks/use-resource-teams";
 import { ResourceTeamField } from "@/components/resource-team-field";
 import { useEnabledModels } from "@/hooks/use-enabled-models";
-import { reconcileProviderSelectionsForHarness } from "@open-inspect/shared/harnesses";
-import { resolveHarnessModelSelection } from "@/lib/session-harness";
+import {
+  getHarnessLabel,
+  harnessSupportsModel,
+  reconcileProviderSelectionsForHarness,
+} from "@open-inspect/shared/harnesses";
+import { getValidModelOrReplacement } from "@open-inspect/shared/models";
+import { resolveHarnessModelSelection, type HarnessModelSelection } from "@/lib/session-harness";
+import { resolvePreferenceForModel } from "@/lib/model-selection";
+import {
+  NoConnectedModelsMessage,
+  UnconnectedModelNotice,
+  unconnectedModelLabel,
+  unconnectedModelProvider,
+} from "@/components/model-provider-connection-notice";
+import { sameProviderSelections } from "@/lib/provider-selection";
 import { SUBSCRIPTION_PROVIDER_IDS } from "@open-inspect/shared/types/provider-accounts";
 import { MAX_AUTOMATION_NAME_LENGTH } from "@open-inspect/shared/types/automations";
 import { useProviderAccounts } from "@/hooks/use-provider-accounts";
@@ -60,7 +73,12 @@ export function AutomationForm({
   const scopeValid = mode === "edit" || automationOwnerSelectable(teamId, scope, requireTeam);
   const { repos, loading: loadingRepos } = useRepos(true, teamId);
   const { environments, loading: loadingEnvironments } = useEnvironments({ ownerTeamId: teamId });
-  const { enabledModels, enabledModelOptions, loading: loadingModels } = useEnabledModels();
+  const {
+    enabledModels,
+    enabledModelOptions,
+    providerConnections,
+    loading: loadingModels,
+  } = useEnabledModels();
   const providerAccounts = useProviderAccounts();
   const { providers: modelProviders } = useModelProviders();
   const initialDraft = useMemo(() => createAutomationFormDraft(initialValues), [initialValues]);
@@ -108,20 +126,87 @@ export function AutomationForm({
   // stands and submit is blocked; when the harness can run none of the enabled
   // models the form says so and blocks too — keeping display, reasoning, and
   // the payload in agreement without relying on a post-load effect.
-  const modelSelection = useMemo(
-    () =>
-      resolveHarnessModelSelection({
-        harness: agent.harness,
-        preference: { model: agent.model },
-        enabledModels,
-        enabledModelOptions,
-        loading: loadingModels,
-      }),
-    [agent.harness, agent.model, enabledModelOptions, enabledModels, loadingModels]
-  );
+  // Whether the edit changes how runs execute: the server then requires the model's provider to be
+  // connected (automation-crud.ts `executionChanged`), so a kept unconnected model can't be saved.
+  const executionChanged =
+    agent.harness !== initialDraft.agent.harness ||
+    agent.reasoningEffort !== initialDraft.agent.reasoningEffort ||
+    !sameProviderSelections(providerSelections, initialDraft.providerSelections);
+  // A saved model whose provider was disconnected since is kept rather than silently swapped: the
+  // notice below says why its runs fail, and name, instruction or trigger edits save it as it is.
+  const savedModel = getValidModelOrReplacement(initialDraft.agent.model);
+  const keptUnconnectedProvider =
+    mode === "edit" &&
+    !loadingModels &&
+    savedModel &&
+    agent.model === initialDraft.agent.model &&
+    harnessSupportsModel(agent.harness, savedModel)
+      ? unconnectedModelProvider(savedModel, agent.harness, providerConnections)
+      : null;
+  // Execution edits on a kept unconnected model are refused by the server, so they are blocked
+  // here, with the reason, until the model is changed to a connected one.
+  const keptModelBlocked = keptUnconnectedProvider !== null && executionChanged;
+  const modelSelection = useMemo((): HarnessModelSelection => {
+    const selection = resolveHarnessModelSelection({
+      harness: agent.harness,
+      preference: { model: agent.model },
+      enabledModels,
+      enabledModelOptions,
+      providerConnections,
+      loading: loadingModels,
+    });
+    if (!savedModel || !keptUnconnectedProvider) return selection;
+    return {
+      ...selection,
+      availability: keptModelBlocked
+        ? {
+            status: "unavailable",
+            reason: "provider_not_connected",
+            message: `Choose a model from a connected provider before changing the harness, reasoning effort or provider connection: ${unconnectedModelLabel(savedModel, keptUnconnectedProvider)}.`,
+          }
+        : { status: "available" },
+      ...resolvePreferenceForModel(
+        { model: savedModel, reasoningEffort: agent.reasoningEffort || undefined },
+        savedModel,
+        agent.harness
+      ),
+    };
+  }, [
+    agent.harness,
+    agent.model,
+    agent.reasoningEffort,
+    enabledModelOptions,
+    enabledModels,
+    keptModelBlocked,
+    keptUnconnectedProvider,
+    loadingModels,
+    providerConnections,
+    savedModel,
+  ]);
   const resolvedModel = modelSelection.model;
   const modelError =
-    modelSelection.availability.status === "unavailable" ? modelSelection.availability.message : "";
+    modelSelection.availability.status === "unavailable" ? (
+      modelSelection.availability.reason === "provider_not_connected" && !keptModelBlocked ? (
+        <NoConnectedModelsMessage
+          harnessLabel={getHarnessLabel(agent.harness)}
+          subscriptionOnlyProviders={modelSelection.availability.subscriptionOnlyProviders}
+        />
+      ) : (
+        modelSelection.availability.message
+      )
+    ) : (
+      ""
+    );
+  // Only a kept saved model can be unconnected here; the notice says why its runs fail.
+  const modelNotice = keptUnconnectedProvider && (
+    <UnconnectedModelNotice
+      model={resolvedModel}
+      harness={agent.harness}
+      providerConnections={providerConnections}
+      consequence="Runs of this automation fail until it is connected."
+      className="mt-1 text-xs text-warning"
+    />
+  );
 
   // A harness switch drops pins the new harness cannot honour, so the form
   // never offers to save a configuration the server would refuse.
@@ -226,6 +311,7 @@ export function AutomationForm({
         resolvedModel={resolvedModel}
         enabledModelOptions={modelSelection.options}
         modelError={modelError}
+        modelNotice={modelNotice}
         onChange={handleAgentChange}
       />
 
@@ -245,6 +331,7 @@ export function AutomationForm({
             apiKey={apiKeyStatusFor(modelProviders, provider)}
             accounts={providerAccounts.accounts}
             defaultValue={providerAccounts.defaults.find((item) => item.provider === provider)}
+            defaultKnown={providerAccounts.defaultsKnown}
             value={providerSelections[provider]}
             disabled={submitting}
             onChange={(selection) =>

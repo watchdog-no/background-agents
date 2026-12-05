@@ -74,6 +74,28 @@ describe("useWarmDraftSession", () => {
     );
   });
 
+  it("shows a provider_not_connected message as written, without its code", async () => {
+    const message =
+      'Model "noop/default" needs Noop (test), which is not connected. Connect Noop (test) under Settings › Model Providers, or choose a model from a connected provider.';
+    vi.mocked(browserApiFetch).mockResolvedValue(
+      Response.json(
+        { error: message, code: "provider_not_connected", provider: "noop" },
+        { status: 400 }
+      )
+    );
+    const { result } = renderHook(() => useWarmDraftSession(request()));
+
+    await act(async () => {
+      await result.current.warm();
+    });
+    expect(result.current.error).toEqual({
+      message,
+      code: "provider_not_connected",
+      status: 400,
+      terminal: true,
+    });
+  });
+
   it.each([400, 403, 404, 409])(
     "surfaces a terminal %i denial without retrying the same draft",
     async (status) => {

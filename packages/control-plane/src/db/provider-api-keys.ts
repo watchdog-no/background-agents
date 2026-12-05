@@ -5,6 +5,7 @@ import {
   API_KEY_CREDENTIAL_SCHEMA_VERSION,
   apiKeyCredentialPayloadSchema,
 } from "../model-provider-accounts/provider-auth-contracts";
+import type { ProviderApiKeyLookup } from "../model-provider-accounts/selection-policy";
 import type { Env } from "../types";
 
 /** The slice of Env the store needs; any full Env satisfies it. */
@@ -202,6 +203,34 @@ export async function apiKeyExists(
     .bind(keyId, provider)
     .first<{ ok: number }>();
   return row !== null;
+}
+
+/**
+ * Whether the provider has any active API key; nothing is decrypted. A session with no key
+ * pinned runs on the default key, else the oldest (see readProviderApiKey), so this is exactly
+ * whether such a session gets an API key.
+ */
+export async function hasActiveApiKey(
+  db: SqlDatabase,
+  provider: ModelProviderId
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS ok FROM model_provider_accounts
+       WHERE provider = ? AND auth_kind = 'api_key' AND archived_at IS NULL AND status = 'active'
+       LIMIT 1`
+    )
+    .bind(provider)
+    .first<{ ok: number }>();
+  return row !== null;
+}
+
+/** The selection policy's view of the stored API keys. */
+export function providerApiKeyLookup(db: SqlDatabase): ProviderApiKeyLookup {
+  return {
+    exists: (provider, keyId) => apiKeyExists(db, provider, keyId),
+    hasAny: (provider) => hasActiveApiKey(db, provider),
+  };
 }
 
 /** Providers with an active API key, by name only: nothing is decrypted. */

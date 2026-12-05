@@ -23,7 +23,8 @@ import { signedControlPlaneFetch } from "./internal-auth";
 import { enrollLinearActor } from "./actor-enrollment";
 import { createLogger } from "./logger";
 import { makePlan } from "./plan";
-import { extractModelFromLabels, resolveSessionAgentSettings } from "./model-resolution";
+import { extractModelFromLabels, resolveConnectedSessionAgentSettings } from "./model-resolution";
+import { getModelAvailability } from "./model-availability";
 import {
   resolveSessionTarget,
   resolveStoredSessionTarget,
@@ -36,6 +37,7 @@ import {
 import { getUserPreferences, lookupIssueSession, storeIssueSession } from "./kv-store";
 import {
   createSession,
+  describePromptRefusal,
   describeSessionCreateFailure,
   resolveLinearTeamBinding,
 } from "./launch-admission";
@@ -447,9 +449,12 @@ async function handleFollowUp(
       body: `Follow-up sent to existing session.\n\n[View session](${env.WEB_APP_URL}/session/${existingSession.sessionId})`,
     });
   } else {
+    const refusal = describePromptRefusal(await promptRes.text().catch(() => ""));
     await emitAgentActivity(client, agentSessionId, {
       type: "error",
-      body: "Failed to send follow-up to the existing session.",
+      body: refusal
+        ? `${refusal} The follow-up was not sent.`
+        : "Failed to send follow-up to the existing session.",
     });
   }
 
@@ -645,17 +650,30 @@ async function handleNewSession(
   const actorEmail = linearUser?.email ?? undefined;
 
   const labelModel = extractModelFromLabels(labels);
-  const { harness, model, reasoningEffort } = resolveSessionAgentSettings({
-    envDefaultModel: env.DEFAULT_MODEL,
-    configHarness: integrationConfig.harness,
-    configModel: integrationConfig.model,
-    configReasoningEffort: integrationConfig.reasoningEffort,
-    allowUserPreferenceOverride: integrationConfig.allowUserPreferenceOverride,
-    allowLabelModelOverride: integrationConfig.allowLabelModelOverride,
-    userModel,
-    userReasoningEffort,
-    labelModel,
-  });
+  // Unavailable model preferences keep the resolved model; session admission then decides.
+  const agentSettings = resolveConnectedSessionAgentSettings(
+    {
+      envDefaultModel: env.DEFAULT_MODEL,
+      configHarness: integrationConfig.harness,
+      configModel: integrationConfig.model,
+      configReasoningEffort: integrationConfig.reasoningEffort,
+      allowUserPreferenceOverride: integrationConfig.allowUserPreferenceOverride,
+      allowLabelModelOverride: integrationConfig.allowLabelModelOverride,
+      userModel,
+      userReasoningEffort,
+      labelModel,
+    },
+    await getModelAvailability(env, traceId)
+  );
+  if (!agentSettings.ok) {
+    await emitAgentActivity(client, agentSessionId, { type: "error", body: agentSettings.message });
+    log.info("agent_session.model_unavailable", {
+      trace_id: traceId,
+      issue_identifier: issue.identifier,
+    });
+    return;
+  }
+  const { harness, model, reasoningEffort } = agentSettings;
 
   const compatibilityError = checkHarnessCompatibility(harness, model, undefined, reasoningEffort);
   if (compatibilityError) {
@@ -765,9 +783,12 @@ async function handleNewSession(
     } catch {
       /* ignore */
     }
+    const refusal = describePromptRefusal(promptErrBody);
     await emitAgentActivity(client, agentSessionId, {
       type: "error",
-      body: `Failed to send the prompt to the coding session.\n\n\`HTTP ${promptRes.status}: ${promptErrBody.slice(0, 200)}\``,
+      body: refusal
+        ? `${refusal} The prompt was not sent to the coding session.`
+        : `Failed to send the prompt to the coding session.\n\n\`HTTP ${promptRes.status}: ${promptErrBody.slice(0, 200)}\``,
     });
     log.error("control_plane.send_prompt", {
       trace_id: traceId,

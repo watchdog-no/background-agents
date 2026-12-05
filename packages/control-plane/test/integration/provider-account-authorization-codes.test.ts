@@ -5,7 +5,7 @@ import {
   AnthropicModelProviderAccountAdapter,
   type AnthropicProviderCredential,
 } from "../../src/auth/model-provider-account-anthropic-adapter";
-import { cleanD1Tables } from "./cleanup";
+import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { serviceFetch } from "./helpers";
 
 const ACCOUNT_ID = "44".repeat(16);
@@ -99,8 +99,8 @@ async function seedAccount(status = "reconnect_required"): Promise<void> {
 }
 
 describe("provider account authorization-code routes", () => {
-  beforeEach(cleanD1Tables);
-  afterEach(cleanD1Tables);
+  beforeEach(cleanD1TablesWithoutProviders);
+  afterEach(cleanD1TablesWithoutProviders);
 
   it("starts a paste-back authorization that reports pending until completed", async () => {
     const before = Date.now();

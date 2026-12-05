@@ -129,6 +129,13 @@ function getControlPlaneFetch(env: Env) {
   return (env.CONTROL_PLANE as unknown as { fetch: ReturnType<typeof vi.fn> }).fetch;
 }
 
+/** Control-plane calls after the model-preferences read that every launch starts with. */
+function sessionFlowCalls(env: Env) {
+  return getControlPlaneFetch(env).mock.calls.filter(
+    ([url]) => !String(url).startsWith("https://internal/model-preferences")
+  );
+}
+
 function mockControlPlaneResponse(
   env: Env,
   urlPattern: RegExp,
@@ -273,7 +280,7 @@ describe.each(routedHandlers)("GitHub routing: $name", ({ run, senderId }) => {
     expect(await run(env, createMockLogger())).toMatchObject({ outcome: "processed" });
 
     const cpFetch = getControlPlaneFetch(env);
-    const [url, init] = cpFetch.mock.calls[0];
+    const [url, init] = sessionFlowCalls(env)[0];
     const routeUrl = new URL(url);
     expect(routeUrl.origin + routeUrl.pathname).toBe("https://internal/github/route");
     expect(Object.fromEntries(routeUrl.searchParams)).toEqual({
@@ -321,7 +328,7 @@ describe.each(routedHandlers)("GitHub routing: $name", ({ run, senderId }) => {
     mockControlPlaneResponse(env, /\/github\/route\?/, respond);
 
     await expect(run(env, createMockLogger())).rejects.toThrow();
-    expect(getControlPlaneFetch(env)).toHaveBeenCalledTimes(1);
+    expect(sessionFlowCalls(env)).toHaveLength(1);
   });
 
   it("runs the allowlist before routing, target resolution, and reactions", async () => {
@@ -352,7 +359,7 @@ describe("GitHub routing", () => {
     await handleReviewRequested(env, createMockLogger(), payload, "trace-renamed");
 
     const cpFetch = getControlPlaneFetch(env);
-    expect(new URL(cpFetch.mock.calls[0][0]).searchParams.get("repositoryId")).toBe("99");
+    expect(new URL(sessionFlowCalls(env)[0][0]).searchParams.get("repositoryId")).toBe("99");
     expect(sessionCreateBody(cpFetch)).toMatchObject({
       repoName: "renamed-widgets",
       teamId: "team_pr",
@@ -429,6 +436,57 @@ describe.each([
       expect(JSON.parse(githubFetch.mock.calls[0][1].body).body).not.toContain("private/secondary");
     }
   );
+
+  it.each([
+    {
+      status: 400,
+      code: "provider_not_connected",
+      error: 'Model "noop/default" needs Noop, which is not connected.',
+    },
+    {
+      status: 404,
+      code: "provider_selection_unavailable",
+      error: "Provider account not found. Choose another connection.",
+    },
+  ])("relays the control plane's $code message", async ({ status, code, error }) => {
+    const env = createMockEnv();
+    mockControlPlaneResponse(env, /^https:\/\/internal\/sessions$/, () =>
+      Response.json({ error, code }, { status })
+    );
+    const githubFetch = vi.fn().mockResolvedValue(new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", githubFetch);
+
+    expect(await run(env, createMockLogger())).toEqual({ outcome: "skipped", skip_reason: code });
+
+    expect(
+      getControlPlaneFetch(env).mock.calls.some(([url]) => String(url).endsWith("/prompt"))
+    ).toBe(false);
+    expect(JSON.parse(githubFetch.mock.calls[0][1].body).body).toBe(
+      `I couldn't start a session. ${error}`
+    );
+  });
+
+  it("relays a prompt refused because the model's provider is not connected", async () => {
+    const env = createMockEnv();
+    const error = 'Model "noop/default" needs Noop, which is not connected.';
+    mockControlPlaneResponse(env, /\/prompt$/, () =>
+      Response.json({ error, code: "provider_not_connected", provider: "noop" }, { status: 400 })
+    );
+    const githubFetch = vi.fn().mockResolvedValue(new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", githubFetch);
+
+    expect(await run(env, createMockLogger())).toEqual({
+      outcome: "skipped",
+      skip_reason: "provider_not_connected",
+    });
+
+    const comments = githubFetch.mock.calls.filter(([url]) =>
+      String(url).endsWith("/issues/42/comments")
+    );
+    expect(comments.map(([, init]) => JSON.parse(init.body).body)).toEqual([
+      `I couldn't start a session. ${error}`,
+    ]);
+  });
 
   it.each([
     { status: 403, code: "missing_permission" },
@@ -624,7 +682,7 @@ describe.each([
     expect(comment).toContain("GitHub integration harness");
   });
 
-  it("applies a reasoning-only flag to the configured model without loading enabled models", async () => {
+  it("applies a reasoning-only flag to the configured model", async () => {
     vi.mocked(getGitHubConfig).mockResolvedValue({
       ...defaultConfig,
       model: TEST_MODELS.reasoning,
@@ -633,7 +691,6 @@ describe.each([
 
     await run(env, createMockLogger(), "@test-bot[bot] !reasoning high fix it");
 
-    expect(modelPreferencesFetched(env)).toBe(false);
     expect(sessionCreateBody(getControlPlaneFetch(env))).toMatchObject({
       model: TEST_MODELS.reasoning,
       reasoningEffort: "high",
@@ -649,7 +706,6 @@ describe.each([
       "@test-bot[bot] explain what !model openai/gpt-5.6-sol does"
     );
 
-    expect(modelPreferencesFetched(env)).toBe(false);
     const cpFetch = getControlPlaneFetch(env);
     expect(sessionCreateBody(cpFetch).model).toBe(TEST_MODELS.default);
     expect(promptSendBody(cpFetch).content).toContain("!model openai/gpt-5.6-sol");
@@ -756,7 +812,7 @@ describe("handlePullRequestOpened", () => {
     );
 
     const cpFetch = getControlPlaneFetch(env);
-    expect(cpFetch).toHaveBeenCalledTimes(4);
+    expect(sessionFlowCalls(env)).toHaveLength(4);
 
     const sessionBody = sessionCreateBody(cpFetch);
     expect(sessionBody.repoOwner).toBe("acme");
@@ -802,7 +858,7 @@ describe("handlePullRequestOpened", () => {
       handlePullRequestOpened(env, log, pullRequestOpenedPayload, "trace-0")
     ).rejects.toThrow("Session creation failed: invalid response");
 
-    expect(cpFetch).toHaveBeenCalledTimes(2);
+    expect(sessionFlowCalls(env)).toHaveLength(2);
   });
 
   it("returns early for draft PRs", async () => {
@@ -1079,7 +1135,7 @@ describe("handleReviewRequested", () => {
     );
 
     const cpFetch = getControlPlaneFetch(env);
-    expect(cpFetch).toHaveBeenCalledTimes(5);
+    expect(sessionFlowCalls(env)).toHaveLength(5);
 
     // Verify session creation
     const sessionBody = sessionCreateBody(cpFetch);
@@ -1442,7 +1498,7 @@ describe("handleIssueComment", () => {
     );
 
     const cpFetch = getControlPlaneFetch(env);
-    expect(cpFetch).toHaveBeenCalledTimes(4);
+    expect(sessionFlowCalls(env)).toHaveLength(4);
 
     const sessionBody = sessionCreateBody(cpFetch);
     expect(sessionBody.scmLogin).toBe("bob");
@@ -1683,7 +1739,7 @@ describe("error handling", () => {
     await handleReviewRequested(env, log, reviewRequestedPayload, "trace-reaction");
 
     // Session should still be created despite reaction failure
-    expect(getControlPlaneFetch(env)).toHaveBeenCalledTimes(5);
+    expect(sessionFlowCalls(env)).toHaveLength(5);
     expect(log.warn).toHaveBeenCalledWith("acknowledgment.failed", expect.any(Object));
   });
 });
@@ -1844,7 +1900,7 @@ describe("integration config", () => {
       skip_reason: "harness_model_incompatible",
     });
 
-    expect(getControlPlaneFetch(env)).not.toHaveBeenCalled();
+    expect(sessionFlowCalls(env)).toHaveLength(0);
     expect(postReaction).not.toHaveBeenCalled();
     expect(githubFetch).toHaveBeenCalledTimes(1);
     expect(githubFetch).toHaveBeenCalledWith(
@@ -1900,8 +1956,7 @@ describe("integration config", () => {
     await handleReviewRequested(env, log, reviewRequestedPayload, "trace-null");
 
     // Should proceed normally — null means all repos allowed
-    const cpFetch = getControlPlaneFetch(env);
-    expect(cpFetch).toHaveBeenCalledTimes(5);
+    expect(sessionFlowCalls(env)).toHaveLength(5);
   });
 
   it("rejects sender not in allowedTriggerUsers (handleIssueComment)", async () => {
@@ -1935,7 +1990,7 @@ describe("integration config", () => {
     await handleIssueComment(env, log, issueCommentPayload, "trace-allowed");
 
     // bob matches → proceeds to session creation
-    expect(getControlPlaneFetch(env)).toHaveBeenCalledTimes(4);
+    expect(sessionFlowCalls(env)).toHaveLength(4);
   });
 
   it("empty allowedTriggerUsers rejects all senders (handleReviewRequested)", async () => {

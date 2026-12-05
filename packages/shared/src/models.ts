@@ -730,37 +730,6 @@ export function isNoopProviderEnabled(env?: {
   return env?.ENABLE_NOOP_PROVIDER === "true" || env?.NODE_ENV === "test";
 }
 
-/** Connected providers as a set or a plain list (a `GET /model-providers` result). */
-export type ConnectedProviders = ReadonlySet<ModelProviderId> | readonly ModelProviderId[];
-
-export function isProviderInConnected(
-  provider: ModelProviderId | undefined,
-  connected: ConnectedProviders
-): boolean {
-  if (!provider) return false;
-  return connected instanceof Set
-    ? connected.has(provider)
-    : (connected as readonly ModelProviderId[]).includes(provider);
-}
-
-/**
- * Drop models whose provider is not connected, then drop categories left empty.
- * A model option without a `provider` is resolved from its ID.
- */
-export function filterModelOptionsForProviders(
-  options: ModelCategory[],
-  connectedProviders: ConnectedProviders
-): ModelCategory[] {
-  return options
-    .map((category) => ({
-      ...category,
-      models: category.models.filter((model) =>
-        isProviderInConnected(model.provider ?? getModelProviderId(model.id), connectedProviders)
-      ),
-    }))
-    .filter((category) => category.models.length > 0);
-}
-
 /**
  * Model options grouped by provider for UI dropdowns. Hidden groups (the noop
  * test provider) are omitted unless `includeHidden` is set; pass

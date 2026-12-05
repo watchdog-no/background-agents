@@ -1,9 +1,16 @@
 import {
   codeServerSettingsSchema,
+  INTEGRATION_DEFINITIONS,
   sandboxSettingsSchema,
   vncSettingsSchema,
   type SandboxSettings,
 } from "@open-inspect/shared/types/integrations";
+import {
+  reconcileProviderSelectionsForHarness,
+  type HarnessId,
+} from "@open-inspect/shared/harnesses";
+import type { ModelProviderSelections } from "@open-inspect/shared/types/provider-accounts";
+import type { SpawnSource } from "@open-inspect/shared/types/sessions";
 import { IntegrationSettingsStore } from "../db/integration-settings";
 import { createLogger } from "../logger";
 import type { RepoIdentity } from "./repository-target";
@@ -173,4 +180,60 @@ export async function resolveSessionScopedSettings(
     ),
   ]);
   return { codeServerEnabled, vncEnabled, sandboxSettings };
+}
+
+/** The integrations whose sessions authenticate as their settings' `providerSelections` say. */
+const PROVIDER_SELECTION_INTEGRATIONS = {
+  "slack-bot": "slack",
+  "github-bot": "github",
+  "linear-bot": "linear",
+} as const satisfies Partial<Record<SpawnSource, string>>;
+
+export type ProviderSelectionIntegrationId =
+  (typeof PROVIDER_SELECTION_INTEGRATIONS)[keyof typeof PROVIDER_SELECTION_INTEGRATIONS];
+
+export interface IntegrationProviderSelections {
+  integrationId: ProviderSelectionIntegrationId;
+  /** User-facing integration name, for error messages. */
+  integrationName: string;
+  selections: ModelProviderSelections;
+}
+
+/**
+ * The provider auth selections configured for the integration that is starting a session, keyed
+ * by the verified service principal (`spawnSource`), or undefined for any other caller or when
+ * none is configured. GitHub and Linear resolve global defaults with the primary repository's
+ * overrides; Slack, and repository-less sessions, use the global defaults.
+ *
+ * A selection whose auth mode the session's harness cannot use is dropped so the provider default
+ * applies: Slack and Linear users may pick a harness other than the integration's. A pinned
+ * account or key that no longer exists is kept here; session creation
+ * (`selectSessionProviderSelections`) refuses it for the session model's provider instead of
+ * quietly running on another connection, and drops it for other providers. Read failures
+ * propagate for the same reason.
+ */
+export async function resolveIntegrationProviderSelections(
+  db: SqlDatabase,
+  spawnSource: SpawnSource | undefined,
+  harness: HarnessId,
+  primary: { repoOwner: string | null; repoName: string | null }
+): Promise<IntegrationProviderSelections | undefined> {
+  if (!spawnSource || !Object.hasOwn(PROVIDER_SELECTION_INTEGRATIONS, spawnSource))
+    return undefined;
+  const integrationId =
+    PROVIDER_SELECTION_INTEGRATIONS[spawnSource as keyof typeof PROVIDER_SELECTION_INTEGRATIONS];
+  const store = new IntegrationSettingsStore(db);
+  const configured =
+    integrationId !== "slack" && primary.repoOwner && primary.repoName
+      ? (await store.getResolvedConfig(integrationId, `${primary.repoOwner}/${primary.repoName}`))
+          .settings.providerSelections
+      : (await store.getGlobal(integrationId))?.defaults?.providerSelections;
+  if (!configured || Object.keys(configured).length === 0) return undefined;
+  return {
+    integrationId,
+    integrationName:
+      INTEGRATION_DEFINITIONS.find((definition) => definition.id === integrationId)?.name ??
+      integrationId,
+    selections: reconcileProviderSelectionsForHarness(harness, configured),
+  };
 }

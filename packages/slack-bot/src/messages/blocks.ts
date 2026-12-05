@@ -55,6 +55,21 @@ export function formatDisabledModelLaunchRefusal(model: string, source: LaunchMo
   return `The ${label} model "${name}" is no longer enabled. Ask an admin to enable it in Settings > Models or update the ${label} model. You can choose another model in the Slack app's Home tab, or start your request with \`!model\` and an enabled model.`;
 }
 
+/**
+ * Reply to a request whose explicitly chosen model needs a provider that is not
+ * connected; no session was created. `connectionMessage` names the provider.
+ */
+export function formatUnconnectedModelLaunchRefusal(
+  connectionMessage: string,
+  source: "app-home" | "request"
+): string {
+  const message = escapeMrkdwnText(connectionMessage);
+  if (source === "app-home") {
+    return `${message} Choose another model in the Slack app's Home tab, or start your request with \`!model\` and a model from a connected provider.`;
+  }
+  return `${message} Start a new request with \`!model\` and a model from a connected provider.`;
+}
+
 /** Reply to a request whose model the user's harness cannot run; no session was created. */
 export function formatHarnessLaunchRefusal(
   compatibilityMessage: string,

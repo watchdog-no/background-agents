@@ -114,6 +114,8 @@ export function useProviderAccounts() {
     })),
     accounts: (accounts.data ?? []) as ModelProviderAccount[],
     defaults: (defaults.data ?? []) as ModelProviderAccountDefault[],
+    /** False until the defaults have been read: without permission, or while the first read is pending or failed. */
+    defaultsKnown: defaults.data !== undefined,
     loading: accounts.isLoading || defaults.isLoading,
     error: accounts.error ?? defaults.error,
     refresh: async () => Promise.all([accounts.mutate(), defaults.mutate()]),

@@ -23,7 +23,11 @@ import { SessionMcpContext } from "./mcp-context";
  */
 
 import { resolveAppName } from "@open-inspect/shared/app-name";
-import { HarnessAdmissionError, validateHarnessExecution } from "../harness-admission";
+import {
+  createProviderConnectionsCache,
+  getProviderConnections,
+} from "../model-providers/connection-status";
+import { createPromptModelCheck } from "./prompt-model-check";
 import { getValidHarnessOrDefault } from "@open-inspect/shared/harnesses";
 import { DEFAULT_MODEL } from "@open-inspect/shared/models";
 import { sandboxPromptBlockReason } from "@open-inspect/shared/types/sandbox-shutdown";
@@ -542,6 +546,9 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     (): void => messageQueue.broadcastPromptQueue(),
     (): Promise<void> => messageQueue.processMessageQueue()
   );
+  const readProviderConnections = createProviderConnectionsCache(() =>
+    getProviderConnections(db, env)
+  );
   const messageQueue: SessionMessageQueue = new SessionMessageQueue(
     backgroundTasks,
     log,
@@ -554,19 +561,13 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     participantService,
     callbackService,
     statusService,
-    async (model) => {
-      const session = sessionCoreRepository.getSession();
-      try {
-        await validateHarnessExecution(db, {
-          harness: getValidHarnessOrDefault(session?.harness),
-          model,
-        });
-      } catch (error) {
-        if (error instanceof HarnessAdmissionError) return error.message;
-        throw error;
-      }
-      return userEnvResolver.getProviderAuthenticationError(model);
-    },
+    createPromptModelCheck({
+      db,
+      getHarness: () => getValidHarnessOrDefault(sessionCoreRepository.getSession()?.harness),
+      readProviderConnections,
+      providerAuthenticationError: (model) => userEnvResolver.getProviderAuthenticationError(model),
+      log,
+    }),
     messageFailures,
     lifecycleManager,
     sessionIndexStore,

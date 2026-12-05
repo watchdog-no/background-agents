@@ -53,6 +53,7 @@ import type { MessageFailureService } from "./message-failure-service";
 import { sandboxBootPhaseLogFields } from "../sandbox/boot-phase";
 import { resolveGitAuthorIdentity } from "./identity";
 import { validateReasoningEffort } from "./reasoning-effort";
+import { promptModelRefusal, type PromptModelRefusal } from "./prompt-model-check";
 import {
   parseStoredSessionAttachments,
   SessionAttachmentError,
@@ -114,11 +115,11 @@ export class PromptRequestConflictError extends Error {
   }
 }
 
-/** A per-prompt model override the session's harness cannot run. */
-export class HarnessModelIncompatibleError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "HarnessModelIncompatibleError";
+/** A prompt whose model the session cannot run: see `PromptModelRefusal`. */
+export class PromptModelRefusedError extends Error {
+  constructor(readonly refusal: PromptModelRefusal) {
+    super(refusal.message);
+    this.name = "PromptModelRefusedError";
   }
 }
 
@@ -169,7 +170,7 @@ export class SessionMessageQueue {
     private readonly participantService: ParticipantService,
     private readonly callbackService: CallbackNotificationService,
     private readonly sessionStatus: SessionStatusService,
-    private readonly getProviderAuthenticationError: (model: string) => Promise<string | null>,
+    private readonly checkPromptModel: (model: string) => Promise<PromptModelRefusal | null>,
     private readonly messageFailures: MessageFailureService,
     private readonly sandboxLifecycle: SandboxLifecycle,
     private readonly sessionIndex: Pick<SessionIndexStore, "touchUpdatedAt">,
@@ -193,7 +194,7 @@ export class SessionMessageQueue {
     const harness = getValidHarnessOrDefault(session?.harness);
     const selectionError =
       getHarnessCapabilities(harness).selectionPolicy === "strict"
-        ? await this.getProviderAuthenticationError(session?.model ?? DEFAULT_MODEL)
+        ? await this.checkPromptModel(session?.model ?? DEFAULT_MODEL)
         : null;
     const currentSession = this.repository.getSession();
     const recoveryHold = this.getSandboxPromptBlockReason() !== null || selectionError !== null;
@@ -362,12 +363,14 @@ export class SessionMessageQueue {
         });
         return;
       }
-      if (error instanceof HarnessModelIncompatibleError) {
+      if (error instanceof PromptModelRefusedError) {
+        const { code, message, provider } = error.refusal;
         this.wsManager.send(ws, {
           type: "error",
-          code: "HARNESS_MODEL_INCOMPATIBLE",
-          message: error.message,
+          code,
+          message,
           clientRequestId: data.clientRequestId,
+          ...(provider ? { provider } : {}),
         });
         return;
       }
@@ -458,16 +461,18 @@ export class SessionMessageQueue {
       resolvedModel,
       message.reasoning_effort ?? inheritedReasoningEffort
     );
-    const authenticationError =
-      harnessIncompatibility?.message ?? (await this.getProviderAuthenticationError(resolvedModel));
+    const modelRefusal = harnessIncompatibility
+      ? promptModelRefusal(harnessIncompatibility)
+      : await this.checkPromptModel(resolvedModel);
     if (!this.mayDispatch()) return;
     if (this.repository.getSession()?.budget_exhausted === 1) return;
-    if (authenticationError) {
+    if (modelRefusal) {
       this.log.error("provider_auth.unavailable", {
         event: "provider_auth.unavailable",
         model: resolvedModel,
+        code: modelRefusal.code,
       });
-      if (this.failMessage(message, authenticationError, now, "pending")) {
+      if (this.failMessage(message, modelRefusal.message, now, "pending", modelRefusal)) {
         this.broadcastPromptQueue();
         await this.sessionStatus.reconcileAfterExecution(false);
         await this.processMessageQueue();
@@ -768,9 +773,16 @@ export class SessionMessageQueue {
     message: { id: string; created_at: number },
     error: string,
     completedAt: number,
-    expectedStatus: "pending" | "processing"
+    expectedStatus: "pending" | "processing",
+    refusal?: Pick<PromptModelRefusal, "code" | "provider">
   ): boolean {
-    const failure = this.messageFailures.record(message.id, error, completedAt, expectedStatus);
+    const failure = this.messageFailures.record(
+      message.id,
+      error,
+      completedAt,
+      expectedStatus,
+      refusal
+    );
     if (!failure) return false;
     this.messageFailures.deliver(failure);
     return true;
@@ -916,15 +928,27 @@ export class SessionMessageQueue {
     if (data.clientRequestId) {
       requestFingerprint = await fingerprintWebPrompt(data.participant.id, data);
     }
-    if (strictSelection) {
+    // A legacy harness checks a per-prompt model override here too, so a model whose provider
+    // is not connected is refused to the caller instead of failing later in the queue.
+    const legacyOverride =
+      !strictSelection && data.model && isValidModel(data.model)
+        ? resolveHarnessModel(harness, data.model)
+        : null;
+    if (strictSelection || legacyOverride) {
       // A retry of an accepted request returns its original message before the
       // mutable model/auth policy is consulted: it is not new work.
       const duplicate = this.findDuplicatePrompt(data, requestFingerprint);
       if (duplicate) return duplicate;
-      const modelError = await this.getProviderAuthenticationError(
-        data.model || session?.model || DEFAULT_MODEL
+      const modelRefusal = await this.checkPromptModel(
+        legacyOverride ?? (data.model || session?.model || DEFAULT_MODEL)
       );
-      if (modelError) throw new HarnessModelIncompatibleError(modelError);
+      if (modelRefusal) {
+        // An identical request may have been accepted while this one awaited the policy;
+        // its retry gets the original message, not a refusal of work already queued.
+        const inserted = this.findDuplicatePrompt(data, requestFingerprint);
+        if (inserted) return inserted;
+        throw new PromptModelRefusedError(modelRefusal);
+      }
     }
 
     // Keep the promptability check, idempotency lookup, budget and capacity
@@ -972,7 +996,7 @@ export class SessionMessageQueue {
           this.repository.getSession()?.reasoning_effort
         )
     );
-    if (incompatibility) throw new HarnessModelIncompatibleError(incompatibility.message);
+    if (incompatibility) throw new PromptModelRefusedError(promptModelRefusal(incompatibility));
     const messageReasoningEffort = validateReasoningEffort(
       effectiveModelForEffort,
       data.reasoningEffort,

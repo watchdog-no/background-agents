@@ -45,6 +45,7 @@ function createBody(overrides: Record<string, unknown>) {
     repoOwner: "acme",
     repoName: "web-app",
     triggerType: "slack_event",
+    model: TEST_MODELS.default,
     ...overrides,
   };
 }
@@ -104,6 +105,7 @@ describe("POST /automations — slack_event validation (integration)", () => {
           name: "Team Slack triage",
           instructions: "Investigate the report",
           triggerType: "slack_event",
+          model: TEST_MODELS.default,
           teamId: TEAM,
           triggerConfig: {
             conditions: [{ type: "slack_channel", operator: "any_of", value: ["C1"] }],

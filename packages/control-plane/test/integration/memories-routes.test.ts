@@ -1,3 +1,4 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it } from "vitest";
 import { env, SELF } from "cloudflare:test";
 import {
@@ -157,6 +158,7 @@ describe("memory HTTP lifecycle and session boundaries", () => {
     for (const override of [undefined, true]) {
       const response = await request("/sessions", "POST", {
         title: "Memory create-session integration",
+        model: TEST_MODELS.default,
         includePersonalMemories: override,
       });
       expect(response.status).toBe(201);
