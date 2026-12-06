@@ -1,5 +1,6 @@
 import {
   SUBSCRIPTION_PROVIDER_IDS,
+  isKeylessSubscriptionProvider,
   type SessionProviderAuthMode,
   type SubscriptionProviderId,
 } from "@open-inspect/shared/types/provider-accounts";
@@ -18,7 +19,20 @@ const CONTROL_PLANE_OAUTH_KEYS = new Set([
   "XAI_OAUTH_MANAGED",
   "ANTHROPIC_OAUTH_MANAGED",
   "CLAUDE_CODE_OAUTH_TOKEN",
+  "GOOGLE_VERTEX_ADC_MANAGED",
 ]);
+
+/**
+ * Env names the Vertex credential owns. Only the provider store may set them: a legacy scoped
+ * secret of the same name never reaches the sandbox, or it would switch on Vertex configuration
+ * for sessions with no Vertex connection.
+ */
+const VERTEX_RESERVED_ENV_NAMES: ReadonlySet<string> = new Set(
+  (
+    (getModelProvider("google-vertex") as { apiKey?: { fields: readonly { envVar?: string }[] } })
+      ?.apiKey?.fields ?? []
+  ).flatMap((field) => (field.envVar ? [field.envVar.toUpperCase()] : []))
+);
 
 interface ManagedProviderEnvOptions {
   harness?: HarnessId;
@@ -31,6 +45,12 @@ interface ManagedProviderEnvOptions {
    * (a legacy scoped-OAuth session that turns out unmanaged still falls back to its API key).
    */
   providerApiKeyEnv?: Partial<Record<ModelProviderId, Record<string, string>>>;
+  /**
+   * Non-secret configuration of the connected account per keyless provider (Google Vertex AI in
+   * Application Default Credentials mode), as env var name to value. Folded in only for providers
+   * in provider_account mode; there is no token, so the sandbox supplies its own credentials.
+   */
+  providerAccountEnv?: Partial<Record<ModelProviderId, Record<string, string>>>;
 }
 
 type LegacyManagedProviderEnvOptions = Omit<ManagedProviderEnvOptions, "providerAuthModes">;
@@ -71,6 +91,11 @@ const PROVIDER_ENV_LOCAL = {
     legacyRefreshToken: null,
     strip: ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"],
   },
+  "google-vertex": {
+    marker: "GOOGLE_VERTEX_ADC_MANAGED",
+    legacyRefreshToken: null,
+    strip: [],
+  },
 } as const satisfies Record<SubscriptionProviderId, ProviderEnvConfig>;
 
 const PROVIDER_ENV = Object.fromEntries(
@@ -88,6 +113,8 @@ const PROVIDER_AUTH_ERROR = {
   xai: "No xAI authentication is configured for this session. Select a connected SuperGrok account, configure an xAI default, or connect an xAI API key under Settings > Model Providers, then create a new session.",
   anthropic:
     "No Anthropic authentication is configured for this session. Select a connected Claude account, configure an Anthropic default, or connect an Anthropic API key under Settings > Model Providers, then create a new session.",
+  "google-vertex":
+    "No Google Vertex AI authentication is configured for this session. Add a Google Vertex AI service account or keyless configuration under Settings > Model Providers, select it or make it the default, then create a new session.",
 } as const satisfies Record<SubscriptionProviderId, string>;
 
 function isSubscriptionProvider(provider: string): provider is SubscriptionProviderId {
@@ -119,11 +146,13 @@ export function prepareManagedProviderEnv({
   brokerSecrets,
   providerAuthModes,
   providerApiKeyEnv = {},
+  providerAccountEnv = {},
 }: ManagedProviderEnvOptions): Record<string, string> {
   const env = Object.fromEntries(
     Object.entries(exposedSecrets).filter(
       ([key]) =>
         !CONTROL_PLANE_OAUTH_KEYS.has(key) &&
+        !VERTEX_RESERVED_ENV_NAMES.has(key.toUpperCase()) &&
         (harness !== "codex" ||
           (!key.startsWith("CODEX_") &&
             !key.startsWith("OTEL_") &&
@@ -143,8 +172,16 @@ export function prepareManagedProviderEnv({
   for (const provider of SUBSCRIPTION_PROVIDER_IDS) {
     const config = PROVIDER_ENV[provider];
     const mode = providerAuthModes[provider];
+    // A keyless account is "managed" only while its configuration is present: the marker tells the
+    // runtime the provider is usable, and there is no token to fetch behind it.
+    const keylessValues = isKeylessSubscriptionProvider(provider)
+      ? providerAccountEnv[provider]
+      : undefined;
+    if (mode === "provider_account" && keylessValues) Object.assign(env, keylessValues);
     const managed =
-      mode === "provider_account" ||
+      (mode === "provider_account" &&
+        (!isKeylessSubscriptionProvider(provider) ||
+          Object.keys(keylessValues ?? {}).length > 0)) ||
       (mode === "legacy_scoped_oauth" &&
         config.legacyRefreshToken !== null &&
         Boolean(brokerSecrets[config.legacyRefreshToken]));

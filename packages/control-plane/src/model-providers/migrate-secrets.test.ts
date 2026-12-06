@@ -1,3 +1,4 @@
+import { fakeServiceAccountJson } from "../auth/google-service-account.test-support";
 import { describe, expect, it } from "vitest";
 import {
   planProviderSecretMigration,
@@ -105,5 +106,44 @@ describe("planProviderSecretMigration", () => {
     const plan = planProviderSecretMigration([g("UNRELATED", "x")]);
     expect(plan.migrate).toEqual([]);
     expect(plan.conflicts).toEqual([]);
+  });
+});
+
+describe("google-vertex migration", () => {
+  it("never migrates a key/value env var, though its name stays reserved", () => {
+    const plan = planProviderSecretMigration([
+      g("GOOGLE_VERTEX_LABELS_JSON", '{"team":"a"}'),
+      g("GOOGLE_VERTEX_PROJECT", "proj"),
+    ]);
+    // The service account JSON never existed as a secret, so the provider is incomplete.
+    expect(plan.migrate).toEqual([]);
+    expect(plan.skipped).toEqual([{ provider: "google-vertex", reason: "incomplete" }]);
+    expect(selectDeletions(plan, new Set()).deletions).toEqual([]);
+  });
+
+  it("skips a structurally invalid service account and leaves every secret untouched", () => {
+    const plan = planProviderSecretMigration([
+      g("GOOGLE_VERTEX_CREDENTIALS_JSON", "{}"),
+      g("GOOGLE_VERTEX_PROJECT", "proj"),
+    ]);
+    expect(plan.migrate).toEqual([]);
+    expect(plan.skipped).toEqual([{ provider: "google-vertex", reason: "invalid" }]);
+    expect(selectDeletions(plan, new Set(["google-vertex"])).deletions).toEqual([]);
+  });
+
+  it("leaves a labels secret in place even when the rest of the provider migrates", async () => {
+    const serviceAccountJson = await fakeServiceAccountJson();
+    const plan = planProviderSecretMigration([
+      g("GOOGLE_VERTEX_CREDENTIALS_JSON", serviceAccountJson),
+      g("GOOGLE_VERTEX_PROJECT", "proj"),
+      g("GOOGLE_VERTEX_LABELS_JSON", '{"team":"a"}'),
+    ]);
+    expect(plan.migrate).toHaveLength(1);
+    expect(plan.migrate[0].fields).toEqual({ serviceAccountJson, project: "proj" });
+    const { deletions } = selectDeletions(plan, new Set(["google-vertex"]));
+    expect(deletions.map((d) => d.key).sort()).toEqual([
+      "GOOGLE_VERTEX_CREDENTIALS_JSON",
+      "GOOGLE_VERTEX_PROJECT",
+    ]);
   });
 });

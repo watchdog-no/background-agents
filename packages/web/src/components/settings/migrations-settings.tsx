@@ -35,6 +35,7 @@ const SKIP_REASONS: Record<MigrationSkipReason, string> = {
   incomplete: "missing required fields",
   write_failed: "could not be saved",
   decrypt_failed: "could not be decrypted",
+  invalid: "has invalid values",
 };
 
 /** Legacy scoped OAuth secrets (OPENAI_OAUTH_*, XAI_OAUTH_*) that become subscription accounts. */
@@ -203,7 +204,7 @@ export function MigrationsSettings() {
 
       <SettingsCardSection
         title="Provider API keys from secrets"
-        description={`Provider API keys saved as global, team, repository, or environment secrets (${PROVIDER_ENV_VARS.join(", ")}) are no longer used by sessions. This copies them into Model Providers and deletes the migrated secrets. Global values win; conflicting scoped values are reported and kept. Global legacy OpenAI and xAI OAuth secrets (OPENAI_OAUTH_*, XAI_OAUTH_*) become subscription accounts; repository and environment scoped ones are only reported.`}
+        description={`Provider API keys saved as global, team, repository, or environment secrets (${PROVIDER_ENV_VARS.join(", ")}) are no longer used by sessions. This copies them into Model Providers and deletes the migrated secrets. Global values win; conflicting scoped values are reported and kept. Global legacy OpenAI and xAI OAuth secrets (OPENAI_OAUTH_*, XAI_OAUTH_*) become subscription accounts; repository and environment scoped ones are only reported. Google Vertex billing labels (GOOGLE_VERTEX_LABELS_JSON) are never migrated; enter them under Settings > Model Providers.`}
       >
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="subtle" disabled={busy} onClick={() => void execute(true)}>

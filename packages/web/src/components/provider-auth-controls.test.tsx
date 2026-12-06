@@ -4,7 +4,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as matchers from "@testing-library/jest-dom/matchers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ProviderAuthControls } from "./provider-auth-controls";
+import { ProviderAuthControls, apiKeyLabel } from "./provider-auth-controls";
 
 expect.extend(matchers);
 afterEach(cleanup);
@@ -548,5 +548,69 @@ describe("ProviderAuthControls harness capabilities", () => {
         "true"
       );
     });
+  });
+});
+
+describe("ProviderAuthControls credential noun", () => {
+  const vertexAccount = {
+    ...account,
+    id: "c".repeat(32),
+    provider: "google-vertex" as const,
+    displayName: "Application Default Credentials",
+    externalAccountId: null,
+  };
+
+  it("labels Vertex's stored credential a service account and keeps keyless pinnable", async () => {
+    const onChange = vi.fn();
+    render(
+      <ProviderAuthControls
+        variant="menu"
+        provider="google-vertex"
+        accounts={[vertexAccount]}
+        value={undefined}
+        onChange={onChange}
+      />
+    );
+    fireEvent.pointerDown(screen.getByRole("button", { name: /authentication options/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    const submenu = await screen.findByRole("menuitem", {
+      name: "Google Vertex AI authentication",
+    });
+    submenu.focus();
+    fireEvent.keyDown(submenu, { key: "ArrowRight" });
+
+    expect(
+      await screen.findByRole("menuitemradio", { name: "Service account · Default" })
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Application Default Credentials" }));
+    await waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({
+        mode: "provider_account",
+        accountId: vertexAccount.id,
+      })
+    );
+    expect(screen.queryByText(/API key/)).toBeNull();
+  });
+});
+
+describe("apiKeyLabel", () => {
+  it("shows a service account by name and key id", () => {
+    expect(
+      apiKeyLabel("google-vertex", {
+        displayName: "vertex-runner@my-proj",
+        fields: { serviceAccountJson: { kind: "secret", set: true, keyId: "1a2b3c4d" } },
+      })
+    ).toBe("vertex-runner@my-proj (key 1a2b3c4d)");
+  });
+
+  it("keeps the last-4 fingerprint for other providers", () => {
+    expect(
+      apiKeyLabel("anthropic", {
+        displayName: "API key",
+        fields: { ANTHROPIC_API_KEY: { kind: "secret", set: true, last4: "wxyz" } },
+      })
+    ).toBe("API key (••••wxyz)");
   });
 });

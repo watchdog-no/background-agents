@@ -23,6 +23,7 @@ import {
   startProviderDeviceAuthorizationRequestSchema,
   subscriptionProviderIdSchema,
   type SubscriptionProviderId,
+  isLazySubscriptionProvider,
 } from "@open-inspect/shared/types/provider-accounts";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -33,7 +34,10 @@ import {
   ModelProviderAccountBroker,
   ModelProviderAccountBrokerError,
 } from "../auth/model-provider-account-broker";
-import { validateProviderApiKey } from "../auth/provider-api-key-validators";
+import {
+  validateProviderApiKey,
+  validateProviderFieldsStructure,
+} from "../auth/provider-api-key-validators";
 import { getModelProviderConnectionStatusesWithFields } from "../model-providers/connection-status";
 import {
   ProviderApiKeyConflictError,
@@ -47,7 +51,10 @@ import {
   providerApiKeyLookup,
   readProviderApiKey,
 } from "../db/provider-api-keys";
-import { ModelProviderAccountStore } from "../db/model-provider-accounts";
+import {
+  ModelProviderAccountStore,
+  type ModelProviderAccount,
+} from "../db/model-provider-accounts";
 import { D1ModelProviderAccountAtomicWriter } from "../db/model-provider-account-atomic-writer";
 import { ProviderCredentialStore } from "../db/provider-account-credentials";
 import { ProviderAccountAuthorizationStore } from "../db/provider-account-authorizations";
@@ -56,6 +63,7 @@ import {
   ProviderDefaultStore,
 } from "../db/provider-account-defaults";
 import { SessionIndexStore } from "../db/session-index";
+import { attachPublicConfig } from "../model-provider-accounts/public-config";
 import { listLegacyProviderCredentials } from "../model-provider-accounts/legacy-provider-credentials";
 import {
   ModelProviderAccountService,
@@ -112,6 +120,23 @@ function service(env: Env, ctx: RequestContext): ModelProviderAccountService {
     modelProviderAccountAdapterRegistry,
     { generateId: () => generateId(), now: () => Date.now() }
   );
+}
+
+/** Account responses carry the non-secret configuration of keyless accounts. */
+function withConfig(env: Env, ctx: RequestContext, accounts: ModelProviderAccount[]) {
+  return attachPublicConfig(
+    accounts,
+    new ProviderCredentialStore(ctx.db, env.PROVIDER_ACCOUNTS_ENCRYPTION_KEY),
+    modelProviderAccountAdapterRegistry
+  );
+}
+
+async function withConfigOne(
+  env: Env,
+  ctx: RequestContext,
+  account: ModelProviderAccount
+): Promise<ModelProviderAccount> {
+  return (await withConfig(env, ctx, [account]))[0];
 }
 
 function authorizationServiceParts(env: Env, ctx: RequestContext) {
@@ -258,7 +283,11 @@ modelProviderAccountRoutes.get("/model-provider-accounts", ACCOUNTS_READ, (c) =>
     if (query instanceof Response) return query;
     const listed = await service(env, ctx).list(query.provider, query.archived);
     return json({
-      accounts: query.status ? listed.filter((account) => account.status === query.status) : listed,
+      accounts: await withConfig(
+        env,
+        ctx,
+        query.status ? listed.filter((account) => account.status === query.status) : listed
+      ),
     });
   })
 );
@@ -273,7 +302,10 @@ modelProviderAccountRoutes.post("/model-provider-accounts", ACCOUNTS_MANAGE, (c)
     const accounts = service(env, ctx);
     return accountOperation(ctx, async () => {
       const result = await accounts.create(body, ctx.principal.userId);
-      return json(result, result.reconnectedExisting ? 200 : 201);
+      return json(
+        { ...result, account: await withConfigOne(env, ctx, result.account) },
+        result.reconnectedExisting ? 200 : 201
+      );
     });
   })
 );
@@ -415,7 +447,9 @@ modelProviderAccountRoutes.get("/model-provider-accounts/:id", ACCOUNTS_READ, (c
     const id = accountId(params.id);
     if (id instanceof Response) return id;
     const accounts = service(env, ctx);
-    return accountOperation(ctx, async () => json({ account: await accounts.get(id) }));
+    return accountOperation(ctx, async () =>
+      json({ account: await withConfigOne(env, ctx, await accounts.get(id)) })
+    );
   })
 );
 modelProviderAccountRoutes.patch("/model-provider-accounts/:id", ACCOUNTS_MANAGE, (c) =>
@@ -426,7 +460,13 @@ modelProviderAccountRoutes.patch("/model-provider-accounts/:id", ACCOUNTS_MANAGE
     if (body instanceof Response) return body;
     const accounts = service(env, ctx);
     return accountOperation(ctx, async () =>
-      json({ account: await accounts.rename(id, body.displayName, ctx.principal.userId) })
+      json({
+        account: await withConfigOne(
+          env,
+          ctx,
+          await accounts.rename(id, body.displayName, ctx.principal.userId)
+        ),
+      })
     );
   })
 );
@@ -445,7 +485,7 @@ for (const action of ["verify", "disable", "enable"] as const) {
                 action === "enable" ? "active" : "disabled",
                 ctx.principal.userId
               );
-        return json({ account });
+        return json({ account: await withConfigOne(env, ctx, account) });
       });
     })
   );
@@ -462,7 +502,13 @@ modelProviderAccountRoutes.post("/model-provider-accounts/:id/reconnect", ACCOUN
     if (body instanceof Response) return body;
     const accounts = service(env, ctx);
     return accountOperation(ctx, async () =>
-      json({ account: await accounts.reconnect(id, body, ctx.principal.userId) })
+      json({
+        account: await withConfigOne(
+          env,
+          ctx,
+          await accounts.reconnect(id, body, ctx.principal.userId)
+        ),
+      })
     );
   })
 );
@@ -714,6 +760,10 @@ async function handleProviderAccessWork(
     });
     return error("Session provider auth unavailable", 503);
   }
+  // A lazy provider with no snapshot row has no explicit selection: the default api_key.
+  if (!binding && isLazySubscriptionProvider(parsedProvider)) {
+    return error("Session uses API-key mode for this provider", 409);
+  }
   if (!binding) return error("Session provider account is not configured", 404);
   if (binding.authMode === "legacy_scoped_oauth") {
     if (rejectedCredentialVersion !== undefined)
@@ -723,10 +773,11 @@ async function handleProviderAccessWork(
   if (binding.authMode === "api_key") {
     return error("Session uses API-key mode for this provider", 409);
   }
-  if (
-    modelProviderAccountAdapterRegistry.runtimeCredentialKind(parsedProvider) !==
-    "brokered_access_token"
-  ) {
+  const runtimeKind = modelProviderAccountAdapterRegistry.runtimeCredentialKind(parsedProvider);
+  if (runtimeKind === "none") {
+    return error("Provider is keyless: the sandbox supplies its own credentials", 409);
+  }
+  if (runtimeKind !== "brokered_access_token") {
     // The stored secret only leaves through the runtime-credential route,
     // which applies the account and expiry checks for it.
     return error(
@@ -835,6 +886,8 @@ modelProviderAccountRoutes.post(API_KEYS_PATH, ACCOUNTS_MANAGE, (c) =>
       "Invalid API key fields"
     );
     if (body instanceof Response) return body;
+    const invalid = validateProviderFieldsStructure(definition.id, body.fields);
+    if (invalid) return error(invalid, 400);
     return apiKeyOperation(ctx, async () => {
       const keyId = await createProviderApiKey(
         ctx.db,
@@ -865,6 +918,8 @@ modelProviderAccountRoutes.patch(`${API_KEYS_PATH}/:keyId`, ACCOUNTS_MANAGE, (c)
       "Invalid API key fields"
     );
     if (body instanceof Response) return body;
+    const invalid = body.fields && validateProviderFieldsStructure(definition.id, body.fields);
+    if (invalid) return error(invalid, 400);
     const actor = { userId: ctx.principal.userId };
     return apiKeyOperation(ctx, async () => {
       if (body.fields) {
@@ -908,6 +963,9 @@ async function verifyFields(
 ): Promise<Response> {
   const complete = apiKeyFieldsSchema(definition, "replace").safeParse(fields);
   if (!complete.success) return error("Invalid API key fields", 400);
+  // Reported as a failed check, like a rejected credential, so the dialog shows the reason.
+  const invalid = validateProviderFieldsStructure(definition.id, complete.data);
+  if (invalid) return json({ ok: false, error: invalid });
   return json(await validateProviderApiKey(definition.id, complete.data));
 }
 

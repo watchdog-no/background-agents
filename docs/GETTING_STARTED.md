@@ -234,11 +234,11 @@ Create an R2 API Token:
 ### Slack and Linear Classification
 
 The Slack and Linear bots use a model to pick the repository for a message or issue. It needs no
-deploy setting. After deploying, connect an Anthropic or OpenAI **API key** under **Settings > Model
-Providers** (a subscription does not count), then pick a **Classification model** in **Settings >
-Integrations > Slack** and **Linear**. Until a model is picked, the bots ask the user for the
-repository and post a notice for an admin. Classification through Amazon Bedrock is not available
-yet.
+deploy setting. After deploying, connect an Anthropic or OpenAI **API key**, or a Google Vertex AI
+service account, under **Settings > Model Providers** (a subscription does not count), then pick a
+**Classification model** in **Settings > Integrations > Slack** and **Linear**. Until a model is
+picked, the bots ask the user for the repository and post a notice for an admin. Classification
+through Amazon Bedrock is not available yet.
 
 > **Want to use your OpenAI ChatGPT subscription?** See [Using OpenAI Models](OPENAI_MODELS.md) for
 > setup instructions (can be configured after deployment).

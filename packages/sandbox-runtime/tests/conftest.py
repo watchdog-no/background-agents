@@ -70,6 +70,22 @@ def isolate_runtime_file_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "sandbox_runtime.image_environment.IMAGE_ENVIRONMENT_PATH", image_environment_path
     )
+    # Boot writes Vertex key files to the ephemeral dirs and deletes stale ones
+    # in the OpenCode config dir; never the live session's.
+    monkeypatch.setattr(
+        "sandbox_runtime.vertex_provider.EPHEMERAL_CREDENTIALS_DIR", tmp_path / "run-oi"
+    )
+    monkeypatch.setattr("sandbox_runtime.vertex_provider.SHM_CREDENTIALS_DIR", tmp_path / "shm-oi")
+    # build_supervisor() passes the resolved OpenCode config dir for stale-key
+    # cleanup; tests that set OPENCODE_CONFIG_DIR/HOME must not make that real.
+    from sandbox_runtime import vertex_provider
+
+    real_prepare = vertex_provider.prepare_credentials
+
+    def prepare_in_test_dirs(environ, _legacy_config_dir, *args, **kwargs):
+        return real_prepare(environ, tmp_path / "legacy-opencode-config", *args, **kwargs)
+
+    monkeypatch.setattr("sandbox_runtime.entrypoint.prepare_credentials", prepare_in_test_dirs)
     # Boot tests must never download a catalog into the live session's state.
     monkeypatch.setenv("OPENCODE_MODELS_PATH", str(tmp_path / "models.json"))
     monkeypatch.setattr(

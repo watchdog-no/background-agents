@@ -14,6 +14,7 @@ import {
   listConfiguredApiKeyProviders,
   listProviderApiKeysTolerant,
 } from "../db/provider-api-keys";
+import { describeApiKeyFields } from "./credential-identity";
 import type { SqlDatabase } from "../db/sql-database";
 import type { Env } from "../types";
 
@@ -138,16 +139,30 @@ function fieldStatuses(
   stored: Record<string, ApiKeyFieldValue>
 ): Record<string, ApiKeyFieldStatus> {
   const fields: Record<string, ApiKeyFieldStatus> = {};
+  const { keyIds, projectIds } = describeApiKeyFields(provider, stored);
   for (const field of provider.apiKey?.fields ?? []) {
     const value = stored[field.name];
     if (field.type === "secret") {
       const set = typeof value === "string" && value.length > 0;
-      fields[field.name] = {
-        kind: "secret",
-        set,
-        ...(set && value.length >= MIN_SECRET_LENGTH_FOR_LAST4 ? { last4: value.slice(-4) } : {}),
-        ...(set && secretHint(value) ? { hint: secretHint(value) } : {}),
-      };
+      const keyId = keyIds[field.name];
+      const projectId = projectIds[field.name];
+      // A structured secret never gets tail fingerprints (the tail of a JSON blob is noise): it
+      // shows its key id, or nothing when it has none.
+      fields[field.name] = field.identity
+        ? {
+            kind: "secret",
+            set,
+            ...(set && keyId ? { keyId } : {}),
+            ...(set && projectId ? { projectId } : {}),
+          }
+        : {
+            kind: "secret",
+            set,
+            ...(set && value.length >= MIN_SECRET_LENGTH_FOR_LAST4
+              ? { last4: value.slice(-4) }
+              : {}),
+            ...(set && secretHint(value) ? { hint: secretHint(value) } : {}),
+          };
     } else if (value !== undefined) {
       fields[field.name] = { kind: "value", value };
     }

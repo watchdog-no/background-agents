@@ -10,11 +10,14 @@ import {
   type HarnessId,
 } from "@open-inspect/shared/harnesses";
 import {
+  apiKeyCredentialName,
   getModelProvider,
+  withIndefiniteArticle,
   type ModelProviderId,
   type ProviderConnection,
 } from "@open-inspect/shared/model-providers";
 import { getModelProviderId, type ModelCategory } from "@open-inspect/shared/models";
+import { subscriptionNoun } from "@/lib/credential-copy";
 import { formatModelNameLower } from "@/lib/format";
 import { describeNoSelectableModel, subscriptionOnlyNote } from "@/lib/session-harness";
 
@@ -115,10 +118,13 @@ export function harnessesReachingModel(
 
 /**
  * Option label for a saved model the harness cannot reach, e.g. "claude sonnet (Anthropic not
- * connected)", or "(Anthropic API key needed)" when only a subscription it cannot use is connected.
+ * connected)", or "(Anthropic API key needed)" when only a subscription it cannot use is connected;
+ * the needed credential is named per provider, e.g. "(Google Vertex AI service account needed)".
  */
 export function unconnectedModelLabel(model: string, provider: UnconnectedModelProvider): string {
-  const state = provider.subscriptionOnly ? "API key needed" : "not connected";
+  const state = provider.subscriptionOnly
+    ? `${apiKeyCredentialName(provider.id)} needed`
+    : "not connected";
   return `${formatModelNameLower(model)} (${provider.displayName} ${state})`;
 }
 
@@ -143,12 +149,15 @@ export function UnconnectedModelNotice({
   const provider = unconnectedModelProvider(model, harness, providerConnections);
   if (!provider || !model) return null;
   if (provider.subscriptionOnly) {
+    const credential = apiKeyCredentialName(provider.id);
+    const connection = subscriptionNoun(provider.id);
     return (
       <p role="status" className={className}>
-        {getHarnessLabel(harness)} cannot use the connected {provider.displayName} subscription:{" "}
-        {formatModelNameLower(model)} needs an API key for {provider.displayName} on this harness.{" "}
-        {consequence} Add an API key in <ModelProvidersSettingsLink />, choose a harness that can
-        use the subscription, or choose a model from a connected provider.
+        {getHarnessLabel(harness)} cannot use the connected {provider.displayName} {connection}:{" "}
+        {formatModelNameLower(model)} needs {withIndefiniteArticle(credential)} for{" "}
+        {provider.displayName} on this harness. {consequence} Add{" "}
+        {withIndefiniteArticle(credential)} in <ModelProvidersSettingsLink />, choose a harness that
+        can use the {connection}, or choose a model from a connected provider.
       </p>
     );
   }

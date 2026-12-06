@@ -27,11 +27,15 @@ const TRANSACTION_ID = "01".repeat(32);
 
 describe("subscription provider registry", () => {
   it("exposes stable provider IDs and display metadata", () => {
-    expect(SUBSCRIPTION_PROVIDER_IDS).toEqual(["openai", "xai", "anthropic"]);
+    expect(SUBSCRIPTION_PROVIDER_IDS).toEqual(["openai", "xai", "anthropic", "google-vertex"]);
     expect(SUBSCRIPTION_PROVIDER_DISPLAY_METADATA).toEqual({
       openai: { displayName: "OpenAI", subscriptionName: "ChatGPT" },
       xai: { displayName: "xAI", subscriptionName: "SuperGrok" },
       anthropic: { displayName: "Anthropic", subscriptionName: "Claude" },
+      "google-vertex": {
+        displayName: "Google Vertex AI",
+        subscriptionName: "Google Vertex AI keyless access",
+      },
     });
   });
 

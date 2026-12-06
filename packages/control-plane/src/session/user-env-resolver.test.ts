@@ -22,6 +22,16 @@ vi.mock("../db/provider-api-keys", () => ({
     return storedProviderKeys.get(provider) ?? null;
   },
 }));
+const storedAccountCredentials = vi.hoisted(
+  () => new Map<string, { payload: unknown; credentialSchemaVersion: number }>()
+);
+vi.mock("../db/provider-account-credentials", () => ({
+  ProviderCredentialStore: class {
+    async readCredentialState(accountId: string) {
+      return storedAccountCredentials.get(accountId) ?? null;
+    }
+  },
+}));
 import { UserEnvResolver } from "./user-env-resolver";
 import { resolveSessionRepoId } from "./repo-id-resolution";
 import {
@@ -44,7 +54,10 @@ function storeProviderKey(provider: ModelProviderId, envVar: string, value: stri
   storedProviderKeys.set(provider, { fields: { [envVar]: value } });
 }
 
-beforeEach(() => storedProviderKeys.clear());
+beforeEach(() => {
+  storedProviderKeys.clear();
+  storedAccountCredentials.clear();
+});
 
 // ---------------------------------------------------------------------------
 // Fakes
@@ -185,8 +198,9 @@ function providerAuthRows(modes: {
   openai: SessionProviderAuthMode;
   xai: SessionProviderAuthMode;
   anthropic?: SessionProviderAuthMode;
+  "google-vertex"?: SessionProviderAuthMode;
 }): D1Row[] {
-  return (["openai", "xai", "anthropic"] as const).map((provider) => ({
+  return (["openai", "xai", "anthropic", "google-vertex"] as const).map((provider) => ({
     provider,
     auth_mode: modes[provider] ?? "api_key",
     provider_account_id: modes[provider] === "provider_account" ? "1".repeat(32) : null,
@@ -789,6 +803,170 @@ describe("UserEnvResolver", () => {
       await expect(
         h.resolver.getProviderAuthenticationError("anthropic/claude-sonnet-4-5")
       ).resolves.toBeNull();
+    });
+  });
+
+  describe("google-vertex credentials", () => {
+    const VERTEX_ACCOUNT_ID = "1".repeat(32);
+    const VERTEX_MODEL = "google-vertex/gemini-4-hydrogen";
+
+    function vertexModes(mode: SessionProviderAuthMode) {
+      return { ...API_KEY_MODES, "google-vertex": mode } as const;
+    }
+
+    function storeServiceAccount(fields: Record<string, string | Record<string, string>> = {}) {
+      storedProviderKeys.set("google-vertex", {
+        fields: {
+          serviceAccountJson: '{"type":"service_account"}',
+          project: "demo-project",
+          location: "us-east5",
+          ...fields,
+        },
+      });
+    }
+
+    function storeKeylessAccount(fields: Record<string, unknown>) {
+      storedAccountCredentials.set(VERTEX_ACCOUNT_ID, {
+        payload: { kind: "application_default_credentials", fields },
+        credentialSchemaVersion: 1,
+      });
+    }
+
+    it("injects the service account JSON, project, location and JSON-encoded labels", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(vertexModes("api_key"));
+      storeServiceAccount({ labels: { team: "platform", env: "prod" } });
+
+      await expect(h.resolver.getUserEnvVars()).resolves.toEqual({
+        GOOGLE_VERTEX_CREDENTIALS_JSON: '{"type":"service_account"}',
+        GOOGLE_VERTEX_PROJECT: "demo-project",
+        GOOGLE_VERTEX_LOCATION: "us-east5",
+        GOOGLE_VERTEX_LABELS_JSON: '{"team":"platform","env":"prod"}',
+      });
+      expect(await h.resolver.getProviderAuthenticationError(VERTEX_MODEL)).toBeNull();
+    });
+
+    it("resolves the default service account when the snapshot has no google-vertex row", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(API_KEY_MODES).filter(
+        (row) => row.provider !== "google-vertex"
+      );
+      storeServiceAccount();
+
+      await expect(h.resolver.getUserEnvVars()).resolves.toMatchObject({
+        GOOGLE_VERTEX_CREDENTIALS_JSON: '{"type":"service_account"}',
+        GOOGLE_VERTEX_PROJECT: "demo-project",
+      });
+    });
+
+    it("always sets an explicit location, defaulting to global, and omits empty labels", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(vertexModes("api_key"));
+      storedProviderKeys.set("google-vertex", {
+        fields: { serviceAccountJson: "{}", project: "demo-project", labels: {} },
+      });
+
+      await expect(h.resolver.getUserEnvVars()).resolves.toEqual({
+        GOOGLE_VERTEX_CREDENTIALS_JSON: "{}",
+        GOOGLE_VERTEX_PROJECT: "demo-project",
+        GOOGLE_VERTEX_LOCATION: "global",
+      });
+    });
+
+    it("never lets scoped secrets define or shadow the Vertex names", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(vertexModes("api_key"));
+      h.db.globalSecretRows = await secretRows({
+        GOOGLE_VERTEX_CREDENTIALS_JSON: "scoped",
+        GOOGLE_VERTEX_PROJECT: "scoped",
+        GOOGLE_VERTEX_LOCATION: "scoped",
+        GOOGLE_VERTEX_LABELS_JSON: "scoped",
+        GOOGLE_VERTEX_ADC_MANAGED: "1",
+        KEEP: "1",
+      });
+
+      await expect(h.resolver.getUserEnvVars()).resolves.toEqual({ KEEP: "1" });
+      storeServiceAccount();
+      const env = await h.resolver.getUserEnvVars();
+      expect(env?.GOOGLE_VERTEX_PROJECT).toBe("demo-project");
+      expect(env?.GOOGLE_VERTEX_ADC_MANAGED).toBeUndefined();
+    });
+
+    it("reports an auth error for a Vertex model without a service account", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(vertexModes("api_key"));
+      expect(await h.resolver.getProviderAuthenticationError(VERTEX_MODEL)).toContain(
+        "Google Vertex AI"
+      );
+    });
+
+    it("keyless: injects only project, location and labels, plus the managed marker", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(vertexModes("provider_account"));
+      h.db.accountRow = accountRow("active", { provider: "google-vertex" });
+      storeKeylessAccount({ project: "adc-project", labels: { team: "platform" } });
+
+      await expect(h.resolver.getUserEnvVars()).resolves.toEqual({
+        GOOGLE_VERTEX_PROJECT: "adc-project",
+        GOOGLE_VERTEX_LOCATION: "global",
+        GOOGLE_VERTEX_LABELS_JSON: '{"team":"platform"}',
+        GOOGLE_VERTEX_ADC_MANAGED: "1",
+      });
+      expect(await h.resolver.getProviderAuthenticationError(VERTEX_MODEL)).toBeNull();
+    });
+
+    it("keyless: never injects a stored service account or sets GOOGLE_APPLICATION_CREDENTIALS", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(vertexModes("provider_account"));
+      h.db.accountRow = accountRow("active", { provider: "google-vertex" });
+      storeKeylessAccount({ project: "adc-project", location: "europe-west4" });
+      storeServiceAccount({ project: "sa-project" });
+
+      const env = await h.resolver.getUserEnvVars();
+      expect(env).toEqual({
+        GOOGLE_VERTEX_PROJECT: "adc-project",
+        GOOGLE_VERTEX_LOCATION: "europe-west4",
+        GOOGLE_VERTEX_ADC_MANAGED: "1",
+      });
+      expect(env).not.toHaveProperty("GOOGLE_VERTEX_CREDENTIALS_JSON");
+      expect(env).not.toHaveProperty("GOOGLE_APPLICATION_CREDENTIALS");
+    });
+
+    it("a session pinned to the service account ignores a configured keyless account", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(vertexModes("api_key"));
+      storeKeylessAccount({ project: "adc-project" });
+      storeServiceAccount({ project: "sa-project" });
+
+      const env = await h.resolver.getUserEnvVars();
+      expect(env?.GOOGLE_VERTEX_PROJECT).toBe("sa-project");
+      expect(env?.GOOGLE_VERTEX_CREDENTIALS_JSON).toBe('{"type":"service_account"}');
+      expect(env).not.toHaveProperty("GOOGLE_VERTEX_ADC_MANAGED");
+    });
+
+    it("keyless: an unreadable configuration leaves the provider unauthenticated", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(vertexModes("provider_account"));
+      h.db.accountRow = accountRow("active", { provider: "google-vertex" });
+      storedAccountCredentials.set(VERTEX_ACCOUNT_ID, {
+        payload: { kind: "nonsense" },
+        credentialSchemaVersion: 1,
+      });
+
+      await expect(h.resolver.getUserEnvVars()).resolves.toBeUndefined();
+      expect(await h.resolver.getProviderAuthenticationError(VERTEX_MODEL)).toContain(
+        "Google Vertex AI"
+      );
+      expect(h.logs.some((entry) => entry.msg === "provider_account.config_unreadable")).toBe(true);
+    });
+
+    it("keyless: a disabled account fails the pre-spawn check in keyless words", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(vertexModes("provider_account"));
+      h.db.accountRow = accountRow("disabled", { provider: "google-vertex" });
+      expect(await h.resolver.getProviderAuthenticationError(VERTEX_MODEL)).toContain(
+        "Google Vertex AI keyless access"
+      );
     });
   });
 });

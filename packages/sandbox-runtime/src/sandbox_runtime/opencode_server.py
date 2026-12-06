@@ -23,6 +23,11 @@ from .noop_llm_server import NOOP_LLM_HOST, NOOP_MODEL_IDS, NOOP_REASONING_MODEL
 from .opencode_auth import OPENCODE_PASSWORD_ENV_VAR, OPENCODE_USERNAME, ensure_server_password
 from .process_output import iter_process_lines
 from .sandbox_bin import install_bin_scripts
+from .vertex_provider import (
+    VERTEX_PROVIDER_ID,
+    vertex_provider_config,
+    vertex_settings,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -379,6 +384,10 @@ class OpenCodeServer:
         }
         if self.provider == NOOP_PROVIDER_ID:
             config["provider"][NOOP_PROVIDER_ID] = self._noop_provider()
+        vertex = vertex_settings(os.environ, self.log)
+        if vertex:
+            # v2 form beside the legacy ``provider``; see ``vertex_provider_config``.
+            config["providers"] = {VERTEX_PROVIDER_ID: vertex_provider_config(vertex)}
         memory_file = memory_path(resolve_opencode_global_config_dir())
         if memory_file.is_file() and memory_file.stat().st_size:
             config["instructions"] = [str(memory_file)]

@@ -10,7 +10,23 @@ import {
   type ClassificationProviderId,
   type ClassificationTool,
 } from "@open-inspect/shared/classification";
+import type { ApiKeyFieldValue } from "@open-inspect/shared/model-providers";
 import { z } from "zod";
+import {
+  GOOGLE_TOKEN_REQUEST_TIMEOUT_MS,
+  GoogleTokenError,
+  getServiceAccountAccessToken,
+  parseServiceAccountJson,
+} from "../auth/google-service-account";
+import {
+  VERTEX_ANTHROPIC_VERSION,
+  VERTEX_LABELS_HEADER,
+  encodeVertexLabelsHeader,
+  isVertexClaudeModel,
+  vertexLabels,
+  vertexModelUrl,
+  vertexTarget,
+} from "../auth/google-vertex";
 
 /** Output-token budget for an Anthropic Messages classification tool call. */
 export const ANTHROPIC_CLASSIFICATION_MAX_TOKENS = 500;
@@ -24,6 +40,12 @@ export const ANTHROPIC_CLASSIFICATION_MAX_TOKENS = 500;
  */
 export const OPENAI_CLASSIFICATION_MAX_COMPLETION_TOKENS = 16_000;
 
+/**
+ * Output-token budget for a Gemini classification call. Thinking tokens count against it, so it
+ * leaves room for the model's reasoning and the function call after it.
+ */
+export const GEMINI_CLASSIFICATION_MAX_OUTPUT_TOKENS = 8_000;
+
 export const ANTHROPIC_API_BASE_URL = "https://api.anthropic.com";
 export const OPENAI_API_BASE_URL = "https://api.openai.com";
 export const ANTHROPIC_API_VERSION = "2023-06-01";
@@ -32,7 +54,12 @@ export interface ClassifierRequest {
   integration: ClassificationIntegrationId;
   /** The model id the provider expects (catalog id without the provider prefix). */
   model: string;
-  apiKey: string;
+  /**
+   * The stored credential's fields as saved, keyed by field name: one secret for most providers,
+   * several for Google Vertex AI (service account JSON, project, location, labels). Each client
+   * reads the fields it needs.
+   */
+  credential: { fields: Readonly<Record<string, ApiKeyFieldValue>> };
   prompt: string;
   tool: ClassificationTool;
 }
@@ -73,7 +100,8 @@ async function post(
   url: string,
   headers: Record<string, string>,
   body: unknown,
-  providerLabel: string
+  providerLabel: string,
+  timeoutMs: number = CLASSIFICATION_REQUEST_TIMEOUT_MS
 ): Promise<unknown> {
   let response: Response;
   try {
@@ -81,7 +109,7 @@ async function post(
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(CLASSIFICATION_REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
     throw isTimeout(e)
@@ -128,41 +156,75 @@ const messagesEnvelopeSchema = z.object({
  * the system prompt asks for exactly one tool call, and a text-only reply is a failure.
  */
 function anthropicClient(fetchImpl: typeof fetch, baseUrl: string): ClassifierClient {
-  return async ({ model, apiKey, prompt, tool }) => {
+  return async ({ model, credential, prompt, tool }) => {
     const body = await post(
       fetchImpl,
       `${baseUrl}/v1/messages`,
-      { "x-api-key": apiKey, "anthropic-version": ANTHROPIC_API_VERSION },
       {
-        model,
-        max_tokens: ANTHROPIC_CLASSIFICATION_MAX_TOKENS,
-        system: `Answer by calling the ${tool.name} tool exactly once. Do not reply in plain text.`,
-        tools: [{ name: tool.name, description: tool.description, input_schema: tool.inputSchema }],
-        tool_choice: { type: "auto", disable_parallel_tool_use: true },
-        messages: [{ role: "user", content: prompt }],
+        "x-api-key": requiredSecret(credential.fields, "ANTHROPIC_API_KEY", "Anthropic"),
+        "anthropic-version": ANTHROPIC_API_VERSION,
       },
+      { model, ...anthropicToolRequest(prompt, tool) },
       "Anthropic"
     );
-    const envelope = messagesEnvelopeSchema.safeParse(body);
-    if (!envelope.success)
-      throw new ClassificationUpstreamError("Malformed Anthropic response", "malformed_response");
-    const call = envelope.data.content.find(
-      (block) => block.type === "tool_use" && block.name === tool.name
+    return parseAnthropicToolCall(body, tool, "Anthropic");
+  };
+}
+
+/** The Messages request body shared by Anthropic's API and Claude on Vertex AI (minus the model). */
+function anthropicToolRequest(prompt: string, tool: ClassificationTool) {
+  return {
+    max_tokens: ANTHROPIC_CLASSIFICATION_MAX_TOKENS,
+    system: `Answer by calling the ${tool.name} tool exactly once. Do not reply in plain text.`,
+    tools: [{ name: tool.name, description: tool.description, input_schema: tool.inputSchema }],
+    tool_choice: { type: "auto", disable_parallel_tool_use: true },
+    messages: [{ role: "user", content: prompt }],
+  };
+}
+
+function parseAnthropicToolCall(
+  body: unknown,
+  tool: ClassificationTool,
+  providerLabel: string
+): unknown {
+  const envelope = messagesEnvelopeSchema.safeParse(body);
+  if (!envelope.success)
+    throw new ClassificationUpstreamError(
+      `Malformed ${providerLabel} response`,
+      "malformed_response"
     );
-    if (!call) {
-      if (envelope.data.stop_reason === "max_tokens") {
-        throw new ClassificationUpstreamError(
-          "Anthropic reached the output cap before calling the tool",
-          "output_truncated"
-        );
-      }
+  const call = envelope.data.content.find(
+    (block) => block.type === "tool_use" && block.name === tool.name
+  );
+  if (!call) {
+    if (envelope.data.stop_reason === "max_tokens") {
       throw new ClassificationUpstreamError(
-        "Anthropic replied without calling the tool",
-        "no_tool_call"
+        `${providerLabel} reached the output cap before calling the tool`,
+        "output_truncated"
       );
     }
-    return call.input;
-  };
+    throw new ClassificationUpstreamError(
+      `${providerLabel} replied without calling the tool`,
+      "no_tool_call"
+    );
+  }
+  return call.input;
+}
+
+/** A required non-empty string field of the stored credential. */
+function requiredSecret(
+  fields: Readonly<Record<string, ApiKeyFieldValue>>,
+  name: string,
+  providerLabel: string
+): string {
+  const value = fields[name];
+  if (typeof value !== "string" || !value) {
+    throw new ClassificationUpstreamError(
+      `The stored ${providerLabel} credential is incomplete`,
+      "malformed_response"
+    );
+  }
+  return value;
 }
 
 const chatCompletionEnvelopeSchema = z.object({
@@ -182,11 +244,11 @@ const chatCompletionEnvelopeSchema = z.object({
  * reject an explicit value) and no `reasoning_effort`, so the model's default effort applies.
  */
 function openAiClient(fetchImpl: typeof fetch, baseUrl: string): ClassifierClient {
-  return async ({ model, apiKey, prompt, tool }) => {
+  return async ({ model, credential, prompt, tool }) => {
     const body = await post(
       fetchImpl,
       `${baseUrl}/v1/chat/completions`,
-      { Authorization: `Bearer ${apiKey}` },
+      { Authorization: `Bearer ${requiredSecret(credential.fields, "OPENAI_API_KEY", "OpenAI")}` },
       {
         model,
         max_completion_tokens: OPENAI_CLASSIFICATION_MAX_COMPLETION_TOKENS,
@@ -225,6 +287,234 @@ function openAiClient(fetchImpl: typeof fetch, baseUrl: string): ClassifierClien
   };
 }
 
+/**
+ * Vertex AI's function-declaration schema is an OpenAPI subset: upper-case type names, `nullable`
+ * instead of a `["string", "null"]` type union, and no `additionalProperties`. The tool schemas
+ * are JSON Schema (they also serve Anthropic and OpenAI strict mode), so convert them here.
+ */
+export function toVertexSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(toVertexSchema);
+  if (typeof schema !== "object" || schema === null) return schema;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === "additionalProperties") continue;
+    if (key === "type") {
+      const types = (Array.isArray(value) ? value : [value]).filter(
+        (type): type is string => typeof type === "string"
+      );
+      const concrete = types.filter((type) => type !== "null");
+      if (concrete.length > 0) out.type = concrete[0].toUpperCase();
+      if (types.includes("null")) out.nullable = true;
+    } else if (key === "properties" && typeof value === "object" && value !== null) {
+      out.properties = Object.fromEntries(
+        Object.entries(value).map(([name, property]) => [name, toVertexSchema(property)])
+      );
+    } else if (key === "items") {
+      out.items = toVertexSchema(value);
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+const geminiEnvelopeSchema = z.object({
+  promptFeedback: z.object({ blockReason: z.string().optional() }).optional(),
+  candidates: z
+    .array(
+      z.object({
+        finishReason: z.string().nullable().optional(),
+        content: z
+          .object({
+            parts: z
+              .array(
+                z.object({
+                  functionCall: z
+                    .object({ name: z.string().optional(), args: z.unknown().optional() })
+                    .optional(),
+                })
+              )
+              .optional(),
+          })
+          .optional(),
+      })
+    )
+    .optional(),
+});
+
+/** Finish reasons that mean the model declined or was blocked rather than answered. */
+const GEMINI_REFUSAL_FINISH_REASONS = new Set([
+  "SAFETY",
+  "PROHIBITED_CONTENT",
+  "BLOCKLIST",
+  "SPII",
+  "RECITATION",
+]);
+
+const VERTEX_LABEL = "Google Vertex AI";
+
+/** Map a failed service-account token exchange onto the classification error kinds. */
+function mapTokenError(e: unknown): never {
+  if (e instanceof GoogleTokenError) {
+    if (e.kind === "rejected") {
+      // As an upstream 401: the stored service account is revoked or wrong, an admin fixes it.
+      throw new ClassificationUpstreamError(
+        `${VERTEX_LABEL} rejected the service account`,
+        "http_status",
+        401
+      );
+    }
+    if (e.kind === "timeout") throw timeoutError(VERTEX_LABEL);
+    if (e.kind === "http_status") {
+      throw new ClassificationUpstreamError(e.message, "http_status", e.upstreamStatus);
+    }
+    if (e.kind === "key_unusable") {
+      throw new ClassificationUpstreamError(
+        `${VERTEX_LABEL} service account key could not be used`,
+        "http_status",
+        401
+      );
+    }
+    if (e.kind === "malformed_response") {
+      throw new ClassificationUpstreamError(
+        `${VERTEX_LABEL} returned an unusable token response`,
+        "malformed_response"
+      );
+    }
+    throw new ClassificationUpstreamError(`Could not reach ${VERTEX_LABEL}`, "network");
+  }
+  throw e;
+}
+
+/**
+ * Google Vertex AI. Claude models use `rawPredict` (the Messages shape, no `model` in the body,
+ * labels in a header); Gemini models use `generateContent` with one forced function call and
+ * labels in the body. The access token comes from the stored service account.
+ */
+function vertexClient(fetchImpl: typeof fetch): ClassifierClient {
+  return async ({ model, credential, prompt, tool }) => {
+    const { fields } = credential;
+    const parsed = parseServiceAccountJson(
+      requiredSecret(fields, "serviceAccountJson", VERTEX_LABEL)
+    );
+    const target = vertexTarget(fields);
+    if (!parsed.ok || !target) {
+      throw new ClassificationUpstreamError(
+        `The stored ${VERTEX_LABEL} credential is incomplete`,
+        "malformed_response"
+      );
+    }
+    const claude = isVertexClaudeModel(model);
+    const url = vertexModelUrl(
+      target,
+      claude ? "anthropic" : "google",
+      model,
+      claude ? "rawPredict" : "generateContent"
+    );
+    if (!url) {
+      throw new ClassificationUpstreamError(
+        `${VERTEX_LABEL} model id is not valid`,
+        "malformed_response"
+      );
+    }
+    // One budget covers the token exchange and the model call.
+    const deadlineMs = Date.now() + CLASSIFICATION_REQUEST_TIMEOUT_MS;
+    const remainingMs = () => deadlineMs - Date.now();
+    let accessToken: string;
+    try {
+      accessToken = await getServiceAccountAccessToken(parsed.key, {
+        fetchImpl,
+        timeoutMs: Math.max(1, Math.min(GOOGLE_TOKEN_REQUEST_TIMEOUT_MS, remainingMs())),
+      });
+    } catch (e) {
+      mapTokenError(e);
+    }
+    const labels = vertexLabels(fields);
+    const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}` };
+
+    if (claude) {
+      if (labels) headers[VERTEX_LABELS_HEADER] = encodeVertexLabelsHeader(labels);
+      const body = await post(
+        fetchImpl,
+        url,
+        headers,
+        { anthropic_version: VERTEX_ANTHROPIC_VERSION, ...anthropicToolRequest(prompt, tool) },
+        VERTEX_LABEL,
+        Math.max(1, remainingMs())
+      );
+      return parseAnthropicToolCall(body, tool, VERTEX_LABEL);
+    }
+
+    const body = await post(
+      fetchImpl,
+      url,
+      headers,
+      {
+        systemInstruction: {
+          parts: [
+            {
+              text: `Answer by calling the ${tool.name} function exactly once. Do not reply in plain text.`,
+            },
+          ],
+        },
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        tools: [
+          {
+            functionDeclarations: [
+              {
+                name: tool.name,
+                description: tool.description,
+                parameters: toVertexSchema(tool.inputSchema),
+              },
+            ],
+          },
+        ],
+        toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: [tool.name] } },
+        generationConfig: { maxOutputTokens: GEMINI_CLASSIFICATION_MAX_OUTPUT_TOKENS },
+        ...(labels ? { labels } : {}),
+      },
+      VERTEX_LABEL,
+      Math.max(1, remainingMs())
+    );
+    const envelope = geminiEnvelopeSchema.safeParse(body);
+    if (!envelope.success) {
+      throw new ClassificationUpstreamError(
+        `Malformed ${VERTEX_LABEL} response`,
+        "malformed_response"
+      );
+    }
+    if (envelope.data.promptFeedback?.blockReason) {
+      throw new ClassificationUpstreamError(`${VERTEX_LABEL} blocked the prompt`, "refusal");
+    }
+    const candidate = envelope.data.candidates?.[0];
+    if (!candidate) {
+      throw new ClassificationUpstreamError(
+        `No candidates in ${VERTEX_LABEL} response`,
+        "malformed_response"
+      );
+    }
+    const call = candidate.content?.parts?.find(
+      (part) => part.functionCall?.name === tool.name
+    )?.functionCall;
+    if (!call) {
+      if (candidate.finishReason === "MAX_TOKENS") {
+        throw new ClassificationUpstreamError(
+          `${VERTEX_LABEL} reached the output cap before calling the function`,
+          "output_truncated"
+        );
+      }
+      if (candidate.finishReason && GEMINI_REFUSAL_FINISH_REASONS.has(candidate.finishReason)) {
+        throw new ClassificationUpstreamError(`${VERTEX_LABEL} declined to classify`, "refusal");
+      }
+      throw new ClassificationUpstreamError(
+        `${VERTEX_LABEL} replied without calling the function`,
+        "no_tool_call"
+      );
+    }
+    return call.args;
+  };
+}
+
 /** The noop test provider: no network; see `noopClassificationOutput`. */
 const noopClient: ClassifierClient = async ({ integration, prompt }) =>
   noopClassificationOutput(integration, prompt);
@@ -237,6 +527,7 @@ export function createClassificationClients(
   return {
     anthropic: anthropicClient(fetchImpl, options.anthropicBaseUrl ?? ANTHROPIC_API_BASE_URL),
     openai: openAiClient(fetchImpl, options.openAiBaseUrl ?? OPENAI_API_BASE_URL),
+    "google-vertex": vertexClient(fetchImpl),
     noop: noopClient,
   };
 }

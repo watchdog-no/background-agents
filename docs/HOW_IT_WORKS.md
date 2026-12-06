@@ -786,7 +786,10 @@ auth. The session Durable Object remains authoritative for lifecycle and sandbox
 authentication but does not replicate provider-account bindings. An interactive session can follow
 provider policy, select an active account, or choose API-key mode. Automations can pin the same
 choices or resolve current defaults each run. Child sessions copy their parent's D1 auth rows, and
-later default changes do not move existing sessions between accounts.
+later default changes do not move existing sessions between accounts. The exception is a lazy
+provider (Google Vertex): a session with no explicit selection stores no row and resolves the
+default service account when its sandbox starts, so a later default change moves it; explicit pins
+stay frozen.
 
 In account mode, the sandbox receives a managed marker in place of the provider's credentials.
 Provider API keys and legacy OAuth fields for that provider are suppressed, and the withheld key is

@@ -29,6 +29,7 @@ const pollAuthorization = vi.fn();
 const cancelAuthorization = vi.fn();
 const reconnectAccount = vi.fn();
 const connectAccount = vi.fn();
+const archiveAccount = vi.fn();
 const startAuthorizationCode = vi.fn();
 const completeAuthorizationCode = vi.fn();
 const cancelAuthorizationCode = vi.fn();
@@ -117,7 +118,7 @@ vi.mock("@/hooks/use-provider-accounts", () => ({
   }),
   useLegacyProviderCredentials: () => legacyCredentialsResult,
   runProviderAccountAction: (...args: unknown[]) => runAction(...args),
-  archiveProviderAccount: vi.fn(),
+  archiveProviderAccount: (...args: unknown[]) => archiveAccount(...args),
   connectProviderAccount: (...args: unknown[]) => connectAccount(...args),
   reconnectProviderAccount: (...args: unknown[]) => reconnectAccount(...args),
   renameProviderAccount: (...args: unknown[]) => renameAccount(...args),
@@ -1048,6 +1049,42 @@ describe("ProviderAccountsSettings", () => {
       );
     });
 
+    it("shows a service account by its derived name and key id, with no tail fingerprint", () => {
+      modelProvidersResult = [
+        {
+          id: "google-vertex",
+          subscription: null,
+          apiKey: {
+            configured: true,
+            keys: [
+              {
+                ...storedKey(KEY_A, { isDefault: true }),
+                displayName: "vertex-runner@my-proj",
+                fields: {
+                  serviceAccountJson: {
+                    kind: "secret",
+                    set: true,
+                    keyId: "1a2b3c4d",
+                    projectId: "my-proj-123",
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ];
+      render(<ProviderAccountsSettings />);
+
+      const row = screen.getByTestId(`api-key-status-google-vertex-${KEY_A}`);
+      expect(row).toHaveTextContent("vertex-runner@my-proj · key 1a2b3c4d");
+      expect(row).not.toHaveTextContent("••••");
+      expect(
+        within(row.parentElement!.parentElement!)
+          .getByRole("link", { name: /service accounts/i })
+          .getAttribute("href")
+      ).toBe("https://console.cloud.google.com/iam-admin/serviceaccounts?project=my-proj-123");
+    });
+
     it("renames the API key inline and shows its custom name", async () => {
       renameApiKey.mockResolvedValue(undefined);
       modelProvidersResult = [
@@ -1142,6 +1179,124 @@ describe("ProviderAccountsSettings", () => {
       render(<ProviderAccountsSettings />);
       expect(screen.getByText("Team ChatGPT")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /API key$/ })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Google Vertex AI", () => {
+    const vertexAccount = {
+      ...account,
+      id: "c".repeat(32),
+      provider: "google-vertex" as const,
+      displayName: "Application Default Credentials",
+      externalAccountId: null,
+      config: { project: "my-proj", location: "us-east5", labels: { team: "core" } },
+    };
+
+    function withVertex(connected: boolean) {
+      providers.push({
+        provider: "google-vertex" as never,
+        displayName: "Google Vertex AI",
+        subscriptionName: "Google Vertex AI keyless access",
+      });
+      modelProvidersResult = [
+        ...modelProvidersResult,
+        {
+          id: "google-vertex",
+          subscription: { connected, accounts: connected ? 1 : 0 },
+          apiKey: { configured: false },
+        },
+      ];
+      accountsResult = connected ? [account, vertexAccount] : [account];
+    }
+    afterEach(() => {
+      const index = providers.findIndex((item) => item.provider === ("google-vertex" as never));
+      if (index >= 0) providers.splice(index, 1);
+    });
+
+    it("names the credential a service account and offers the keyless option", () => {
+      withVertex(false);
+      render(<ProviderAccountsSettings />);
+
+      const card = within(screen.getByRole("region", { name: "Google Vertex AI" }));
+      expect(
+        card.getByRole("button", { name: "Add Google Vertex AI service account" })
+      ).toHaveTextContent("Add Google Vertex AI service account");
+      expect(
+        card.getByRole("button", { name: "Use Application Default Credentials" })
+      ).toBeInTheDocument();
+      expect(card.getByText("Service account works with OpenCode")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add Google Vertex AI API key" })).toBeNull();
+      // Other providers keep "API key".
+      expect(screen.getByRole("button", { name: "Add OpenAI API key" })).toBeInTheDocument();
+    });
+
+    it("shows a connected keyless account with no warning and no verify action", () => {
+      withVertex(true);
+      render(<ProviderAccountsSettings />);
+
+      const card = within(screen.getByRole("region", { name: "Google Vertex AI" }));
+      expect(card.getByText("Application Default Credentials")).toBeInTheDocument();
+      expect(card.getByText("Ready")).toBeInTheDocument();
+      expect(card.getByText("Connected")).toBeInTheDocument();
+      expect(card.getByText("project my-proj")).toBeInTheDocument();
+      expect(card.queryByText(/cannot be verified|not verifiable|managed outside/i)).toBeNull();
+      expect(card.queryByRole("alert")).toBeNull();
+      expect(card.queryByRole("status")).toBeNull();
+    });
+
+    it("archives the keyless account without offering Verify or a token-expiry warning", async () => {
+      archiveAccount.mockResolvedValue(undefined);
+      withVertex(true);
+      render(<ProviderAccountsSettings />);
+
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "More actions for Application Default Credentials" }),
+        { button: 0, ctrlKey: false }
+      );
+      expect(await screen.findByRole("menuitem", { name: "Edit" })).toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Verify" })).toBeNull();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+
+      const confirm = within(await screen.findByRole("alertdialog"));
+      expect(confirm.queryByText(/retain issued access/)).toBeNull();
+      fireEvent.click(confirm.getByRole("button", { name: "Archive" }));
+      await waitFor(() => expect(archiveAccount).toHaveBeenCalledWith(vertexAccount.id));
+    });
+
+    it("labels the keyless edit as enabling when the account is disabled", async () => {
+      withVertex(true);
+      accountsResult = [account, { ...vertexAccount, status: "disabled" as const }];
+      render(<ProviderAccountsSettings />);
+
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "More actions for Application Default Credentials" }),
+        { button: 0, ctrlKey: false }
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Edit and enable" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.getByRole("button", { name: "Save and enable" })).toBeInTheDocument();
+    });
+
+    it("edits the keyless account through the configure dialog and reconnects it", async () => {
+      withVertex(true);
+      render(<ProviderAccountsSettings />);
+
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "More actions for Application Default Credentials" }),
+        { button: 0, ctrlKey: false }
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.getByLabelText("Project ID")).toHaveValue("my-proj");
+      fireEvent.change(dialog.getByLabelText("Project ID"), { target: { value: "other" } });
+      fireEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => expect(reconnectAccount).toHaveBeenCalled());
+      expect(reconnectAccount).toHaveBeenCalledWith(vertexAccount.id, {
+        provider: "google-vertex",
+        fields: { project: "other", location: "us-east5", labels: { team: "core" } },
+      });
     });
   });
 });

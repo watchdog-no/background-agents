@@ -27,7 +27,14 @@ import {
   VALID_MODELS,
   type ValidModel,
 } from "./models";
-import { getModelProvider, type ModelProviderId, type ProviderConnection } from "./model-providers";
+import {
+  DEFAULT_API_KEY_CREDENTIAL_NAME,
+  apiKeyCredentialName,
+  getModelProvider,
+  withIndefiniteArticle,
+  type ModelProviderId,
+  type ProviderConnection,
+} from "./model-providers";
 import type {
   ModelProviderSelections,
   ProviderAuthMode,
@@ -63,6 +70,8 @@ export const HARNESS_CATALOG = {
       anthropic: ["api_key"],
       openai: ["api_key", "provider_account"],
       xai: ["api_key", "provider_account"],
+      // provider_account is the keyless (Application Default Credentials) configuration.
+      "google-vertex": ["api_key", "provider_account"],
     },
     resume: "session_id",
     personalMcp: true,
@@ -370,8 +379,13 @@ export function checkModelProviderConnected(
   if (!provider || isProviderConnectedForHarness(harness, provider, connections)) return null;
   const name = getModelProvider(provider)?.displayName ?? provider;
   const subscriptionOnly = connections.some((entry) => entry.id === provider && entry.subscription);
+  const credential = apiKeyCredentialName(provider);
+  const connectedBy =
+    credential === DEFAULT_API_KEY_CREDENTIAL_NAME
+      ? "by API key"
+      : `with ${withIndefiniteArticle(credential)}`;
   const needs = subscriptionOnly
-    ? `needs ${name} connected by API key: the ${getHarnessLabel(harness)} harness cannot use the connected ${name} subscription`
+    ? `needs ${name} connected ${connectedBy}: the ${getHarnessLabel(harness)} harness cannot use the connected ${name} subscription`
     : `needs ${name}, which is not connected`;
   return {
     code: "provider_not_connected",

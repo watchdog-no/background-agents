@@ -14,3 +14,12 @@ export const MIN_REBUILD_RUNTIME_GENERATION = runtimeManifest.minimumRebuildGene
 /** Per-harness image floors; see minCompatibleRuntimeVersionFor in image-builds/model.ts. */
 export const HARNESS_MIN_RUNTIME_GENERATION: Readonly<Partial<Record<string, number>>> =
   runtimeManifest.harnessMinimumGeneration;
+/**
+ * First runtime generation that turns GOOGLE_VERTEX_CREDENTIALS_JSON into a credentials file.
+ * Applies only to sessions whose model provider is google-vertex; the general harness floors
+ * stay lower so other sessions keep using older images.
+ */
+export const VERTEX_MIN_RUNTIME_GENERATION = 82;
+if (VERTEX_MIN_RUNTIME_GENERATION > SANDBOX_RUNTIME_GENERATION) {
+  throw new Error("Vertex runtime floor is above the current sandbox runtime generation");
+}

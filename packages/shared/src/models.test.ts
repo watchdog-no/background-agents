@@ -730,3 +730,28 @@ describe("model utilities", () => {
     }
   });
 });
+
+describe("Google Vertex reasoning efforts", () => {
+  // The sandbox passes each effort to OpenCode as the variant name, so these must be exact.
+  const CLAUDE = ["low", "medium", "high", "xhigh", "max"];
+  const EXPECTED: Record<string, string[]> = {
+    "google-vertex/claude-haiku-5-5@default": ["none", ...CLAUDE],
+    "google-vertex/claude-sonnet-5-5@default": CLAUDE,
+    "google-vertex/claude-opus-5-5@default": CLAUDE,
+    "google-vertex/claude-fable-5-2@default": CLAUDE,
+    "google-vertex/gemini-4-carbon": ["low", "medium", "high"],
+    "google-vertex/gemini-4-neon": ["low", "medium", "high", "xhigh"],
+    "google-vertex/gemini-4-hydrogen": ["low", "medium", "high", "xhigh"],
+  };
+
+  it("lists exactly the OpenCode variants per model, with the default among them", () => {
+    const models = MODEL_CATALOG.flatMap((group) => group.models).filter((model) =>
+      model.id.startsWith("google-vertex/")
+    );
+    expect(models.map((model) => model.id).sort()).toEqual(Object.keys(EXPECTED).sort());
+    for (const model of models) {
+      expect("reasoning" in model && model.reasoning.efforts).toEqual(EXPECTED[model.id]);
+      expect(EXPECTED[model.id]).toContain("reasoning" in model ? model.reasoning.default : "");
+    }
+  });
+});

@@ -27,10 +27,11 @@ async function storeProviderKeys(keys: Partial<Record<"openai" | "xai", string>>
 
 async function initSessionWithProviderAuth(
   overrides: Parameters<typeof initNamedSession>[1] = {},
-  modes: Record<"openai" | "xai" | "anthropic", SessionProviderAuthMode> = {
+  modes: Record<"openai" | "xai" | "anthropic" | "google-vertex", SessionProviderAuthMode> = {
     openai: "legacy_scoped_oauth",
     xai: "legacy_scoped_oauth",
     anthropic: "api_key",
+    "google-vertex": "api_key",
   }
 ) {
   const sessionName = `provider-auth-env-${Date.now()}-${crypto.randomUUID()}`;
@@ -38,6 +39,7 @@ async function initSessionWithProviderAuth(
     openai: "1".repeat(32),
     xai: "2".repeat(32),
     anthropic: "3".repeat(32),
+    "google-vertex": "4".repeat(32),
   } as const;
   const accounts = new ModelProviderAccountStore(env.DB);
   for (const provider of ["openai", "xai", "anthropic"] as const) {
@@ -49,7 +51,7 @@ async function initSessionWithProviderAuth(
       });
     }
   }
-  const providerAuth = (["openai", "xai", "anthropic"] as const).map((provider) =>
+  const providerAuth = (["openai", "xai", "anthropic", "google-vertex"] as const).map((provider) =>
     modes[provider] === "provider_account"
       ? {
           provider,
@@ -120,6 +122,7 @@ describe("getUserEnvVars session-target fold", () => {
       openai: "provider_account",
       xai: "provider_account",
       anthropic: "api_key",
+      "google-vertex": "api_key",
     });
 
     await expect(getUserEnvVars(stub)).resolves.toEqual({
@@ -130,14 +133,24 @@ describe("getUserEnvVars session-target fold", () => {
 
   it.each([
     {
-      modes: { openai: "provider_account", xai: "api_key", anthropic: "api_key" } as const,
+      modes: {
+        openai: "provider_account",
+        xai: "api_key",
+        anthropic: "api_key",
+        "google-vertex": "api_key",
+      } as const,
       expected: {
         OPENAI_OAUTH_MANAGED: "1",
         XAI_API_KEY: "xai-key",
       },
     },
     {
-      modes: { openai: "api_key", xai: "provider_account", anthropic: "api_key" } as const,
+      modes: {
+        openai: "api_key",
+        xai: "provider_account",
+        anthropic: "api_key",
+        "google-vertex": "api_key",
+      } as const,
       expected: {
         OPENAI_API_KEY: "openai-key",
         XAI_OAUTH_MANAGED: "1",
@@ -190,6 +203,7 @@ describe("getUserEnvVars session-target fold", () => {
             ...(apiKeyAccountId ? { apiKeyAccountId } : {}),
           },
           { provider: "xai", authMode: "legacy_scoped_oauth", selectionSource: "legacy_fallback" },
+          { provider: "google-vertex", authMode: "api_key", selectionSource: "explicit" },
         ],
       });
     }

@@ -24,7 +24,12 @@ describe("package root compatibility", () => {
   });
 
   it("exports provider account contracts from the package root", () => {
-    expect(shared.SUBSCRIPTION_PROVIDER_IDS).toEqual(["openai", "xai", "anthropic"]);
+    expect(shared.SUBSCRIPTION_PROVIDER_IDS).toEqual([
+      "openai",
+      "xai",
+      "anthropic",
+      "google-vertex",
+    ]);
     expect(
       shared.modelProviderSelectionsSchema.safeParse({ xai: { mode: "api_key" } }).success
     ).toBe(true);

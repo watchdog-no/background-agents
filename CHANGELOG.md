@@ -4,6 +4,13 @@ New features, integrations, and notable improvements to Open-Inspect — newest 
 
 ## December 5, 2026
 
+**Google Vertex AI model provider.** Run Claude and Gemini models on OpenCode from your own Google
+Cloud project, with a service account or keyless Application Default Credentials.
+
+**Upgrade note (Google Vertex AI).** `GOOGLE_VERTEX_PROJECT`, `GOOGLE_VERTEX_LOCATION`,
+`GOOGLE_VERTEX_CREDENTIALS_JSON`, and `GOOGLE_VERTEX_LABELS_JSON` are now reserved, and scoped
+secrets with these names stop applying. Connect Vertex under **Settings > Model Providers** instead.
+
 **Chrome DevTools CLI in sandboxes.** Agents can profile pages and run Lighthouse.
 
 **Slack and Linear classification through Model Providers.** The model that picks a repository for a

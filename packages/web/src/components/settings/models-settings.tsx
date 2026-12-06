@@ -4,6 +4,8 @@ import { toast } from "sonner";
 import { MODEL_OPTIONS, type ValidModel } from "@open-inspect/shared/models";
 import { useEnabledModels } from "@/hooks/use-enabled-models";
 import { getHarnessLabel } from "@open-inspect/shared/harnesses";
+import { subscriptionNoun } from "@/lib/credential-copy";
+import { apiKeyCredentialName } from "@open-inspect/shared/model-providers";
 import {
   ModelProvidersSettingsLink,
   harnessesReachingModel,
@@ -141,11 +143,13 @@ export function ModelsSettings() {
                       {missingProvider && (
                         <span className="shrink-0 text-xs text-muted-foreground">
                           {missingProvider.subscriptionOnly
-                            ? `${missingProvider.displayName} API key needed: no harness that runs this model can use the subscription`
+                            ? `${missingProvider.displayName} ${apiKeyCredentialName(missingProvider.id)} needed: no harness that runs this model can use the ${subscriptionNoun(missingProvider.id)}`
                             : `${missingProvider.displayName} not connected`}{" "}
                           ·{" "}
                           <ModelProvidersSettingsLink>
-                            {missingProvider.subscriptionOnly ? "Add API key" : "Connect provider"}
+                            {missingProvider.subscriptionOnly
+                              ? `Add ${apiKeyCredentialName(missingProvider.id)}`
+                              : "Connect provider"}
                           </ModelProvidersSettingsLink>
                         </span>
                       )}

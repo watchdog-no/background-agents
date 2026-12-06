@@ -47,7 +47,7 @@ _PATH_ARG_TOOLS: Final = frozenset({"read", "edit", "write"})
 # variant. OpenCode Zen and Go route each model to its own SDK, but OpenCode
 # derives the variants from the catalog either way.
 VARIANT_REASONING_PROVIDERS: Final = frozenset(
-    {"anthropic", "openai", "xai", "opencode", "opencode-go", "noop"}
+    {"anthropic", "openai", "xai", "google-vertex", "opencode", "opencode-go", "noop"}
 )
 # OpenCode names a session after its first execution ends. A short first
 # turn finishes before the name exists, so the stream waits this long for it.

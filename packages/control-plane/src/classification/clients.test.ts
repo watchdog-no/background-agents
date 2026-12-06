@@ -17,7 +17,7 @@ function request(overrides: Partial<ClassifierRequest> = {}): ClassifierRequest 
   return {
     integration: "slack",
     model: "model-x",
-    apiKey: "sk-test",
+    credential: { fields: { ANTHROPIC_API_KEY: "sk-test", OPENAI_API_KEY: "sk-test" } },
     prompt: "which repo?",
     tool: SLACK_CLASSIFICATION_TOOL,
     ...overrides,

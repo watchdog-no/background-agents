@@ -55,4 +55,33 @@ describe("evaluateImageBuildForSpawn", () => {
       });
     }
   );
+
+  describe("google-vertex floor", () => {
+    const gen81 = "v81-pre-vertex";
+    const gen82 = "v82-google-vertex";
+
+    it("misses a generation-81 image for a google-vertex session", async () => {
+      const image = await readyImage({ runtime_version: gen81 });
+      expect(
+        await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "google-vertex")
+      ).toEqual({ outcome: "miss", reason: "runtime_below_floor", imageBuildId: "imgb-1" });
+    });
+
+    it("still accepts a generation-81 image for a non-Vertex session", async () => {
+      const image = await readyImage({ runtime_version: gen81 });
+      expect(
+        await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "anthropic")
+      ).toMatchObject({ outcome: "selected" });
+      expect(
+        await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode")
+      ).toMatchObject({ outcome: "selected" });
+    });
+
+    it("accepts a generation-82 image for a google-vertex session", async () => {
+      const image = await readyImage({ runtime_version: gen82 });
+      expect(
+        await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "google-vertex")
+      ).toMatchObject({ outcome: "selected" });
+    });
+  });
 });

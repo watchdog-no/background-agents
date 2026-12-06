@@ -36,6 +36,7 @@ const routing = (
   openai: { mode: "legacy_scoped_oauth" },
   xai,
   anthropic: { mode: "legacy_scoped_oauth" },
+  "google-vertex": { mode: "legacy_scoped_oauth" },
 });
 
 describe("useWarmDraftSession", () => {

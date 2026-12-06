@@ -34,11 +34,24 @@ describe("settingsSaveValidationError", () => {
 });
 
 describe("classificationModelOptions", () => {
-  it("offers every Anthropic and OpenAI model, and no noop, while connections are unknown", () => {
+  it("offers every classification provider's models, and no noop, while connections are unknown", () => {
     const ids = modelIds(classificationModelOptions(undefined));
     expect(ids).toContain("anthropic/claude-haiku-4-5");
     expect(ids).toContain("openai/gpt-5.4");
-    expect(ids.every((id) => id.startsWith("anthropic/") || id.startsWith("openai/"))).toBe(true);
+    expect(ids).toContain("google-vertex/claude-sonnet-5-5@default");
+    expect(ids.some((id) => id.startsWith("noop/"))).toBe(false);
+  });
+
+  it("offers Vertex models only when a service account is stored, never for keyless access", () => {
+    const withKey = modelIds(
+      classificationModelOptions([{ id: "google-vertex", apiKey: true, subscription: false }])
+    );
+    expect(withKey).toContain("google-vertex/claude-sonnet-5-5@default");
+    expect(withKey).toContain("google-vertex/gemini-4-hydrogen");
+
+    expect(
+      classificationModelOptions([{ id: "google-vertex", apiKey: false, subscription: true }])
+    ).toEqual([]);
   });
 
   it("offers only providers connected by API key, noop included when listed", () => {

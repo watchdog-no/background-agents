@@ -78,6 +78,31 @@ describe("ProviderApiKeyDialog", () => {
     expect(screen.getByLabelText("Service account JSON").tagName).toBe("TEXTAREA");
   });
 
+  it("renders the Vertex service account form with its noun, textarea, select and labels", () => {
+    const vertex = getModelProvider("google-vertex") as ModelProviderDefinition;
+    render(
+      <ProviderApiKeyDialog provider={vertex} status={null} onClose={onClose} onSaved={onSaved} />
+    );
+
+    expect(
+      screen.getByRole("dialog", { name: "Connect Google Vertex AI service account" })
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Service account JSON").tagName).toBe("TEXTAREA");
+    expect(
+      screen.getByText("The key file of a service account with the Vertex AI User role.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Location (optional)" })).toHaveTextContent(
+      "global"
+    );
+    expect(screen.getByRole("group", { name: "Billing labels (optional)" })).toBeInTheDocument();
+    expect(screen.queryByText(/API key/)).toBeNull();
+  });
+
+  it("still reads API key for other providers", () => {
+    renderDialog();
+    expect(screen.getByRole("dialog", { name: "Connect Noop (test) API key" })).toBeInTheDocument();
+  });
+
   it("requires the secret when connecting and does not call the server", async () => {
     renderDialog();
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));

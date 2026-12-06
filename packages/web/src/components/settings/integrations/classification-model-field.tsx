@@ -8,7 +8,12 @@ import {
   isClassificationProvider,
   type ClassificationConfigurationIssue,
 } from "@open-inspect/shared/classification";
-import { getModelProvider, type ProviderConnection } from "@open-inspect/shared/model-providers";
+import {
+  apiKeyCredentialName,
+  getModelProvider,
+  withIndefiniteArticle,
+  type ProviderConnection,
+} from "@open-inspect/shared/model-providers";
 import {
   getModelDisplayName,
   getModelOptions,
@@ -103,11 +108,27 @@ function subscriptionOnlyClassificationProviders(
     .map(providerDisplayName);
 }
 
+/**
+ * What classification needs from the given providers, grouped by credential noun: "an API key for
+ * OpenAI or Anthropic, or a service account for Google Vertex AI".
+ */
+function classificationCredentialPhrase(ids: readonly string[]): string {
+  const byNoun = new Map<string, string[]>();
+  for (const id of ids) {
+    const noun = apiKeyCredentialName(id);
+    byNoun.set(noun, [...(byNoun.get(noun) ?? []), providerDisplayName(id)]);
+  }
+  return [...byNoun]
+    .map(([noun, names]) => `${withIndefiniteArticle(noun)} for ${names.join(" or ")}`)
+    .join(", or ");
+}
+
 function flaggedModelLabel(model: string, issue: ClassificationConfigurationIssue): string {
   const name = getModelDisplayName(model);
   if (issue.code === "classification_model_unsupported") return `${name} (not supported)`;
   const connection = issue.provider ? providerDisplayName(issue.provider) : "provider";
-  return `${name} (${connection} API key needed)`;
+  const credential = issue.provider ? apiKeyCredentialName(issue.provider) : "API key";
+  return `${name} (${connection} ${credential} needed)`;
 }
 
 /**
@@ -161,7 +182,8 @@ export function ClassificationModelField({
       </label>
       <p id={helpId} className="text-xs text-muted-foreground mb-2">
         Required. {integrationName} uses this model to decide {purpose}. It calls the
-        provider&apos;s API with an API key, so subscriptions can&apos;t be used for classification.
+        provider&apos;s API with a stored credential, so subscriptions can&apos;t be used for
+        classification.
       </p>
       <Select
         value={value}
@@ -198,19 +220,17 @@ export function ClassificationModelField({
 
       {noneSelectable && (
         <p role="status" className="text-xs text-destructive mt-2">
-          No model can be used for classification. Classification needs an API key for{" "}
-          {CLASSIFICATION_PROVIDER_IDS.filter((p) => p !== "noop")
-            .map(providerDisplayName)
-            .join(" or ")}
-          ; connect one under <ModelProvidersSettingsLink />.
+          No model can be used for classification. Classification needs{" "}
+          {classificationCredentialPhrase(CLASSIFICATION_PROVIDER_IDS.filter((p) => p !== "noop"))};
+          connect one under <ModelProvidersSettingsLink />.
         </p>
       )}
       {!noneSelectable && subscriptionOnly.length > 0 && (
         <p className="text-xs text-muted-foreground mt-2">
           {subscriptionOnly.join(", ")} {subscriptionOnly.length > 1 ? "are" : "is"} connected by
           subscription only, so {subscriptionOnly.length > 1 ? "their" : "its"} models are not
-          offered. Classification needs an API key; connect one under <ModelProvidersSettingsLink />
-          .
+          offered. Classification needs a stored API key or service account; connect one under{" "}
+          <ModelProvidersSettingsLink />.
         </p>
       )}
       {connectionsUnknown && (

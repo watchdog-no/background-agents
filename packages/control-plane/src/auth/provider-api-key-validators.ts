@@ -1,4 +1,15 @@
 import type { ApiKeyFieldValue, ModelProviderId } from "@open-inspect/shared/model-providers";
+import {
+  GoogleTokenError,
+  getServiceAccountAccessToken,
+  parseServiceAccountJson,
+} from "./google-service-account";
+import {
+  VERTEX_VALIDATION_MODEL,
+  checkVertexServiceAccountFields,
+  vertexModelUrl,
+  vertexTarget,
+} from "./google-vertex";
 
 export type ApiKeyValidationResult = { ok: true } | { ok: false; error: string };
 
@@ -47,6 +58,69 @@ function bearerValidator(
   };
 }
 
+/**
+ * Vertex: the token exchange proves the key is live; one `countTokens` call (free, needs only the
+ * Vertex AI User role) proves the project, the API and the role. 401/403 mean the credential or
+ * its permissions are wrong; any other outcome says only that it could not be checked.
+ */
+function vertexValidator(fetchImpl: typeof fetch): ApiKeyValidator {
+  return async (fields) => {
+    const json = secret(fields, "serviceAccountJson");
+    if (!json) return { ok: false, error: "Service account JSON is required" };
+    const parsed = parseServiceAccountJson(json);
+    if (!parsed.ok) return { ok: false, error: parsed.error };
+    const target = vertexTarget(fields);
+    if (!target) return { ok: false, error: "A valid project ID is required" };
+    const url = vertexModelUrl(target, "google", VERTEX_VALIDATION_MODEL, "countTokens");
+    if (!url) return { ok: false, error: "Could not build the Vertex AI request" };
+
+    let accessToken: string;
+    try {
+      accessToken = await getServiceAccountAccessToken(parsed.key, {
+        fetchImpl,
+        forceRefresh: true,
+      });
+    } catch (e) {
+      if (e instanceof GoogleTokenError) {
+        if (e.kind === "rejected") {
+          return { ok: false, error: "Google rejected this service account key" };
+        }
+        if (e.kind === "key_unusable") {
+          return { ok: false, error: "The service account private key could not be used" };
+        }
+        if (e.kind === "http_status") {
+          return {
+            ok: false,
+            error: `Google's token endpoint returned HTTP ${e.upstreamStatus} while verifying`,
+          };
+        }
+      }
+      return { ok: false, error: "Could not reach Google to verify the service account" };
+    }
+    let response: Response;
+    try {
+      response = await fetchImpl(url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "ping" }] }] }),
+        signal: AbortSignal.timeout(PROVIDER_API_KEY_VALIDATION_TIMEOUT_MS),
+      });
+    } catch {
+      return { ok: false, error: "Could not reach Vertex AI to verify the service account" };
+    }
+    await response.body?.cancel().catch(() => undefined);
+    if (response.ok) return { ok: true };
+    if (response.status === 401 || response.status === 403) {
+      return {
+        ok: false,
+        error:
+          "Vertex AI rejected this service account. Check that the Vertex AI API is enabled for the project and the account has the Vertex AI User role",
+      };
+    }
+    return { ok: false, error: `Vertex AI returned HTTP ${response.status} while verifying` };
+  };
+}
+
 export function createApiKeyValidators(
   fetchImpl: typeof fetch = fetch
 ): Partial<Record<ModelProviderId, ApiKeyValidator>> {
@@ -65,8 +139,29 @@ export function createApiKeyValidators(
       fetchImpl
     ),
     xai: bearerValidator("XAI_API_KEY", "https://api.x.ai/v1/models", bearer, fetchImpl),
+    "google-vertex": vertexValidator(fetchImpl),
     noop: async () => ({ ok: true }),
   };
+}
+
+type StructuralValidator = (fields: Fields) => string | null;
+
+/**
+ * Synchronous, offline checks of fields at save time (POST, PATCH and verify), run before any
+ * network call. Only the fields given are checked, so a partial update is judged as sent.
+ * Providers without an entry accept any fields the schema allows.
+ */
+const structuralValidators: Partial<Record<ModelProviderId, StructuralValidator>> = {
+  "google-vertex": checkVertexServiceAccountFields,
+};
+
+/** An error message for fields that are structurally invalid for the provider, else null. */
+export function validateProviderFieldsStructure(
+  provider: ModelProviderId,
+  fields: Fields,
+  registry: Partial<Record<ModelProviderId, StructuralValidator>> = structuralValidators
+): string | null {
+  return registry[provider]?.(fields) ?? null;
 }
 
 const validators = createApiKeyValidators();

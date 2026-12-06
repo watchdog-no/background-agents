@@ -14,11 +14,13 @@ import {
   type HarnessId,
 } from "@open-inspect/shared/harnesses";
 import {
+  apiKeyCredentialName,
   formatSecretFingerprint,
   getModelProvider,
   type ModelProviderApiKeyStatus,
   type ModelProviderConnectionStatus,
 } from "@open-inspect/shared/model-providers";
+import { credentialLabel } from "@/lib/credential-copy";
 import { Label } from "@/components/ui/label";
 import { SubscriptionProviderIcon } from "@/components/subscription-provider-icon";
 import {
@@ -48,7 +50,7 @@ const DEFAULT_MARKER = "Default";
 const API_KEY = "api_key"; // The default API key, when the stored keys are not listed.
 const ACCOUNT_PREFIX = "account:";
 const KEY_PREFIX = "key:";
-const DEFAULT_API_KEY_NAME = "API key";
+
 const DEFAULT_VARIANT = "select";
 const DEFAULT_DISABLED = false;
 const DEFAULT_HIDE_UNUSABLE = false;
@@ -63,7 +65,7 @@ export function apiKeyLabel(
   const fingerprint = getModelProvider(provider)
     ?.apiKey?.fields.map((field) => formatSecretFingerprint(key.fields[field.name]))
     .find(Boolean);
-  const name = key.displayName || DEFAULT_API_KEY_NAME;
+  const name = key.displayName || credentialLabel(provider);
   return fingerprint ? `${name} (${fingerprint})` : name;
 }
 
@@ -132,6 +134,8 @@ export function ProviderAuthControls({
     accountsSelectable
       ? account.displayName
       : `${account.displayName} (${needsLabel ? `needs ${needsLabel}` : "not supported"})`;
+  const credential = apiKeyCredentialName(provider);
+  const credentialName = credentialLabel(provider);
   const apiKeyUnavailable = apiKey !== undefined && !apiKey?.configured;
   // Each stored key is one option. Without a key list (status unknown, or a caller that may not
   // read keys) a single option stands for the default API key.
@@ -190,12 +194,12 @@ export function ProviderAuthControls({
     if (option === API_KEY) {
       return withDefault(
         option,
-        apiKeyUnavailable ? `${DEFAULT_API_KEY_NAME} (not connected)` : DEFAULT_API_KEY_NAME
+        apiKeyUnavailable ? `${credentialName} (not connected)` : credentialName
       );
     }
     if (option.startsWith(KEY_PREFIX)) {
       const key = keys.find((item) => keyOptionValue(item) === option);
-      return withDefault(option, key ? apiKeyLabel(provider, key) : "Unavailable API key");
+      return withDefault(option, key ? apiKeyLabel(provider, key) : `Unavailable ${credential}`);
     }
     const account = connected.find((item) => accountOptionValue(item) === option);
     return withDefault(option, account ? accountLabel(account) : missingAccountLabel);
@@ -203,7 +207,7 @@ export function ProviderAuthControls({
   const triggerSelectionLabel = optionLabel(selected);
   const onlyApiKeyNote =
     !accountsSelectable && connected.length > 0
-      ? `Connected accounts need ${needsLabel || "another harness"}; only the API key can be used here.`
+      ? `Connected accounts need ${needsLabel || "another harness"}; only the ${credential} can be used here.`
       : undefined;
   const providerName = SUBSCRIPTION_PROVIDER_DISPLAY_METADATA[provider].displayName;
   const handleChange = (next: string) => {
@@ -224,7 +228,7 @@ export function ProviderAuthControls({
       ? [
           {
             value: `${KEY_PREFIX}${missingKeyId}`,
-            label: "Unavailable API key",
+            label: `Unavailable ${credential}`,
             disabled: true,
           },
         ]
@@ -333,8 +337,8 @@ export function ProviderAuthControls({
       <p className="text-xs text-muted-foreground">
         {helpText ??
           (accountsSelectable
-            ? "Provider-account mode overrides this provider's API key for the session."
-            : `${getHarnessLabel(harness!)} runs ${providerName} on its API key; connected accounts need ${needsLabel || "another harness"}.`)}
+            ? `Provider-account mode overrides this provider's ${credential} for the session.`
+            : `${getHarnessLabel(harness!)} runs ${providerName} on its ${credential}; connected accounts need ${needsLabel || "another harness"}.`)}
       </p>
     </div>
   );

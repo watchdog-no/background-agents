@@ -35,7 +35,8 @@ function clientsReturning(output: unknown) {
   const anthropic = vi.fn<ClassifierClient>(async () => output);
   const openai = vi.fn<ClassifierClient>(async () => output);
   const noop = vi.fn<ClassifierClient>(async () => output);
-  return { anthropic, openai, noop };
+  const googleVertex = vi.fn<ClassifierClient>(async () => output);
+  return { anthropic, openai, noop, "google-vertex": googleVertex };
 }
 
 function deps(clients = clientsReturning(OUTPUT)): ClassifyDeps & {
@@ -78,7 +79,7 @@ describe("classifyForIntegration", () => {
     expect(d.clients.anthropic).toHaveBeenCalledWith({
       integration: "linear",
       model: "claude-haiku-5-5",
-      apiKey: "sk-default",
+      credential: { fields: { ANTHROPIC_API_KEY: "sk-default", NOOP_API_KEY: "noop" } },
       prompt: "prompt",
       tool: expect.objectContaining({ name: "classify_repository" }),
     });
@@ -92,7 +93,9 @@ describe("classifyForIntegration", () => {
     const d = deps();
     await classifyForIntegration(d, "linear", "prompt");
     expect(mocks.readProviderApiKey).toHaveBeenCalledWith(d.db, d.env, "anthropic", PINNED_KEY);
-    expect(d.clients.anthropic.mock.calls[0][0].apiKey).toBe(`sk-${PINNED_KEY}`);
+    expect(d.clients.anthropic.mock.calls[0][0].credential.fields.ANTHROPIC_API_KEY).toBe(
+      `sk-${PINNED_KEY}`
+    );
   });
 
   it("ignores a subscription pin and uses the default API key", async () => {
@@ -301,5 +304,121 @@ describe("classifyForIntegration", () => {
       output: { targetId: "acme/api" },
     });
     expect(d.clients.noop.mock.calls[0][0].model).toBe("default");
+  });
+
+  describe("google-vertex", () => {
+    const SERVICE_ACCOUNT_FIELDS = {
+      serviceAccountJson: '{"type":"service_account"}',
+      project: "demo-project",
+      location: "us-east5",
+      labels: { team: "platform" },
+    };
+
+    function storeVertexKey(fields: Record<string, unknown> = SERVICE_ACCOUNT_FIELDS) {
+      mocks.readProviderApiKey.mockResolvedValue({
+        id: "vertex-key",
+        displayName: "Service account",
+        fields,
+        provider: "google-vertex",
+      });
+    }
+
+    it("hands the client every stored field, not just the first", async () => {
+      settings({ classificationModel: "google-vertex/gemini-4-hydrogen" });
+      mocks.getProviderConnections.mockResolvedValue([
+        { id: "google-vertex", apiKey: true, subscription: false },
+      ]);
+      storeVertexKey();
+      const d = deps();
+      const result = await classifyForIntegration(d, "linear", "prompt");
+      expect(result).toMatchObject({ ok: true, provider: "google-vertex" });
+      expect(d.clients["google-vertex"]).toHaveBeenCalledWith({
+        integration: "linear",
+        model: "gemini-4-hydrogen",
+        credential: { fields: SERVICE_ACCOUNT_FIELDS },
+        prompt: "prompt",
+        tool: expect.objectContaining({ name: "classify_repository" }),
+      });
+    });
+
+    it("passes the Claude model id with its @ suffix", async () => {
+      settings({ classificationModel: "google-vertex/claude-sonnet-5-5@default" });
+      mocks.getProviderConnections.mockResolvedValue([
+        { id: "google-vertex", apiKey: true, subscription: false },
+      ]);
+      storeVertexKey();
+      const d = deps();
+      await classifyForIntegration(d, "linear", "prompt");
+      expect(d.clients["google-vertex"].mock.calls[0][0].model).toBe("claude-sonnet-5-5@default");
+    });
+
+    it("refuses keyless-only Vertex as not connected, in the credential's own words", async () => {
+      settings({ classificationModel: "google-vertex/gemini-4-hydrogen" });
+      mocks.getProviderConnections.mockResolvedValue([
+        { id: "google-vertex", apiKey: false, subscription: true },
+      ]);
+      const d = deps();
+      const result = await classifyForIntegration(d, "slack", "prompt");
+      expect(result).toMatchObject({
+        ok: false,
+        status: 409,
+        code: "provider_not_connected",
+        provider: "google-vertex",
+        error: expect.stringContaining("needs a service account for Google Vertex AI"),
+      });
+      expect(d.clients["google-vertex"]).not.toHaveBeenCalled();
+    });
+
+    it("treats a stored credential missing a required field as unreadable", async () => {
+      settings({ classificationModel: "google-vertex/gemini-4-hydrogen" });
+      mocks.getProviderConnections.mockResolvedValue([
+        { id: "google-vertex", apiKey: true, subscription: false },
+      ]);
+      storeVertexKey({ serviceAccountJson: '{"type":"service_account"}' });
+      expect(await classifyForIntegration(deps(), "slack", "p")).toMatchObject({
+        status: 503,
+        code: "classification_unavailable",
+        error: "The stored Google Vertex AI service account is unreadable.",
+      });
+    });
+
+    it("words provider rejection and a missing model for a service account", async () => {
+      settings({ classificationModel: "google-vertex/gemini-4-hydrogen" });
+      mocks.getProviderConnections.mockResolvedValue([
+        { id: "google-vertex", apiKey: true, subscription: false },
+      ]);
+      storeVertexKey();
+      const rejected = deps();
+      rejected.clients["google-vertex"].mockRejectedValue(
+        new ClassificationUpstreamError("x", "http_status", 401)
+      );
+      expect(await classifyForIntegration(rejected, "slack", "p")).toMatchObject({
+        code: "provider_auth_failed",
+        error: expect.stringContaining("Google Vertex AI rejected the service account (HTTP 401)"),
+      });
+      const missing = deps();
+      missing.clients["google-vertex"].mockRejectedValue(
+        new ClassificationUpstreamError("x", "http_status", 404)
+      );
+      expect(await classifyForIntegration(missing, "slack", "p")).toMatchObject({
+        code: "classification_model_unavailable",
+        error: expect.stringContaining("for this service account (HTTP 404)"),
+      });
+    });
+
+    it("says a missing pinned key is a service account", async () => {
+      settings({
+        classificationModel: "google-vertex/gemini-4-hydrogen",
+        providerSelections: { "google-vertex": { mode: "api_key", accountId: PINNED_KEY } },
+      });
+      mocks.getProviderConnections.mockResolvedValue([
+        { id: "google-vertex", apiKey: true, subscription: false },
+      ]);
+      mocks.readProviderApiKey.mockResolvedValue(null);
+      expect(await classifyForIntegration(deps(), "slack", "p")).toMatchObject({
+        code: "provider_selection_unavailable",
+        error: expect.stringContaining("Google Vertex AI service account this integration"),
+      });
+    });
   });
 });

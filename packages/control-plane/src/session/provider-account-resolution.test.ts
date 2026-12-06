@@ -242,3 +242,68 @@ describe("Codex connected-account scope", () => {
     expect(unattended).toMatchObject({ authMode: "api_key", apiKeyAccountId: KEY_ID });
   });
 });
+
+describe("lazy google-vertex snapshot rows", () => {
+  const vertex = (resolved: Array<{ provider: string }>) =>
+    resolved.filter((item) => item.provider === "google-vertex");
+
+  it("writes no google-vertex row when nothing is selected", async () => {
+    const resolved = await resolveProviderAccountSelections(
+      { harness: "opencode", unattended: false },
+      stores()
+    );
+    expect(vertex(resolved)).toEqual([]);
+    expect(resolved.map((item) => item.provider).sort()).toEqual(["anthropic", "openai", "xai"]);
+  });
+
+  it("writes no row for a keyless api_key selection or a default API key", async () => {
+    const resolved = await resolveProviderAccountSelections(
+      {
+        harness: "opencode",
+        unattended: false,
+        explicit: { "google-vertex": { mode: "api_key" } },
+      },
+      stores({ defaults: [providerDefault("google-vertex", KEY_ID, KEY_ID)], apiKeyIds: [KEY_ID] })
+    );
+    expect(vertex(resolved)).toEqual([]);
+  });
+
+  it("writes a row for a keyless provider_account pin", async () => {
+    const VERTEX_ACCOUNT_ID = "6".repeat(32);
+    const resolved = await resolveProviderAccountSelections(
+      {
+        harness: "opencode",
+        unattended: false,
+        explicit: { "google-vertex": { mode: "provider_account", accountId: VERTEX_ACCOUNT_ID } },
+      },
+      stores({ accounts: [account(VERTEX_ACCOUNT_ID, "google-vertex")] })
+    );
+    expect(vertex(resolved)).toEqual([
+      {
+        provider: "google-vertex",
+        authMode: "provider_account",
+        providerAccountId: VERTEX_ACCOUNT_ID,
+        selectionSource: "explicit",
+      },
+    ]);
+  });
+
+  it("writes a row for an explicitly pinned service account", async () => {
+    const resolved = await resolveProviderAccountSelections(
+      {
+        harness: "opencode",
+        unattended: false,
+        explicit: { "google-vertex": { mode: "api_key", accountId: KEY_ID } },
+      },
+      stores({ apiKeyIds: [KEY_ID] })
+    );
+    expect(vertex(resolved)).toEqual([
+      {
+        provider: "google-vertex",
+        authMode: "api_key",
+        apiKeyAccountId: KEY_ID,
+        selectionSource: "explicit",
+      },
+    ]);
+  });
+});

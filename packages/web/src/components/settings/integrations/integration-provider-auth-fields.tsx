@@ -6,7 +6,11 @@ import {
   getHarnessLabel,
   type HarnessId,
 } from "@open-inspect/shared/harnesses";
-import type { ModelProviderConnectionStatus } from "@open-inspect/shared/model-providers";
+import {
+  apiKeyCredentialName,
+  withIndefiniteArticle,
+  type ModelProviderConnectionStatus,
+} from "@open-inspect/shared/model-providers";
 import { isClassificationProvider } from "@open-inspect/shared/classification";
 import { getModelProviderId, getValidModelOrReplacement } from "@open-inspect/shared/models";
 import {
@@ -46,9 +50,10 @@ export function integrationAuthProviders(
 
 /**
  * The classification model's provider when it needs its own pin: a classification provider that
- * accepts a pin here (anthropic or openai) and that `harness` does not run, so the session pickers
- * don't list it. Classification uses the integration's `api_key` pin for that provider and ignores
- * subscription pins, so only an API-key pin is offered and saved for it.
+ * accepts a pin here (anthropic, openai or google-vertex) and that `harness` does not run, so the
+ * session pickers don't list it. Classification uses the integration's `api_key` pin for that
+ * provider and ignores subscription pins, so only a stored-credential pin (API key or service
+ * account) is offered and saved for it.
  */
 export function classificationOnlyPinProvider(
   harness: HarnessId,
@@ -156,7 +161,7 @@ export function IntegrationProviderAuthFields({
             defaultKnown={providerAccounts.defaultsKnown}
             value={value[classificationProvider]}
             disabled={disabled || providerAccounts.loading}
-            helpText={`Used for classification only: ${getHarnessLabel(harness)} sessions don't run this provider. Classification uses an API key; Default is the provider's default API key.`}
+            helpText={`Used for classification only: ${getHarnessLabel(harness)} sessions don't run this provider. Classification uses ${withIndefiniteArticle(apiKeyCredentialName(classificationProvider))}; Default is the provider's default ${apiKeyCredentialName(classificationProvider)}.`}
             onChange={(selection) =>
               onChange(setProviderSelection(value, classificationProvider, selection))
             }

@@ -675,6 +675,22 @@ service="modal-infra" msg="opencode.crash"
   | group by exit_code, restart_count | count
 ```
 
+### "Google Vertex session fails with `Missing auth credential: Google Application Default Credentials`"
+
+OpenCode reports this one message for any Application Default Credentials (ADC) failure on
+`google-vertex/...` models, whatever the real cause: a missing or unreadable key file, a rejected or
+expired key, a service account without `roles/aiplatform.user`, or (for the keyless connection) a
+sandbox environment that provides no credentials. Do not read it as "no credential was configured".
+Check, in order:
+
+1. Which mode the session uses: a service account (`GOOGLE_VERTEX_CREDENTIALS_JSON` reaches the
+   sandbox and the runtime turns it into a restricted key file) or the keyless connection
+   (`GOOGLE_VERTEX_ADC_MANAGED=1`, no key injected; the sandbox must supply ADC itself).
+2. For a service account, run **Verify** under Settings > Model Providers. It exchanges the key and
+   makes a token-count request, and shows the real reason (role, API not enabled, bad key).
+3. Whether the project and location can serve the model; some Claude models exist only in certain
+   locations.
+
 ---
 
 ## Redaction Rules

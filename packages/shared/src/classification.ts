@@ -10,8 +10,10 @@
 
 import { z } from "zod";
 import {
+  apiKeyCredentialName,
   getModelProvider,
   modelProviderIdSchema,
+  withIndefiniteArticle,
   type ModelProviderId,
   type ProviderConnection,
 } from "./model-providers";
@@ -206,6 +208,7 @@ export function noopClassificationOutput(
 export const CLASSIFICATION_PROVIDER_IDS = [
   "anthropic",
   "openai",
+  "google-vertex",
   "noop",
 ] as const satisfies readonly ModelProviderId[];
 export type ClassificationProviderId = (typeof CLASSIFICATION_PROVIDER_IDS)[number];
@@ -287,13 +290,16 @@ export function checkClassificationModel(
   const connection = connections.find((entry) => entry.id === provider);
   if (connection?.apiKey) return null;
   const name = providerName(provider);
+  const credential = withIndefiniteArticle(apiKeyCredentialName(provider));
+  const keyless =
+    getModelProvider(provider)?.subscription?.kind === "application_default_credentials";
   const reason = connection?.subscription
-    ? `needs an API key for ${name}: subscriptions can't be used for classification`
-    : `needs an API key for ${name}, and none is connected`;
+    ? `needs ${credential} for ${name}: ${keyless ? "keyless access" : "subscriptions"} can't be used for classification`
+    : `needs ${credential} for ${name}, and none is connected`;
   return {
     code: "provider_not_connected",
     provider,
-    message: `Classification model "${resolved}" ${reason}. Add an API key for ${name} under Settings › Model Providers, or choose a model from a provider connected by API key.`,
+    message: `Classification model "${resolved}" ${reason}. Add ${credential} for ${name} under Settings › Model Providers, or choose a model from a provider connected by API key.`,
   };
 }
 
@@ -306,10 +312,11 @@ export function pinnedApiKeyUnavailableIssue(
   provider: ModelProviderId
 ): ClassificationConfigurationIssue {
   const name = providerName(provider);
+  const credential = apiKeyCredentialName(provider);
   return {
     code: "provider_selection_unavailable",
     provider,
-    message: `The ${name} API key this integration is pinned to no longer exists. Choose another under the integration's Authentication setting.`,
+    message: `The ${name} ${credential} this integration is pinned to no longer exists. Choose another under the integration's Authentication setting.`,
   };
 }
 

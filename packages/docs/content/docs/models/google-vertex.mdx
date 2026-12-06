@@ -1,0 +1,145 @@
+---
+title: Google Vertex AI
+description: Set up Google Vertex AI for Claude and Gemini models with a service account or keyless Application Default Credentials, and troubleshoot common errors.
+audience: admin
+owner: security
+status: published
+lastReviewed: "2026-12-06"
+relatedCode:
+  - packages/shared/src/models.ts
+  - packages/shared/src/types/provider-accounts.ts
+  - packages/control-plane/src/auth/google-vertex.ts
+  - packages/control-plane/src/auth/google-service-account.ts
+  - packages/sandbox-runtime/src/sandbox_runtime/vertex_provider.py
+  - docs/SECRETS.md
+---
+
+This page shows you how to prepare a Google Cloud project, connect it under Settings › Model Providers, and fix the errors you are most likely to see. Google Vertex AI bills model usage to your own Google Cloud project.
+
+## What you get
+
+- The OpenCode harness only. The Claude Agent harness does not support Vertex AI yet.
+- Opt-in models. Enable the **Google Vertex AI** group under Settings › Models to pick them.
+
+| Model ID                                  | Family |
+| ----------------------------------------- | ------ |
+| `google-vertex/claude-haiku-5-5@default`  | Claude |
+| `google-vertex/claude-sonnet-5-5@default` | Claude |
+| `google-vertex/claude-opus-5-5@default`   | Claude |
+| `google-vertex/claude-fable-5-2@default`  | Claude |
+| `google-vertex/gemini-4-carbon`           | Gemini |
+| `google-vertex/gemini-4-neon`             | Gemini |
+| `google-vertex/gemini-4-hydrogen`         | Gemini |
+
+Reasoning efforts are listed in [Choosing a model](/models/choosing-a-model#google-vertex-ai).
+
+Slack and Linear can use these models to pick a repository, but only with a service account. The keyless connection is never used for classification. See [Slack](/integrations/slack#classification-model).
+
+## Prepare the project
+
+1. Make sure the project has billing enabled.
+2. Enable the Vertex AI API:
+
+   ```bash
+   gcloud services enable aiplatform.googleapis.com --project=PROJECT_ID
+   ```
+
+## Enable models in Model Garden
+
+**Claude models** are partner models. Enable each one you want, once per project:
+
+1. In the Google Cloud console, open Model Garden and find the model's card.
+2. Click **Enable** and accept the terms.
+
+Enable the cards for the Claude models you plan to use: Claude Haiku 5.5, Claude Sonnet 5.5, Claude Opus 5.5, and Claude Fable 5.2. The person who enables a model needs the Consumer Procurement Entitlement Manager role, and the organization must allow the Cloud Commerce Consumer Procurement API (`cloudcommerceconsumerprocurement.googleapis.com`). A billing account managed by a reseller that Anthropic restricts cannot accept the terms.
+
+Google's documentation describes no separate quota request step for enabling. Default quotas can be viewed and raised in the console, and the global endpoint can have separate quotas from regional endpoints.
+
+**Gemini models** are Google's own and need no enablement in Model Garden. Google's availability table does not mark Gemini 4 Carbon, Neon, or Hydrogen as preview.
+
+**Location.** Open-Inspect uses `global` unless you set a location. Google lists the Claude models above, and the three Gemini 4 models, as available on the global endpoint. If a model is not offered on `global` in your project, set **Location** to a region where Google lists it, such as `us-east5` for Claude or `us-central1` for Gemini, and check that region's quota. Check the current [locations table](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/locations) before you choose.
+
+See Google's guides to [Claude on Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude/use-claude) and [partner models](https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/use-partner-models).
+
+## Connect with a service account
+
+1. Create a dedicated service account and grant it only the Vertex AI User role. Do not reuse a broader account: the key is placed in the sandbox of every session that uses a Vertex model, where the agent can read it.
+
+   ```bash
+   gcloud iam service-accounts create open-inspect-vertex \
+     --project=PROJECT_ID \
+     --display-name="Open-Inspect Vertex AI"
+
+   gcloud projects add-iam-policy-binding PROJECT_ID \
+     --member="serviceAccount:open-inspect-vertex@PROJECT_ID.iam.gserviceaccount.com" \
+     --role="roles/aiplatform.user"
+   ```
+
+2. Create a JSON key:
+
+   ```bash
+   gcloud iam service-accounts keys create key.json \
+     --iam-account=open-inspect-vertex@PROJECT_ID.iam.gserviceaccount.com
+   ```
+
+   If your organization enforces the `iam.disableServiceAccountKeyCreation` policy, this command fails. Use [keyless access](#connect-keyless-application-default-credentials) instead, or ask an administrator for an exception.
+
+3. In Settings › Model Providers, open the **Google Vertex AI** card, choose **Add Google Vertex AI service account**, and fill in:
+   - **Service account JSON**: the whole contents of `key.json`. Only `service_account` keys are accepted.
+   - **Project**: the project ID.
+   - **Location**: optional; defaults to `global`.
+   - **Labels**: optional [billing labels](#billing-labels).
+
+4. Choose **Verify**, then save. Verify exchanges the key for a token and makes a free `countTokens` call on `gemini-4-hydrogen`. It passes only if the service account has permission to call models, the Vertex AI API is enabled, and `gemini-4-hydrogen` is available in the chosen location.
+
+Delete the downloaded `key.json` once it is saved. The stored JSON is encrypted and never shown again.
+
+## Billing labels
+
+Labels let you attribute usage in Google Cloud billing. Open-Inspect sends them with every request, for Gemini and Claude alike, and they appear in Cloud Billing reports and exports. Labels follow Google's rules, and a label that breaks them is rejected when you save:
+
+- At most 32 labels.
+- Keys start with a lowercase letter.
+- Keys and values use only lowercase letters, digits, underscores, and hyphens (`a-z0-9_-`).
+- Keys and values are at most 63 characters. Values may be empty.
+
+See Google's [label rules](https://cloud.google.com/vertex-ai/generative-ai/docs/multimodal/add-labels-to-api-calls).
+
+## Connect keyless (Application Default Credentials)
+
+Choose **Application Default Credentials** on the card to store only the project, location, and labels. Open-Inspect sends nothing else, so the sandbox must supply credentials itself, for example:
+
+- `GOOGLE_APPLICATION_CREDENTIALS` pointing at an Application Default Credentials file or an `external_account` file.
+- Workload identity federation, or another source that Google's client libraries discover.
+
+Open-Inspect never sets or overrides `GOOGLE_APPLICATION_CREDENTIALS` in this mode, and cannot see the credentials, so it does not verify them. The connection counts as ready once saved.
+
+Roles for keyless access:
+
+- The service account the sandbox acts as needs `roles/aiplatform.user` on the project.
+- With workload identity federation and impersonation, the federated principal needs `roles/iam.workloadIdentityUser` on that service account.
+
+### Outline for Modal sandboxes
+
+This is deploy-side work outside Open-Inspect, and an outline rather than a tested recipe.
+
+1. Create sandboxes with `include_oidc_identity_token=True`. Modal Functions receive an identity token by default, but Sandboxes do not. The token is available as `MODAL_IDENTITY_TOKEN` and, refreshed, at the path in `MODAL_IDENTITY_TOKEN_FILE`.
+2. Create a workload identity pool and an OIDC provider in Google Cloud that trusts Modal's issuer, `https://oidc.modal.com`.
+3. Grant `roles/iam.workloadIdentityUser` on the service account to the federated principal.
+4. Generate an `external_account` credential configuration whose credential source is the token file, with `gcloud iam workload-identity-pools create-cred-config`, and put it in the sandbox image or write it at boot.
+5. Set `GOOGLE_APPLICATION_CREDENTIALS` in the sandbox environment to that file.
+
+See Google's [workload identity federation with OIDC providers](https://cloud.google.com/iam/docs/workload-identity-federation-with-other-providers) and Modal's [OIDC integration](https://modal.com/docs/guide/oidc-integration).
+
+## Troubleshooting
+
+| Symptom                                                           | Likely cause and fix                                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Missing auth credential: Google Application Default Credentials` | OpenCode reports every credential failure this way, whatever the real cause. With a service account, check that the key is valid, not deleted or expired, and that the project is right. With keyless access, check that the sandbox actually provides credentials and that federation is configured. |
+| 403 permission denied                                             | The service account lacks `roles/aiplatform.user` on the project, or the Vertex AI API is not enabled.                                                                                                                                                                                                |
+| 404, or the model is unavailable                                  | The model is not enabled in Model Garden for the project (Claude), or it is not offered in the chosen location. Enable it, or change **Location**.                                                                                                                                                    |
+| 429 quota exceeded                                                | The project's quota for that model and location is used up. Raise it in the console, or try another location. The global endpoint can have separate quotas from regional endpoints.                                                                                                                   |
+| Slack or Linear note `provider_auth_failed`                       | Google answered the classifier call with 401 or 403: the key was revoked or deleted, or the service account lacks `roles/aiplatform.user` or the API is not enabled. Fix it as for a 403, or replace the key.                                                                                         |
+| Slack or Linear note `classification_model_unavailable`           | Google answered with 404: the model is not enabled in Model Garden for the project, or is not offered in the chosen location. Enable it, change **Location**, or choose another classification model.                                                                                                 |
+
+For classification, see [Slack](/integrations/slack#classification-model) and [Linear](/integrations/linear#settings--integrations--linear).

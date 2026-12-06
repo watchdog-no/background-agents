@@ -61,6 +61,9 @@ async function handleRuntimeCredential(
   if (!parsedProvider.success) return error("Unsupported provider", 400);
   const provider = parsedProvider.data;
   const registry = modelProviderAccountAdapterRegistry;
+  if (registry.runtimeCredentialKind(provider) === "none") {
+    return error("Provider is keyless: the sandbox supplies its own credentials", 409);
+  }
   if (registry.runtimeCredentialKind(provider) !== "stored_provider_secret") {
     return error(
       "Provider does not deliver a stored provider secret; use the access-token route",

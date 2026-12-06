@@ -119,6 +119,25 @@ describe("ModelsSettings", () => {
     });
   });
 
+  it("toggles a Vertex model whose id contains @ and saves it unchanged", async () => {
+    const fetchMock = createSaveMock(["openai/gpt-5.4"]);
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderSettings(["openai/gpt-5.4"], <ModelsSettings />, [
+      apiKey("openai"),
+      apiKey("google-vertex"),
+    ]);
+
+    await user.click(getModelSwitch(/Claude Sonnet 5.5 \(Vertex\)/));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+      changes: [{ modelId: "google-vertex/claude-sonnet-5-5@default", enabled: true }],
+    });
+    expect(JSON.parse(screen.getByTestId("cached-models").textContent!)).toContain(
+      "google-vertex/claude-sonnet-5-5@default"
+    );
+  });
+
   it("automatically saves category actions", async () => {
     const fetchMock = createSaveMock(["openai/gpt-5.4"]);
     vi.stubGlobal("fetch", fetchMock);

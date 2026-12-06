@@ -23,6 +23,7 @@ import { z } from "zod";
 import {
   HARNESS_MIN_RUNTIME_GENERATION,
   MIN_COMPATIBLE_RUNTIME_GENERATION,
+  VERTEX_MIN_RUNTIME_GENERATION,
 } from "../sandbox/runtime-manifest";
 
 export { IMAGE_BUILD_PROVIDER_IDS } from "@open-inspect/shared/types/image-builds";
@@ -99,8 +100,12 @@ export const MIN_COMPATIBLE_RUNTIME_VERSION = MIN_COMPATIBLE_RUNTIME_GENERATION;
  * skip older images without retiring any other session's images or
  * snapshots.
  */
-export function minCompatibleRuntimeVersionFor(harness: HarnessId): number {
-  return Math.max(MIN_COMPATIBLE_RUNTIME_VERSION, HARNESS_MIN_RUNTIME_GENERATION[harness] ?? 0);
+export function minCompatibleRuntimeVersionFor(harness: HarnessId, modelProvider?: string): number {
+  return Math.max(
+    MIN_COMPATIBLE_RUNTIME_VERSION,
+    HARNESS_MIN_RUNTIME_GENERATION[harness] ?? 0,
+    modelProvider === "google-vertex" ? VERTEX_MIN_RUNTIME_GENERATION : 0
+  );
 }
 
 /**

@@ -3,6 +3,8 @@
 import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
+  apiKeyCredentialName,
+  apiKeyConsoleUrl,
   formatSecretFingerprint,
   getModelProvider,
   isProviderConnected,
@@ -11,6 +13,7 @@ import {
   type ModelProviderId,
 } from "@open-inspect/shared/model-providers";
 import {
+  isKeylessSubscriptionProvider,
   modelProviderAccountReconnectMethod,
   STATIC_CREDENTIAL_PROVIDER_IDS,
   SUBSCRIPTION_PROVIDER_DISPLAY_METADATA,
@@ -36,6 +39,12 @@ import {
   verifyProviderApiKey,
 } from "@/hooks/use-model-providers";
 import { ProviderApiKeyDialog } from "@/components/settings/provider-api-key-dialog";
+import { ProviderConfigureDialog } from "@/components/settings/provider-configure-dialog";
+import {
+  capitalized,
+  KEYLESS_DEFAULT_ACCOUNT_NAME,
+  subscriptionLabel,
+} from "@/lib/credential-copy";
 import {
   ProviderDeviceAuthorizationDialog,
   type ProviderDeviceAuthorizationTarget,
@@ -76,7 +85,8 @@ type Confirm = { account: ModelProviderAccount; action: "disable" | "archive" } 
 type Connection =
   | { kind: "device"; target: ProviderDeviceAuthorizationTarget }
   | { kind: "authorization-code"; target: ProviderAuthorizationCodeTarget }
-  | { kind: "legacy-xai"; account: ModelProviderAccount };
+  | { kind: "legacy-xai"; account: ModelProviderAccount }
+  | { kind: "configure"; provider: "google-vertex"; account: ModelProviderAccount | null };
 
 type ConnectionStrategy = {
   add: () => Connection;
@@ -84,6 +94,10 @@ type ConnectionStrategy = {
 };
 
 const CONNECTION_STRATEGIES: Record<SubscriptionProviderId, ConnectionStrategy> = {
+  "google-vertex": {
+    add: () => ({ kind: "configure", provider: "google-vertex", account: null }),
+    reconnect: (account) => ({ kind: "configure", provider: "google-vertex", account }),
+  },
   openai: {
     add: () => ({ kind: "device", target: { provider: "openai", operation: "create" } }),
     reconnect: (account) => ({
@@ -182,6 +196,10 @@ function accountDetailParts(account: ModelProviderAccount): DetailPart[] {
       title: dateLabel(account.lastVerifiedAt),
     });
   }
+  const project = account.config?.project;
+  if (typeof project === "string" && project) parts.push({ label: `project ${project}` });
+  const location = account.config?.location;
+  if (typeof location === "string" && location) parts.push({ label: `location ${location}` });
   if (account.externalAccountId) {
     parts.push({
       label: `acct …${account.externalAccountId.slice(-4)}`,
@@ -277,11 +295,11 @@ function connectionToastMessage(
   operation: "create" | "reconnect"
 ): string {
   if (!reconnectedExisting) {
-    return `${SUBSCRIPTION_PROVIDER_DISPLAY_METADATA[provider].subscriptionName} account connected`;
+    return `${subscriptionLabel(provider)} account connected`;
   }
   return operation === "reconnect"
     ? "Account reconnected"
-    : `Existing ${SUBSCRIPTION_PROVIDER_DISPLAY_METADATA[provider].subscriptionName} account reconnected`;
+    : `Existing ${subscriptionLabel(provider)} account reconnected`;
 }
 
 function LegacyReconnectForm({
@@ -396,6 +414,11 @@ export function ProviderAccountsSettings() {
     const isDefault = providerDefault?.providerAccountId === account.id;
     const externalAccountId = account.externalAccountId;
     const manageUrl = getModelProvider(account.provider)?.subscription?.manageUrl;
+    const reconnectLabel = isKeylessSubscriptionProvider(account.provider)
+      ? account.status === "disabled"
+        ? "Edit and enable"
+        : "Edit"
+      : "Reconnect";
     return (
       <div key={account.id} className="p-4">
         <div className="flex items-start justify-between gap-3">
@@ -459,7 +482,7 @@ export function ProviderAccountsSettings() {
                     beginConnection(CONNECTION_STRATEGIES[account.provider].reconnect(account))
                   }
                 >
-                  Reconnect
+                  {reconnectLabel}
                 </Button>
               )}
               {account.status === "disabled" && (
@@ -496,7 +519,7 @@ export function ProviderAccountsSettings() {
                         beginConnection(CONNECTION_STRATEGIES[account.provider].reconnect(account))
                       }
                     >
-                      Reconnect
+                      {reconnectLabel}
                     </DropdownMenuItem>
                   )}
                   {supportsVerify(account.provider) && (
@@ -598,6 +621,8 @@ export function ProviderAccountsSettings() {
     const keys = status.apiKey?.keys ?? [];
     if (!definition?.apiKey) return [];
     const apiKeyFields = definition.apiKey.fields;
+    const credential = apiKeyCredentialName(status.id);
+    const Credential = capitalized(credential);
     const defaultIsKey = keys.some((key) => key.id === providerDefault?.providerAccountId);
     return keys.map((key) => {
       const isDefault = providerDefault?.providerAccountId === key.id;
@@ -608,7 +633,8 @@ export function ProviderAccountsSettings() {
         .map((field) => formatSecretFingerprint(key.fields[field.name]))
         .find(Boolean);
       // Accessible names stay short with one key; with several, the key name tells them apart.
-      const label = keys.length === 1 ? `${name} API key` : `${name} API key "${key.displayName}"`;
+      const label =
+        keys.length === 1 ? `${name} ${credential}` : `${name} ${credential} "${key.displayName}"`;
       if (key.unreadable) {
         return (
           <div key={key.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -619,7 +645,7 @@ export function ProviderAccountsSettings() {
               <div className="min-w-0">
                 <div data-testid={`api-key-status-${status.id}-${key.id}`}>{key.displayName}</div>
                 <p className="mt-1 text-xs text-warning">
-                  This key can&apos;t be read. Remove it and add it again.
+                  This {credential} can&apos;t be read. Remove it and add it again.
                 </p>
               </div>
             </div>
@@ -655,12 +681,14 @@ export function ProviderAccountsSettings() {
                   onRename={(displayName) =>
                     void run(
                       () => renameProviderApiKey(status.id, key.id, displayName),
-                      "API key renamed"
+                      `${Credential} renamed`
                     )
                   }
                 />
                 {fingerprint && (
-                  <span className="text-muted-foreground">{` · ${fingerprint}`}</span>
+                  <span className="break-all text-muted-foreground" title={fingerprint}>
+                    {` · ${fingerprint}`}
+                  </span>
                 )}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -674,11 +702,13 @@ export function ProviderAccountsSettings() {
                 )}
                 {showDefaultKeyMarker && (
                   <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                    Default API key
+                    Default {credential}
                   </span>
                 )}
-                {definition.apiKey?.consoleUrl && keys[0]?.id === key.id && (
-                  <ExternalLink href={definition.apiKey.consoleUrl}>API keys</ExternalLink>
+                {apiKeyConsoleUrl(definition, key.fields) && (
+                  <ExternalLink href={apiKeyConsoleUrl(definition, key.fields)!}>
+                    {Credential}s
+                  </ExternalLink>
                 )}
               </div>
             </div>
@@ -703,15 +733,15 @@ export function ProviderAccountsSettings() {
                   size="xs"
                   variant="subtle"
                   disabled={saving}
-                  aria-label={`Make ${label} the default API key`}
+                  aria-label={`Make ${label} the default ${credential}`}
                   onClick={() =>
                     void run(
                       () => setProviderDefaultApiKey(status.id, key.id),
-                      "Default API key updated"
+                      `Default ${credential} updated`
                     )
                   }
                 >
-                  Make default API key
+                  Make default {credential}
                 </Button>
               )}
               <Button
@@ -753,19 +783,26 @@ export function ProviderAccountsSettings() {
     const subscriptionProvider = status.subscription
       ? providers.find((item) => item.provider === status.id)
       : undefined;
-    const title = subscriptionProvider
-      ? `${SUBSCRIPTION_PROVIDER_DISPLAY_METADATA[subscriptionProvider.provider].displayName} / ${
-          SUBSCRIPTION_PROVIDER_DISPLAY_METADATA[subscriptionProvider.provider].subscriptionName
-        }`
-      : name;
+    const keylessProvider =
+      subscriptionProvider !== undefined &&
+      isKeylessSubscriptionProvider(subscriptionProvider.provider);
+    const title = keylessProvider
+      ? name
+      : subscriptionProvider
+        ? `${SUBSCRIPTION_PROVIDER_DISPLAY_METADATA[subscriptionProvider.provider].displayName} / ${
+            SUBSCRIPTION_PROVIDER_DISPLAY_METADATA[subscriptionProvider.provider].subscriptionName
+          }`
+        : name;
     const connected = isProviderConnected(status);
     const harnessLines = [
       status.subscription && {
-        label: "Subscription",
+        label: isKeylessSubscriptionProvider(status.id as SubscriptionProviderId)
+          ? KEYLESS_DEFAULT_ACCOUNT_NAME
+          : "Subscription",
         harnesses: getHarnessesForProviderAuth(status.id, "provider_account"),
       },
       status.apiKey && {
-        label: "API key",
+        label: capitalized(apiKeyCredentialName(status.id)),
         harnesses: getHarnessesForProviderAuth(status.id, "api_key"),
       },
     ].filter((line) => !!line && line.harnesses.length > 0) as {
@@ -776,8 +813,9 @@ export function ProviderAccountsSettings() {
       ? accounts.filter((account) => account.provider === status.id)
       : [];
     const subscriptionName = subscriptionProvider
-      ? SUBSCRIPTION_PROVIDER_DISPLAY_METADATA[subscriptionProvider.provider].subscriptionName
+      ? subscriptionLabel(subscriptionProvider.provider)
       : "";
+    const credential = apiKeyCredentialName(status.id);
     const consoleUrl = getModelProvider(status.id)?.apiKey?.consoleUrl;
     const apiKeyRows = renderApiKeyRows(status, name);
     const canConnectApiKey = !!getModelProvider(status.id)?.apiKey;
@@ -822,7 +860,11 @@ export function ProviderAccountsSettings() {
                 size="sm"
                 variant="subtle"
                 disabled={saving}
-                aria-label={`Connect ${subscriptionName} subscription`}
+                aria-label={
+                  keylessProvider
+                    ? `Use ${subscriptionName}`
+                    : `Connect ${subscriptionName} subscription`
+                }
                 onClick={() =>
                   beginConnection(CONNECTION_STRATEGIES[subscriptionProvider.provider].add())
                 }
@@ -832,7 +874,9 @@ export function ProviderAccountsSettings() {
                   provider={subscriptionProvider.provider}
                   className="size-4"
                 />
-                Connect {subscriptionName} subscription
+                {keylessProvider
+                  ? `Use ${subscriptionName}`
+                  : `Connect ${subscriptionName} subscription`}
               </Button>
             )}
             {canConnectApiKey && (
@@ -840,16 +884,16 @@ export function ProviderAccountsSettings() {
                 size="sm"
                 variant="subtle"
                 disabled={saving}
-                aria-label={`Add ${name} API key`}
+                aria-label={`Add ${name} ${credential}`}
                 onClick={() => setApiKeyDialog({ provider: status.id })}
               >
                 <PlusIcon className="size-4" />
                 <KeyIcon className="size-4" />
-                Add {name} API key
+                Add {name} {credential}
               </Button>
             )}
             {canConnectApiKey && consoleUrl && apiKeyRows.length === 0 && (
-              <ExternalLink href={consoleUrl}>API keys</ExternalLink>
+              <ExternalLink href={consoleUrl}>{capitalized(credential)}s</ExternalLink>
             )}
           </div>
         )}
@@ -984,6 +1028,20 @@ export function ProviderAccountsSettings() {
         />
       )}
 
+      {canManage && connection?.kind === "configure" && (
+        <ProviderConfigureDialog
+          key={connection.account?.id ?? "new"}
+          provider={connection.provider}
+          account={connection.account}
+          onClose={() => setConnection(null)}
+          onSaved={() => {
+            setConnection(null);
+            void refresh();
+            void refreshStatuses();
+          }}
+        />
+      )}
+
       {canManage && connection?.kind === "legacy-xai" && (
         <LegacyReconnectForm
           key={connection.account.id}
@@ -1012,7 +1070,9 @@ export function ProviderAccountsSettings() {
             <AlertDialogDescription>
               {confirm?.account.provider === "anthropic"
                 ? ANTHROPIC_CREDENTIAL_ROTATION_WARNING
-                : "Running sessions may retain issued access until it expires."}{" "}
+                : confirm && isKeylessSubscriptionProvider(confirm.account.provider)
+                  ? ""
+                  : "Running sessions may retain issued access until it expires."}{" "}
               Defaults and pinned automations can cause a conflict and must be updated first.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1062,13 +1122,14 @@ export function ProviderAccountsSettings() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Remove {removeApiKey ? `"${removeApiKey.key.displayName}"` : "this API key"}?
+              Remove {removeApiKey ? `"${removeApiKey.key.displayName}"` : "this credential"}?
             </AlertDialogTitle>
             <AlertDialogDescription>
               New sessions can no longer use this{" "}
-              {removeApiKey ? getModelProvider(removeApiKey.provider)?.displayName : ""} API key. If
-              it is the default, the oldest remaining key takes over. Running sessions may retain
-              issued access until they end.
+              {removeApiKey ? getModelProvider(removeApiKey.provider)?.displayName : ""}{" "}
+              {removeApiKey ? apiKeyCredentialName(removeApiKey.provider) : "credential"}. If it is
+              the default, the oldest remaining one takes over. Running sessions may retain issued
+              access until they end.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1079,10 +1140,13 @@ export function ProviderAccountsSettings() {
                 event.preventDefault();
                 const target = removeApiKey;
                 if (target)
-                  void run(async () => {
-                    await removeProviderApiKey(target.provider, target.key.id);
-                    setRemoveApiKey(null);
-                  }, "API key removed");
+                  void run(
+                    async () => {
+                      await removeProviderApiKey(target.provider, target.key.id);
+                      setRemoveApiKey(null);
+                    },
+                    `${capitalized(removeApiKey ? apiKeyCredentialName(removeApiKey.provider) : "credential")} removed`
+                  );
               }}
             >
               Remove

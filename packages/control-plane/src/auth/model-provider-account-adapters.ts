@@ -1,3 +1,4 @@
+import type { ApiKeyFieldValue } from "@open-inspect/shared/model-providers";
 import type { ModelProviderId } from "../model-provider-accounts/provider-auth-contracts";
 
 export const DEFAULT_PROVIDER_ACCESS_TOKEN_LIFETIME_MS = 60 * 60 * 1000;
@@ -70,10 +71,13 @@ export interface ErasedProviderAuthorizationCodeCapability {
 
 /**
  * What a sandbox receives at runtime: a short-lived brokered access token
- * minted per request (OpenAI, xAI), or the stored static secret itself,
- * delivered once at boot (Anthropic).
+ * minted per request (OpenAI, xAI), the stored static secret itself,
+ * delivered once at boot (Anthropic), or nothing: a keyless account's
+ * non-secret configuration reaches the sandbox as env vars and the sandbox
+ * supplies its own credentials (Google Vertex AI).
  */
-export type ProviderRuntimeCredentialKind = "brokered_access_token" | "stored_provider_secret";
+export type ProviderRuntimeCredentialKind =
+  "brokered_access_token" | "stored_provider_secret" | "none";
 
 interface ErasedProviderDeviceAuthorizationCapability {
   readonly stateSchemaVersion: number;
@@ -121,6 +125,11 @@ export interface ModelProviderAccountAdapter<TCredential, TConnectInput> {
     externalAccountId: string | null
   ): Record<string, string>;
   validateExternalIdentity(actual: string | undefined, expected: string | null): void;
+  /**
+   * The non-secret configuration a keyless credential holds, shown on the settings page and
+   * injected into the sandbox. Absent for credentials that hold tokens.
+   */
+  publicConfig?(credential: TCredential): Record<string, ApiKeyFieldValue>;
 }
 
 export type ProviderRefreshFailureClassification = "unauthorized" | "ambiguous" | "retry_safe";

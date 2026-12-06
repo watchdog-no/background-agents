@@ -1,7 +1,10 @@
 import { z } from "zod";
 import {
   MODEL_PROVIDERS,
+  credentialFieldsSchema,
+  getModelProvider,
   modelProviderIdSchema,
+  type CredentialField,
   type SubscriptionCatalogProviderId,
 } from "../model-providers";
 
@@ -18,10 +21,46 @@ export const SUBSCRIPTION_PROVIDER_IDS = MODEL_PROVIDERS.filter(
   ...SubscriptionCatalogProviderId[],
 ];
 
+/**
+ * Providers whose session provider-auth snapshot rows are lazy: a missing row
+ * means "no explicit selection" and resolves to the default api_key (the
+ * default service account) at use time. Rows are written only for explicit
+ * selections. New subscription providers join this set rather than the eager one.
+ *
+ * Deliberate difference from the eager providers (openai, xai, anthropic), whose
+ * default key is frozen into the snapshot row at session creation: for a lazy
+ * provider an unpinned session's default credential is resolved at sandbox
+ * start, so a later change of the default moves it. Explicit pins (a pinned
+ * account or key, or a keyless subscription) are written as rows and stay frozen.
+ */
+export const LAZY_SUBSCRIPTION_PROVIDER_IDS = [
+  "google-vertex",
+] as const satisfies readonly SubscriptionCatalogProviderId[];
+
+export type LazySubscriptionProviderId = (typeof LAZY_SUBSCRIPTION_PROVIDER_IDS)[number];
+
+export function isLazySubscriptionProvider(
+  provider: string
+): provider is LazySubscriptionProviderId {
+  return (LAZY_SUBSCRIPTION_PROVIDER_IDS as readonly string[]).includes(provider);
+}
+
+/**
+ * Providers whose snapshot rows are always present (seeded by the legacy
+ * trigger/backfill): a complete snapshot must contain every one of them.
+ */
+export const EAGER_SUBSCRIPTION_PROVIDER_IDS = SUBSCRIPTION_PROVIDER_IDS.filter(
+  (provider) => !isLazySubscriptionProvider(provider)
+) as readonly SubscriptionProviderId[];
+
 export const SUBSCRIPTION_PROVIDER_DISPLAY_METADATA = {
   openai: { displayName: "OpenAI", subscriptionName: "ChatGPT" },
   xai: { displayName: "xAI", subscriptionName: "SuperGrok" },
   anthropic: { displayName: "Anthropic", subscriptionName: "Claude" },
+  "google-vertex": {
+    displayName: "Google Vertex AI",
+    subscriptionName: "Google Vertex AI keyless access",
+  },
 } as const satisfies Readonly<
   Record<SubscriptionProviderId, { displayName: string; subscriptionName: string }>
 >;
@@ -32,13 +71,17 @@ export const subscriptionProviderIdSchema = z.enum(SUBSCRIPTION_PROVIDER_IDS);
  * How a provider account is connected from Settings. Device authorization
  * polls the provider for a user-code approval; authorization code sends the
  * user to the provider's consent page and takes the code it shows back
- * (Anthropic's hosted callback displays the code for the user to paste).
+ * (Anthropic's hosted callback displays the code for the user to paste);
+ * configure is keyless: the user fills in the provider's non-secret fields and
+ * the account is saved directly, with no OAuth (`POST /model-provider-accounts`).
  */
-export type ModelProviderAccountConnectionMethod = "device_authorization" | "authorization_code";
+export type ModelProviderAccountConnectionMethod =
+  "device_authorization" | "authorization_code" | "configure";
 export const MODEL_PROVIDER_ACCOUNT_CONNECTION_METHOD = {
   openai: "device_authorization",
   xai: "device_authorization",
   anthropic: "authorization_code",
+  "google-vertex": "configure",
 } as const satisfies Readonly<Record<SubscriptionProviderId, ModelProviderAccountConnectionMethod>>;
 
 export function modelProviderAccountConnectionMethod(
@@ -49,10 +92,24 @@ export function modelProviderAccountConnectionMethod(
 
 /**
  * Providers whose stored credential never refreshes: the token is what the
- * runtime receives (a Claude setup token). Verification against the provider
- * is not offered for them.
+ * runtime receives (a Claude setup token), or there is no token at all (the
+ * keyless Vertex configuration). Verification against the provider is not
+ * offered for them.
  */
-export const STATIC_CREDENTIAL_PROVIDER_IDS: readonly SubscriptionProviderId[] = ["anthropic"];
+export const STATIC_CREDENTIAL_PROVIDER_IDS: readonly SubscriptionProviderId[] = [
+  "anthropic",
+  "google-vertex",
+];
+
+/** The non-secret fields a keyless subscription provider stores, from the catalog. */
+export function keylessSubscriptionFields(provider: SubscriptionProviderId): CredentialField[] {
+  return getModelProvider(provider)?.subscription?.fields ?? [];
+}
+
+/** Whether a subscription provider is keyless (configured with fields, no OAuth). */
+export function isKeylessSubscriptionProvider(provider: SubscriptionProviderId): boolean {
+  return MODEL_PROVIDER_ACCOUNT_CONNECTION_METHOD[provider] === "configure";
+}
 
 /** Provider account IDs use the installation's canonical 16-byte hex ID format. */
 export const MODEL_PROVIDER_ACCOUNT_ID_PATTERN = /^[0-9a-f]{32}$/;
@@ -87,6 +144,7 @@ export const modelProviderSelectionsSchema = z.strictObject({
   openai: providerAuthSelectionSchema.optional(),
   xai: providerAuthSelectionSchema.optional(),
   anthropic: providerAuthSelectionSchema.optional(),
+  "google-vertex": providerAuthSelectionSchema.optional(),
 });
 export type ModelProviderSelections = z.infer<typeof modelProviderSelectionsSchema>;
 
@@ -110,11 +168,16 @@ export const modelProviderAccountSchema = z.strictObject({
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
   archivedAt: z.number().int().nonnegative().nullable(),
+  /**
+   * The non-secret configuration of a keyless account (project, location, labels), for editing.
+   * Absent for OAuth accounts.
+   */
+  config: z.record(z.string(), z.union([z.string(), z.record(z.string(), z.string())])).optional(),
 });
 export type ModelProviderAccount = z.infer<typeof modelProviderAccountSchema>;
 
 export type ModelProviderAccountReconnectMethod =
-  "device_authorization" | "authorization_code" | "refresh_token";
+  "device_authorization" | "authorization_code" | "refresh_token" | "configure";
 
 /**
  * Canonical reconnect capability for provider accounts.
@@ -263,10 +326,20 @@ export const connectAnthropicModelProviderAccountRequestSchema = z.strictObject(
   displayName: modelProviderAccountDisplayNameSchema,
   setupToken: credentialStringSchema,
 });
+/**
+ * Keyless connect: the provider's non-secret fields (the same fields the API-key dialog renders),
+ * saved directly with no OAuth.
+ */
+export const connectGoogleVertexModelProviderAccountRequestSchema = z.strictObject({
+  provider: z.literal("google-vertex"),
+  displayName: modelProviderAccountDisplayNameSchema,
+  fields: credentialFieldsSchema(keylessSubscriptionFields("google-vertex"), "replace"),
+});
 export const connectModelProviderAccountRequestSchema = z.discriminatedUnion("provider", [
   connectOpenAIModelProviderAccountRequestSchema,
   connectXaiModelProviderAccountRequestSchema,
   connectAnthropicModelProviderAccountRequestSchema,
+  connectGoogleVertexModelProviderAccountRequestSchema,
 ]);
 export type ConnectModelProviderAccountRequest = z.infer<
   typeof connectModelProviderAccountRequestSchema
@@ -285,10 +358,16 @@ export const reconnectAnthropicModelProviderAccountRequestSchema = z.strictObjec
   provider: z.literal("anthropic"),
   setupToken: credentialStringSchema,
 });
+/** Editing a keyless account replaces its configuration. */
+export const reconnectGoogleVertexModelProviderAccountRequestSchema = z.strictObject({
+  provider: z.literal("google-vertex"),
+  fields: credentialFieldsSchema(keylessSubscriptionFields("google-vertex"), "replace"),
+});
 export const reconnectModelProviderAccountRequestSchema = z.discriminatedUnion("provider", [
   reconnectOpenAIModelProviderAccountRequestSchema,
   reconnectXaiModelProviderAccountRequestSchema,
   reconnectAnthropicModelProviderAccountRequestSchema,
+  reconnectGoogleVertexModelProviderAccountRequestSchema,
 ]);
 export type ReconnectModelProviderAccountRequest = z.infer<
   typeof reconnectModelProviderAccountRequestSchema

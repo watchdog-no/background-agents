@@ -1,4 +1,9 @@
-import type { ApiKeyFieldValue, ModelProviderId } from "@open-inspect/shared/model-providers";
+import {
+  getModelProvider,
+  type ApiKeyFieldValue,
+  type ModelProviderId,
+} from "@open-inspect/shared/model-providers";
+import { describeApiKeyFields } from "../model-providers/credential-identity";
 import { decryptProviderAccountPayload } from "../auth/provider-account-crypto";
 import { generateId } from "../auth/crypto";
 import {
@@ -248,21 +253,32 @@ function writer(db: SqlDatabase, env: StoreEnv): D1ModelProviderAccountAtomicWri
   return new D1ModelProviderAccountAtomicWriter(db, env.PROVIDER_ACCOUNTS_ENCRYPTION_KEY);
 }
 
-/** "API key", then "API key 2", ...: the first name the provider's keys do not already use. */
-async function nextDisplayName(db: SqlDatabase, provider: ModelProviderId): Promise<string> {
+/** `base`, then "base 2", ...: the first name the provider's other keys do not already use. */
+async function uniqueDisplayName(
+  db: SqlDatabase,
+  provider: ModelProviderId,
+  base: string,
+  excludeKeyId?: string
+): Promise<string> {
   const rows = await db
     .prepare(
       `SELECT display_name FROM model_provider_accounts
-       WHERE provider = ? AND auth_kind = 'api_key' AND archived_at IS NULL`
+       WHERE provider = ? AND auth_kind = 'api_key' AND archived_at IS NULL AND id != ?`
     )
-    .bind(provider)
+    .bind(provider, excludeKeyId ?? "")
     .all<{ display_name: string }>();
   const used = new Set(rows.results.map((row) => row.display_name));
-  if (!used.has(DEFAULT_API_KEY_DISPLAY_NAME)) return DEFAULT_API_KEY_DISPLAY_NAME;
+  if (!used.has(base)) return base;
   for (let n = 2; ; n++) {
-    const name = `${DEFAULT_API_KEY_DISPLAY_NAME} ${n}`;
+    const name = `${base} ${n}`;
     if (!used.has(name)) return name;
   }
+}
+
+/** The name derived from the credential itself (a service account's email), if it has one. */
+function derivedName(provider: ModelProviderId, fields: Record<string, ApiKeyFieldValue>) {
+  const definition = getModelProvider(provider);
+  return definition ? describeApiKeyFields(definition, fields).defaultName : undefined;
 }
 
 /** Overlay `patch` on `base`; an empty string clears the field. */
@@ -278,7 +294,8 @@ export function overlayApiKeyFields(
 }
 
 /**
- * Add a key: named `displayName`, or "API key" / "API key 2" / ... when omitted. The provider's
+ * Add a key: named `displayName`, else the name its credential implies (a service account's
+ * email), else "API key"; a taken default name gets " 2", " 3", ... The provider's
  * first key becomes its default API key (and its default connection when it has none).
  * Returns the new key's id.
  */
@@ -291,10 +308,17 @@ export async function createProviderApiKey(
   displayName?: string
 ): Promise<string> {
   const id = generateId(16);
+  const merged = overlayApiKeyFields({}, fields);
   await writer(db, env).createApiKeyAccount({
     id,
     provider,
-    displayName: displayName ?? (await nextDisplayName(db, provider)),
+    displayName:
+      displayName ??
+      (await uniqueDisplayName(
+        db,
+        provider,
+        derivedName(provider, merged) ?? DEFAULT_API_KEY_DISPLAY_NAME
+      )),
     actorId: actor.userId,
     payload: { kind: "api_key", fields: overlayApiKeyFields({}, fields) },
     now: Date.now(),
@@ -341,14 +365,32 @@ export async function mergeProviderApiKey(
   for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
     const stored = await readStored(db, env, provider, keyId);
     if (!stored) throw new ProviderApiKeyNotFoundError(provider);
+    const fields = overlayApiKeyFields(stored.fields, patch);
+    let name = displayName;
+    if (name === undefined) {
+      // A name still equal to the one the old credential implied (or that name plus a de-dup " N")
+      // follows the credential.
+      const oldName = derivedName(provider, stored.fields);
+      const newName = derivedName(provider, fields);
+      if (
+        oldName &&
+        newName &&
+        oldName !== newName &&
+        (stored.displayName === oldName ||
+          (stored.displayName.startsWith(`${oldName} `) &&
+            /^\d+$/.test(stored.displayName.slice(oldName.length + 1))))
+      ) {
+        name = await uniqueDisplayName(db, provider, newName, keyId);
+      }
+    }
     const replaced = await atomic.replaceApiKeyCredential({
       accountId: stored.accountId,
       provider,
       expectedCredentialVersion: stored.credentialVersion,
       actorId: actor.userId,
-      payload: { kind: "api_key", fields: overlayApiKeyFields(stored.fields, patch) },
+      payload: { kind: "api_key", fields },
       now: Date.now(),
-      displayName,
+      displayName: name,
     });
     if (replaced) return;
   }

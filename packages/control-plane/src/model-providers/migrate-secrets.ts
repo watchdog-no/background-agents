@@ -19,6 +19,7 @@ import type {
 } from "@open-inspect/shared/model-providers";
 import { decryptToken } from "../auth/crypto";
 import type { SqlDatabase } from "../db/sql-database";
+import { validateProviderFieldsStructure } from "../auth/provider-api-key-validators";
 import { PROVIDER_CREDENTIAL_ENV_VARS } from "../db/secrets-validation";
 import {
   listConfiguredApiKeyProviders,
@@ -57,8 +58,12 @@ interface ProviderTarget {
 function providerTargets(): ProviderTarget[] {
   return MODEL_PROVIDERS.flatMap((provider) => {
     if (!("apiKey" in provider)) return [];
+    // A key/value list is injected JSON-encoded under its env var, which reserves the name, but a
+    // scoped secret of that name is never a migratable value: only string fields are.
     const fields = (provider.apiKey.fields as readonly CredentialField[]).flatMap((field) =>
-      field.envVar ? [{ field, envVar: field.envVar.toUpperCase() }] : []
+      field.envVar && field.type !== "keyValueList"
+        ? [{ field, envVar: field.envVar.toUpperCase() }]
+        : []
     );
     return fields.length > 0 ? [{ provider: provider.id as ModelProviderId, fields }] : [];
   });
@@ -144,6 +149,11 @@ export function planProviderSecretMigration(
     );
     if (missingRequired) {
       plan.skipped.push({ provider: target.provider, reason: "incomplete" });
+      continue;
+    }
+    // Never turn unusable text into a stored key: the sources stay untouched for the operator to fix.
+    if (validateProviderFieldsStructure(target.provider, fields) !== null) {
+      plan.skipped.push({ provider: target.provider, reason: "invalid" });
       continue;
     }
     plan.migrate.push({ provider: target.provider, fields, sources });

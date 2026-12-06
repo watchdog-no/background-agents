@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { getProviderAuthenticationError, prepareManagedProviderEnv } from "./managed-provider-env";
 
-const API_KEY_MODES = { openai: "api_key", xai: "api_key", anthropic: "api_key" } as const;
+const API_KEY_MODES = {
+  openai: "api_key",
+  xai: "api_key",
+  anthropic: "api_key",
+  "google-vertex": "api_key",
+} as const;
 
 describe("prepareManagedProviderEnv", () => {
   it.each(["api_key", "provider_account"] as const)(
@@ -21,7 +26,12 @@ describe("prepareManagedProviderEnv", () => {
           USER_BUILD_VAR: "keep",
         },
         providerApiKeyEnv: { openai: { OPENAI_API_KEY: "selected" } },
-        providerAuthModes: { openai: mode, xai: "api_key", anthropic: "api_key" },
+        providerAuthModes: {
+          openai: mode,
+          xai: "api_key",
+          anthropic: "api_key",
+          "google-vertex": "api_key",
+        },
       });
       expect(result).toEqual(
         mode === "api_key"
@@ -37,7 +47,12 @@ describe("prepareManagedProviderEnv", () => {
         harness: "opencode",
         exposedSecrets: { USER_BUILD_VAR: "keep" },
         brokerSecrets: {},
-        providerAuthModes: { openai: "api_key", xai: "provider_account", anthropic: "api_key" },
+        providerAuthModes: {
+          openai: "api_key",
+          xai: "provider_account",
+          anthropic: "api_key",
+          "google-vertex": "api_key",
+        },
         providerApiKeyEnv: {
           anthropic: { ANTHROPIC_API_KEY: "anthropic-key" },
           xai: { XAI_API_KEY: "stale" },
@@ -91,6 +106,7 @@ describe("prepareManagedProviderEnv", () => {
           openai: "provider_account",
           xai: "provider_account",
           anthropic: "provider_account",
+          "google-vertex": "api_key",
         },
       })
     ).toEqual({
@@ -99,5 +115,93 @@ describe("prepareManagedProviderEnv", () => {
       XAI_OAUTH_MANAGED: "1",
       ANTHROPIC_OAUTH_MANAGED: "1",
     });
+  });
+});
+
+describe("google-vertex managed env", () => {
+  const modes = (vertex: "api_key" | "provider_account" | "legacy_scoped_oauth") =>
+    ({ ...API_KEY_MODES, "google-vertex": vertex }) as const;
+
+  it("never lets user secrets define the reserved Vertex names", () => {
+    const env = prepareManagedProviderEnv({
+      exposedSecrets: {
+        GOOGLE_VERTEX_PROJECT: "leaked",
+        google_vertex_location: "leaked",
+        GOOGLE_VERTEX_LABELS_JSON: "{}",
+        GOOGLE_VERTEX_CREDENTIALS_JSON: "{}",
+        KEEP: "1",
+      },
+      brokerSecrets: {},
+      providerAuthModes: modes("api_key"),
+    });
+    expect(env).toEqual({ KEEP: "1" });
+  });
+  const KEYLESS_ENV = { GOOGLE_VERTEX_PROJECT: "adc", GOOGLE_VERTEX_LOCATION: "global" };
+
+  it("folds the keyless configuration in provider_account mode and marks the provider managed", () => {
+    expect(
+      prepareManagedProviderEnv({
+        exposedSecrets: { USER_BUILD_VAR: "keep", GOOGLE_VERTEX_CREDENTIALS_JSON: "stale" },
+        brokerSecrets: {},
+        providerAuthModes: modes("provider_account"),
+        providerAccountEnv: { "google-vertex": KEYLESS_ENV },
+      })
+    ).toEqual({ USER_BUILD_VAR: "keep", ...KEYLESS_ENV, GOOGLE_VERTEX_ADC_MANAGED: "1" });
+  });
+
+  it("does not fold the keyless configuration in api_key mode", () => {
+    expect(
+      prepareManagedProviderEnv({
+        exposedSecrets: {},
+        brokerSecrets: {},
+        providerAuthModes: modes("api_key"),
+        providerAccountEnv: { "google-vertex": KEYLESS_ENV },
+        providerApiKeyEnv: {
+          "google-vertex": { GOOGLE_VERTEX_CREDENTIALS_JSON: "{}", GOOGLE_VERTEX_PROJECT: "sa" },
+        },
+      })
+    ).toEqual({ GOOGLE_VERTEX_CREDENTIALS_JSON: "{}", GOOGLE_VERTEX_PROJECT: "sa" });
+  });
+
+  it("skips the stored service account in provider_account mode", () => {
+    expect(
+      prepareManagedProviderEnv({
+        exposedSecrets: {},
+        brokerSecrets: {},
+        providerAuthModes: modes("provider_account"),
+        providerAccountEnv: { "google-vertex": KEYLESS_ENV },
+        providerApiKeyEnv: { "google-vertex": { GOOGLE_VERTEX_CREDENTIALS_JSON: "{}" } },
+      })
+    ).not.toHaveProperty("GOOGLE_VERTEX_CREDENTIALS_JSON");
+  });
+
+  it("is not managed in provider_account mode without a configuration", () => {
+    expect(
+      prepareManagedProviderEnv({
+        exposedSecrets: {},
+        brokerSecrets: {},
+        providerAuthModes: modes("provider_account"),
+      })
+    ).toEqual({});
+  });
+
+  it("filters a spoofed managed marker out of user secrets", () => {
+    expect(
+      prepareManagedProviderEnv({
+        exposedSecrets: { GOOGLE_VERTEX_ADC_MANAGED: "1" },
+        brokerSecrets: {},
+        providerAuthModes: modes("api_key"),
+      })
+    ).toEqual({});
+  });
+
+  it("requires the marker in provider_account mode and the service account JSON in api_key mode", () => {
+    const issue = (mode: "api_key" | "provider_account", env: Record<string, string>) =>
+      getProviderAuthenticationError("google-vertex/gemini-4-hydrogen", env, modes(mode));
+    expect(issue("api_key", {})?.provider).toBe("google-vertex");
+    expect(issue("api_key", { GOOGLE_VERTEX_CREDENTIALS_JSON: "{}" })).toBeNull();
+    expect(issue("api_key", { GOOGLE_VERTEX_ADC_MANAGED: "1" })).not.toBeNull();
+    expect(issue("provider_account", { GOOGLE_VERTEX_ADC_MANAGED: "1" })).toBeNull();
+    expect(issue("provider_account", { GOOGLE_VERTEX_CREDENTIALS_JSON: "{}" })).not.toBeNull();
   });
 });

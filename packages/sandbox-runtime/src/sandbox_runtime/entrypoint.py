@@ -38,6 +38,7 @@ from .repository_sync import RepositorySynchronizer
 from .runtime_config import RuntimeConfig
 from .supervisor import SandboxSupervisor
 from .tunnel_environment import TunnelEnvironment
+from .vertex_provider import prepare_credentials
 from .web_terminal import WebTerminal
 
 if TYPE_CHECKING:
@@ -148,6 +149,9 @@ def build_supervisor(shutdown_event: asyncio.Event) -> SandboxSupervisor:
         sandbox_id=config.sandbox_id,
         session_id=str(config.session_config.get("session_id", "")),
     )
+    # Every child the supervisor spawns copies this environment, so the
+    # service-account key leaves it here, once, for every harness.
+    prepare_credentials(os.environ, resolve_opencode_global_config_dir(), log=log)
     warnings = BootEventLog(log)
     repository_boot = RepositoryBoot(
         config.repository_config(),

@@ -440,6 +440,7 @@ describe("provider account sandbox broker route", () => {
         },
         { provider: "xai", authMode: "api_key", selectionSource: "api_key_fallback" },
         { provider: "anthropic", authMode: "api_key", selectionSource: "api_key_fallback" },
+        { provider: "google-vertex", authMode: "api_key", selectionSource: "api_key_fallback" },
       ],
     });
     const sandboxToken = "provider-broker-success-token";
@@ -468,5 +469,149 @@ describe("provider account sandbox broker route", () => {
       }
     );
     expect(legacyBypass.status).toBe(409);
+  });
+});
+
+describe("keyless Google Vertex AI account (application default credentials)", () => {
+  beforeEach(cleanD1TablesWithoutProviders);
+  afterEach(cleanD1TablesWithoutProviders);
+
+  const FIELDS = { project: "adc-project", location: "europe-west4", labels: { team: "platform" } };
+
+  async function connect(fields: Record<string, unknown> = FIELDS, displayName = "Keyless Vertex") {
+    return managementFetch("/model-provider-accounts", {
+      method: "POST",
+      body: { provider: "google-vertex", displayName, fields },
+    });
+  }
+
+  it("saves the non-secret configuration directly, with no OAuth, and returns it for editing", async () => {
+    const created = await connect();
+    expect(created.status).toBe(201);
+    expectPrivateNoStore(created);
+    const body = await created.json<{
+      account: { id: string; provider: string; status: string; config: unknown };
+    }>();
+    expect(body.account).toMatchObject({
+      provider: "google-vertex",
+      status: "active",
+      config: FIELDS,
+    });
+
+    // It is a subscription account: it appears in the list and becomes the provider's first default.
+    const list = await managementFetch("/model-provider-accounts?provider=google-vertex");
+    await expect(list.json()).resolves.toMatchObject({
+      accounts: [{ id: body.account.id, config: FIELDS }],
+    });
+    await expect(
+      managementFetch("/model-provider-account-defaults").then((r) => r.json())
+    ).resolves.toMatchObject({
+      defaults: [{ provider: "google-vertex", providerAccountId: body.account.id }],
+    });
+
+    const fetched = await managementFetch(`/model-provider-accounts/${body.account.id}`);
+    await expect(fetched.json()).resolves.toMatchObject({ account: { config: FIELDS } });
+    const renamed = await managementFetch(`/model-provider-accounts/${body.account.id}`, {
+      method: "PATCH",
+      body: { displayName: "Renamed" },
+    });
+    await expect(renamed.json()).resolves.toMatchObject({
+      account: { displayName: "Renamed", config: FIELDS },
+    });
+  });
+
+  it("counts as a connected subscription, not as an API key, in the provider status", async () => {
+    await connect();
+    const statuses = await managementFetch("/model-providers").then((r) =>
+      r.json<{ providers: Array<{ id: string; subscription: unknown; apiKey: unknown }> }>()
+    );
+    const vertex = statuses.providers.find((p) => p.id === "google-vertex");
+    expect(vertex?.subscription).toEqual({ connected: true, accounts: 1 });
+    expect(vertex?.apiKey).toMatchObject({ configured: false });
+  });
+
+  it("stores the configuration encrypted, and nothing secret", async () => {
+    const created = await connect({ project: "adc-project" });
+    const { account } = await created.json<{ account: { id: string } }>();
+    const row = await env.DB.prepare(
+      "SELECT encrypted_payload FROM model_provider_account_credentials WHERE provider_account_id = ?"
+    )
+      .bind(account.id)
+      .first<{ encrypted_payload: string }>();
+    expect(row?.encrypted_payload).not.toContain("adc-project");
+    const state = await new ProviderCredentialStore(
+      env.DB,
+      env.PROVIDER_ACCOUNTS_ENCRYPTION_KEY!
+    ).readCredentialState(account.id, "google-vertex");
+    expect(state?.payload).toEqual({
+      kind: "application_default_credentials",
+      fields: { project: "adc-project" },
+    });
+    expect(state?.accessTokenExpiresAt).toBeNull();
+  });
+
+  it("replaces the configuration on reconnect (edit) and rejects verification", async () => {
+    const { account } = await (await connect()).json<{ account: { id: string } }>();
+    const edited = await managementFetch(`/model-provider-accounts/${account.id}/reconnect`, {
+      method: "POST",
+      body: { provider: "google-vertex", fields: { project: "other-project", location: "global" } },
+    });
+    expect(edited.status).toBe(200);
+    await expect(edited.json()).resolves.toMatchObject({
+      account: { config: { project: "other-project", location: "global" } },
+    });
+
+    const verify = await managementFetch(`/model-provider-accounts/${account.id}/verify`, {
+      method: "POST",
+    });
+    expect(verify.status).toBe(409);
+  });
+
+  it("rejects a secret field, an invalid label, a missing project and an unsafe location", async () => {
+    expect((await connect({ project: "p-123", serviceAccountJson: "{}" })).status).toBe(400);
+    expect((await connect({ project: "adc-project", labels: { Team: "x" } })).status).toBe(400);
+    expect((await connect({ location: "global" })).status).toBe(400);
+    expect((await connect({ project: "adc-project", location: "evil.com/x" })).status).toBe(400);
+  });
+
+  it("delivers no credential to the sandbox on either runtime route", async () => {
+    const { account } = await (await connect()).json<{ account: { id: string } }>();
+    const sessionName = `keyless-vertex-${Date.now()}`;
+    const { stub } = await initNamedSession(sessionName, {
+      providerAuth: [
+        { provider: "openai", authMode: "api_key", selectionSource: "explicit" },
+        { provider: "xai", authMode: "api_key", selectionSource: "explicit" },
+        { provider: "anthropic", authMode: "api_key", selectionSource: "explicit" },
+        {
+          provider: "google-vertex",
+          authMode: "provider_account",
+          providerAccountId: account.id,
+          selectionSource: "explicit",
+        },
+      ],
+    });
+    await seedSandboxAuth(stub, { authToken: "keyless-token", sandboxId: "sandbox-keyless" });
+    for (const route of ["access-token", "runtime-credential"]) {
+      const response = await SELF.fetch(
+        `https://test.local/sessions/${sessionName}/provider-auth/google-vertex/${route}`,
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer keyless-token", "X-Sandbox-ID": "sandbox-keyless" },
+        }
+      );
+      expect(response.status).toBe(409);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(await response.text()).toContain("keyless");
+    }
+  });
+
+  it("can be pinned as a session or integration selection like any subscription account", async () => {
+    const { account } = await (await connect()).json<{ account: { id: string } }>();
+    await managementFetch("/model-provider-account-defaults/google-vertex", { method: "DELETE" });
+    const set = await managementFetch("/model-provider-account-defaults/google-vertex", {
+      method: "PUT",
+      body: { providerAccountId: account.id },
+    });
+    expect(set.status).toBe(200);
   });
 });

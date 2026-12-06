@@ -227,6 +227,20 @@ Runs on OpenCode only. Opt-in group. Credential: a DeepSeek API key connected un
 | `deepseek/deepseek-flash`  | DeepSeek V4.1 Flash | Not supported     | N/A            |
 | `deepseek/deepseek-v4-pro` | DeepSeek V4 Pro     | Not supported     | N/A            |
 
+### Google Vertex AI
+
+Runs on OpenCode only. Opt-in group. Credential: a Google Vertex AI service account, or keyless access (application default credentials supplied by the sandbox), connected under Settings › Model Providers. See [Google Vertex AI](/models/google-vertex) for setup.
+
+| Model ID                                  | Display name               | Reasoning efforts                   | Default effort |
+| ----------------------------------------- | -------------------------- | ----------------------------------- | -------------- |
+| `google-vertex/claude-haiku-5-5@default`  | Claude Haiku 5.5 (Vertex)  | none, low, medium, high, xhigh, max | high           |
+| `google-vertex/claude-sonnet-5-5@default` | Claude Sonnet 5.5 (Vertex) | low, medium, high, xhigh, max       | high           |
+| `google-vertex/claude-opus-5-5@default`   | Claude Opus 5.5 (Vertex)   | low, medium, high, xhigh, max       | high           |
+| `google-vertex/claude-fable-5-2@default`  | Claude Fable 5.2 (Vertex)  | low, medium, high, xhigh, max       | high           |
+| `google-vertex/gemini-4-carbon`           | Gemini 4 Carbon            | low, medium, high                   | high           |
+| `google-vertex/gemini-4-neon`             | Gemini 4 Neon              | low, medium, high, xhigh            | high           |
+| `google-vertex/gemini-4-hydrogen`         | Gemini 4 Hydrogen          | low, medium, high, xhigh            | medium         |
+
 ## The same model behind several gateways
 
 Some models appear more than once because they are reachable through more than one provider, each billed differently. `opencode-go/grok-4.6` and `xai/grok-4.6` are the same Grok model behind two gateways. The same goes for `opencode-go/grok-4.7` and `xai/grok-4.7`, `opencode-go/gpt-6-luna` and `openai/gpt-6-luna`, and `opencode-go/claude-haiku-5-5` and `anthropic/claude-haiku-5-5`. `opencode-go/glm-5.2`, `opencode/glm-5.2`, and `zai-coding-plan/glm-5.2` are the same GLM model behind three. `opencode/gemini-4-argon` and `opencode-go/gemini-4-argon` are the same Gemini model on Zen and Go: one `OPENCODE_API_KEY` serves both, billed per token on Zen and against the subscription allowance on Go. Pick the entry whose billing you want.

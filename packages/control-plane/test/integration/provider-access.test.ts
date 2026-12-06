@@ -48,6 +48,7 @@ async function fixture() {
       },
       { provider: "xai", authMode: "api_key", selectionSource: "explicit" },
       { provider: "anthropic", authMode: "api_key", selectionSource: "explicit" },
+      { provider: "google-vertex", authMode: "api_key", selectionSource: "explicit" },
     ],
   });
   await seedSandboxAuth(stub, { authToken: "sandbox-secret", sandboxId: "sandbox-connected" });

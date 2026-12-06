@@ -42,6 +42,11 @@ function anthropicSessionAuth() {
       providerAccountId: ANTHROPIC_ACCOUNT_ID,
       selectionSource: "explicit",
     },
+    {
+      provider: "google-vertex" as const,
+      authMode: "api_key" as const,
+      selectionSource: "explicit",
+    },
   ];
 }
 
@@ -159,6 +164,7 @@ describe("stored provider secret delivery", () => {
         },
         { provider: "xai", authMode: "api_key", selectionSource: "explicit" },
         { provider: "anthropic", authMode: "api_key", selectionSource: "explicit" },
+        { provider: "google-vertex", authMode: "api_key", selectionSource: "explicit" },
       ],
     });
     await seedSandboxAuth(stub, { authToken: "sandbox-token", sandboxId: "sandbox-1" });

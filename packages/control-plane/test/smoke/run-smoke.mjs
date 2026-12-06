@@ -13,11 +13,16 @@
  * route the web app's Model Providers settings use: sessions refuse a model
  * whose provider is not connected.
  *
+ * The Owner also stores a generated Google Vertex service account (a locally
+ * generated RSA key, never a real credential; the save-time check is offline, so
+ * no Google call is made) and configures then removes a keyless Vertex account.
+ *
  * Reads CONTROL_PLANE_URL, FAKE_MODAL_URL, SERVICE_AUTH_SECRET_SLACK_BOT,
  * SERVICE_AUTH_SECRET_WEB, and SMOKE_OWNER_COOKIE (the Owner's login, from
  * `seed-owner-session.ts`).
  */
 
+import { generateKeyPairSync } from "node:crypto";
 import { buildServiceAuthHeaders } from "@open-inspect/shared/service-auth";
 import { WebSocket } from "ws";
 
@@ -124,6 +129,137 @@ async function connectNoopProvider() {
   if (response.status !== 201) fail(`connecting noop returned ${response.status}`, result);
   if (!result?.keyId) fail("connecting noop returned no keyId", result);
   pass(`noop provider connected by the Owner: key ${result.keyId}`);
+}
+
+/** An Owner request: a browser login forwarded by the web service. */
+async function ownerFetch(path, { method = "GET", body } = {}) {
+  const url = `${CONTROL_PLANE_URL}${path}`;
+  const serialized = body === undefined ? undefined : JSON.stringify(body);
+  const authHeaders = await buildServiceAuthHeaders({
+    service: "web",
+    secret: WEB_SERVICE_SECRET,
+    method,
+    url,
+    body: serialized,
+  });
+  const response = await fetch(url, {
+    method,
+    headers: {
+      ...authHeaders,
+      Cookie: OWNER_COOKIE,
+      ...(serialized === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    body: serialized,
+  });
+  const text = await response.text();
+  let parsed = null;
+  try {
+    parsed = text ? JSON.parse(text) : null;
+  } catch {
+    parsed = text;
+  }
+  return { status: response.status, body: parsed };
+}
+
+async function vertexStatus() {
+  const { status, body } = await ownerFetch("/model-providers");
+  if (status !== 200) fail(`GET /model-providers returned ${status}`, body);
+  const vertex = body?.providers?.find((provider) => provider.id === "google-vertex");
+  if (!vertex) fail("google-vertex is missing from the provider status", body);
+  return vertex;
+}
+
+/** A service account key file with a throwaway RSA key: well-formed, authorizes nothing. */
+function fakeServiceAccountJson() {
+  const { privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  });
+  return JSON.stringify({
+    type: "service_account",
+    project_id: "compose-smoke-project",
+    private_key_id: "0123456789abcdef0123456789abcdef01234567",
+    private_key: privateKey,
+    client_email: "compose-smoke@compose-smoke-project.iam.gserviceaccount.com",
+  });
+}
+
+/**
+ * Store a Vertex service account and read the status back. Only the offline
+ * structural check runs on save; the provider check is a separate verify route
+ * the smoke never calls, so nothing here reaches Google.
+ */
+async function connectVertexServiceAccount() {
+  const { status, body } = await ownerFetch("/model-providers/google-vertex/api-keys", {
+    method: "POST",
+    body: {
+      fields: {
+        serviceAccountJson: fakeServiceAccountJson(),
+        project: "compose-smoke-project",
+        location: "global",
+        labels: { team: "compose-smoke" },
+      },
+    },
+  });
+  if (status !== 201) fail(`storing the Vertex service account returned ${status}`, body);
+  if (!body?.keyId) fail("storing the Vertex service account returned no keyId", body);
+  const vertex = await vertexStatus();
+  if (!vertex.apiKey?.configured) fail("Vertex does not show a configured service account", vertex);
+  if (JSON.stringify(vertex).includes("PRIVATE KEY")) fail("the status leaks the private key");
+  const storedKey = vertex.apiKey.keys?.find((key) => key.id === body.keyId);
+  if (storedKey?.displayName !== "compose-smoke@compose-smoke-project") {
+    fail("the Vertex service account is not named from its email", storedKey);
+  }
+  const keyStatus = storedKey.fields?.serviceAccountJson;
+  if (keyStatus?.keyId !== "0123456789abcdef0123456789abcdef01234567" || "last4" in keyStatus) {
+    fail("the Vertex service account is not identified by its private_key_id", keyStatus);
+  }
+  pass(`Vertex service account stored and configured: key ${body.keyId}`);
+
+  // A key that is not a service account is refused at save time, offline.
+  const refused = await ownerFetch("/model-providers/google-vertex/api-keys", {
+    method: "POST",
+    body: {
+      fields: {
+        serviceAccountJson: JSON.stringify({ type: "external_account" }),
+        project: "compose-smoke-project",
+      },
+    },
+  });
+  if (refused.status !== 400) fail(`an external account returned ${refused.status}`, refused.body);
+  pass("a non-service-account key is refused at save time");
+}
+
+/** Configure the keyless Vertex account, see it in the status, then remove it. */
+async function exerciseKeylessVertex() {
+  const created = await ownerFetch("/model-provider-accounts", {
+    method: "POST",
+    body: {
+      provider: "google-vertex",
+      displayName: "Compose smoke keyless",
+      fields: { project: "compose-smoke-project", location: "global" },
+    },
+  });
+  if (created.status !== 201)
+    fail(`configuring keyless Vertex returned ${created.status}`, created.body);
+  const accountId = created.body?.account?.id;
+  if (!accountId) fail("configuring keyless Vertex returned no account id", created.body);
+  if (created.body.account.config?.project !== "compose-smoke-project") {
+    fail("the keyless account does not echo its project", created.body);
+  }
+  const connected = await vertexStatus();
+  if (!connected.subscription?.connected)
+    fail("keyless Vertex is not shown as connected", connected);
+  pass(`keyless Vertex configured: account ${accountId}`);
+
+  const removed = await ownerFetch(`/model-provider-accounts/${accountId}`, { method: "DELETE" });
+  if (removed.status !== 204)
+    fail(`removing keyless Vertex returned ${removed.status}`, removed.body);
+  const after = await vertexStatus();
+  if (after.subscription?.connected) fail("keyless Vertex is still connected after removal", after);
+  if (!after.apiKey?.configured) fail("removing keyless Vertex dropped the service account", after);
+  pass("keyless Vertex removed; the service account is untouched");
 }
 
 async function createSession() {
@@ -292,6 +428,8 @@ async function main() {
   await health();
 
   await connectNoopProvider();
+  await connectVertexServiceAccount();
+  await exerciseKeylessVertex();
   const sessionId = await createSession();
   await attachmentRoundTrip(sessionId);
   const token = await mintWsToken(sessionId);

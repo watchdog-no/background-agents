@@ -215,3 +215,19 @@ DeepSeek models require `DEEPSEEK_API_KEY` as a global or repository secret.
 | -------------------------- | ------------------- | ------------ | ----------------- | -------------- |
 | `deepseek/deepseek-flash`  | DeepSeek V4.1 Flash | Fast model   | Not supported     | N/A            |
 | `deepseek/deepseek-v4-pro` | DeepSeek V4 Pro     | Most capable | Not supported     | N/A            |
+
+## Google Vertex AI
+
+Runs on OpenCode only. Opt-in group. Credential: a Google Vertex AI service account, or keyless
+access (application default credentials supplied by the sandbox), connected under Settings > Model
+Providers. Setup guide: <https://docs.backgroundagents.dev/models/google-vertex>.
+
+| Model ID                                  | Display name               | Description                                      | Reasoning efforts                   | Default effort |
+| ----------------------------------------- | -------------------------- | ------------------------------------------------ | ----------------------------------- | -------------- |
+| `google-vertex/claude-haiku-5-5@default`  | Claude Haiku 5.5 (Vertex)  | Fast and efficient, on Google Vertex AI          | none, low, medium, high, xhigh, max | high           |
+| `google-vertex/claude-sonnet-5-5@default` | Claude Sonnet 5.5 (Vertex) | Balanced and intelligent, on Google Vertex AI    | low, medium, high, xhigh, max       | high           |
+| `google-vertex/claude-opus-5-5@default`   | Claude Opus 5.5 (Vertex)   | Long-running agentic coding, on Google Vertex AI | low, medium, high, xhigh, max       | high           |
+| `google-vertex/claude-fable-5-2@default`  | Claude Fable 5.2 (Vertex)  | Most capable Claude, on Google Vertex AI         | low, medium, high, xhigh, max       | high           |
+| `google-vertex/gemini-4-carbon`           | Gemini 4 Carbon            | Most capable Gemini, on Google Vertex AI         | low, medium, high                   | high           |
+| `google-vertex/gemini-4-neon`             | Gemini 4 Neon              | Balanced Gemini, on Google Vertex AI             | low, medium, high, xhigh            | high           |
+| `google-vertex/gemini-4-hydrogen`         | Gemini 4 Hydrogen          | Cheapest Gemini, on Google Vertex AI             | low, medium, high, xhigh            | medium         |

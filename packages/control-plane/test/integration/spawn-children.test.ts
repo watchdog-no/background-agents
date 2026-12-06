@@ -38,6 +38,8 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
     reasoningEffort?: string | null;
     ownerTeamId?: string | null;
     visibility?: "team" | "workspace" | "private";
+    /** Give the parent an explicit google-vertex snapshot row (lazy provider). */
+    vertexAuth?: boolean;
   }) {
     const parentName = `parent-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const store = new SessionIndexStore(env.DB);
@@ -64,6 +66,15 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
         { provider: "openai", authMode: "legacy_scoped_oauth", selectionSource: "legacy_fallback" },
         { provider: "xai", authMode: "legacy_scoped_oauth", selectionSource: "legacy_fallback" },
         { provider: "anthropic", authMode: "api_key", selectionSource: "api_key_fallback" },
+        ...(opts?.vertexAuth
+          ? [
+              {
+                provider: "google-vertex" as const,
+                authMode: "api_key" as const,
+                selectionSource: "explicit",
+              },
+            ]
+          : []),
       ],
       createdAt: now,
       updatedAt: now,
@@ -554,6 +565,36 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
     expect(child?.automationId).toBe("automation-1");
     expect(child?.automationRunId).toBe("run-1");
   });
+
+  it.each([
+    { vertexAuth: false, expected: null },
+    {
+      vertexAuth: true,
+      expected: { authMode: "api_key", selectionSource: "explicit" },
+    },
+  ])(
+    "inherits a lazy google-vertex row only when the parent has one (vertexAuth=$vertexAuth)",
+    async ({ vertexAuth, expected }) => {
+      const { parentName, sandboxToken, store } = await setupParent({ vertexAuth });
+      const res = await SELF.fetch(`https://test.local/sessions/${parentName}/children`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sandboxToken}` },
+        body: JSON.stringify({ title: "Child", prompt: "Inherit provider auth" }),
+      });
+      expect(res.status).toBe(201);
+      const { sessionId } = await res.json<{ sessionId: string }>();
+      const row = await store.getProviderAuthForProvider(sessionId, "google-vertex");
+      if (expected === null) {
+        expect(row).toBeNull();
+      } else {
+        expect(row).toMatchObject({ ...expected, inheritedFromSessionId: parentName });
+      }
+      // The eager providers are always inherited.
+      await expect(store.getCompleteProviderAuth(sessionId)).resolves.toHaveLength(
+        expected === null ? 3 : 4
+      );
+    }
+  );
 
   it("persists environment provenance for spawned children", async () => {
     const { parentName, sandboxToken, store } = await setupParent({

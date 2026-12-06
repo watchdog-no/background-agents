@@ -19,7 +19,7 @@ import { assertD1QueryParameterLimit, MAX_D1_QUERY_PARAMETERS } from "./query-li
 import type { TeamsEnforcementMode } from "../authorization/teams-enforcement";
 import {
   sessionModelProviderAuthSchema,
-  SUBSCRIPTION_PROVIDER_IDS,
+  EAGER_SUBSCRIPTION_PROVIDER_IDS,
 } from "@open-inspect/shared/types/provider-accounts";
 import type { Pinned } from "../session/pinned";
 import type { SessionSkillManifestInput } from "../session/skill-resolution";
@@ -231,12 +231,13 @@ function toProviderAuth(row: SessionModelProviderAuthRow): SessionModelProviderA
   };
 }
 
+/**
+ * Eager providers must all be present; lazy providers (google-vertex) may be
+ * absent, which means no explicit selection.
+ */
 function isCompleteProviderAuth(providerAuth: readonly SessionModelProviderAuthInput[]): boolean {
-  return (
-    providerAuth.length === SUBSCRIPTION_PROVIDER_IDS.length &&
-    SUBSCRIPTION_PROVIDER_IDS.every((provider) =>
-      providerAuth.some((auth) => auth.provider === provider)
-    )
+  return EAGER_SUBSCRIPTION_PROVIDER_IDS.every((provider) =>
+    providerAuth.some((auth) => auth.provider === provider)
   );
 }
 
@@ -291,7 +292,9 @@ export class SessionIndexStore {
       providers.add(auth.provider);
     }
     if (session.providerAuth && !isCompleteProviderAuth(session.providerAuth)) {
-      throw new Error("Session provider auth snapshot must include every subscription provider");
+      throw new Error(
+        "Session provider auth snapshot must include every eager subscription provider"
+      );
     }
 
     const sessionStmt = this.db

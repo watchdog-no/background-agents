@@ -151,6 +151,11 @@ describe("useProviderAccounts", () => {
       { provider: "openai", displayName: "OpenAI", subscriptionName: "ChatGPT" },
       { provider: "xai", displayName: "xAI", subscriptionName: "SuperGrok" },
       { provider: "anthropic", displayName: "Anthropic", subscriptionName: "Claude" },
+      {
+        provider: "google-vertex",
+        displayName: "Google Vertex AI",
+        subscriptionName: "Google Vertex AI keyless access",
+      },
     ]);
     expect(browserApiFetch).toHaveBeenCalledTimes(2);
     expect(browserApiFetch).not.toHaveBeenCalledWith("/api/model-subscription-providers");

@@ -23,6 +23,9 @@ import {
 } from "../sandbox/managed-provider-env";
 import {
   SUBSCRIPTION_PROVIDER_DISPLAY_METADATA,
+  SUBSCRIPTION_PROVIDER_IDS,
+  LAZY_SUBSCRIPTION_PROVIDER_IDS,
+  isKeylessSubscriptionProvider,
   type SessionProviderAuthMode,
   type SubscriptionProviderId,
 } from "@open-inspect/shared/types/provider-accounts";
@@ -30,6 +33,9 @@ import { listConfiguredApiKeyProviders, readProviderApiKey } from "../db/provide
 import { getModelProvider, type ModelProviderId } from "@open-inspect/shared/model-providers";
 import type { Env } from "../types";
 import { ModelProviderAccountStore } from "../db/model-provider-accounts";
+import { ProviderCredentialStore } from "../db/provider-account-credentials";
+import { modelProviderAccountAdapterRegistry } from "../auth/model-provider-account-default-adapters";
+import { credentialFieldsToEnv } from "../model-providers/credential-env";
 import type { SqlDatabase } from "../db/sql-database";
 import type { Logger } from "../logger";
 import { resolvePublicSessionId } from "./public-session-id";
@@ -164,9 +170,16 @@ export class UserEnvResolver {
     const indexedSession = await indexStore.get(sessionId);
     if (!indexedSession) throw new Error("Session index row not found");
     const providerAuth = await indexStore.getCompleteProviderAuth(sessionId);
-    const providerAuthModes = Object.fromEntries(
-      providerAuth.map(({ provider, authMode }) => [provider, authMode])
-    ) as Record<SubscriptionProviderId, SessionProviderAuthMode>;
+    // A lazy provider with no snapshot row has no explicit selection: the default api_key,
+    // resolved now (at sandbox start). A later default change therefore moves an unpinned
+    // session, unlike the eager providers whose default key is frozen into the row.
+    // Explicit pins are rows and stay frozen.
+    const providerAuthModes = {
+      ...Object.fromEntries(
+        LAZY_SUBSCRIPTION_PROVIDER_IDS.map((provider) => [provider, "api_key"])
+      ),
+      ...Object.fromEntries(providerAuth.map(({ provider, authMode }) => [provider, authMode])),
+    } as Record<SubscriptionProviderId, SessionProviderAuthMode>;
     const providerAccountIds = Object.fromEntries(
       providerAuth.flatMap((auth) =>
         "providerAccountId" in auth && auth.providerAccountId
@@ -245,6 +258,7 @@ export class UserEnvResolver {
         apiKeyIds,
         session.model
       ),
+      providerAccountEnv: await this.loadProviderAccountEnv(providerAuthModes, providerAccountIds),
     });
     return { sandboxEnv, providerAuthModes, providerAccountIds, apiKeyIds };
   }
@@ -297,14 +311,53 @@ export class UserEnvResolver {
         continue;
       }
       if (!stored) continue;
-      const values: Record<string, string> = {};
-      for (const field of definition.apiKey.fields) {
-        const value = stored.fields[field.name];
-        if (field.envVar && typeof value === "string" && value !== "") {
-          values[field.envVar] = value;
-        }
-      }
+      const values = credentialFieldsToEnv(definition.apiKey.fields, stored.fields);
       if (Object.keys(values).length > 0) result[provider] = values;
+    }
+    return result;
+  }
+
+  /**
+   * Env vars from the connected account of each keyless provider in provider_account mode (Google
+   * Vertex AI with Application Default Credentials): its non-secret configuration, by the
+   * provider's catalog `envVar`s. There is no token, so nothing secret is read or injected. An
+   * account that cannot be read contributes nothing, and the session then reports the provider as
+   * unauthenticated.
+   */
+  private async loadProviderAccountEnv(
+    providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>,
+    providerAccountIds: Partial<Record<SubscriptionProviderId, string>>
+  ): Promise<Partial<Record<ModelProviderId, Record<string, string>>>> {
+    const result: Partial<Record<ModelProviderId, Record<string, string>>> = {};
+    const credentials = new ProviderCredentialStore(
+      this.db,
+      this.env.PROVIDER_ACCOUNTS_ENCRYPTION_KEY
+    );
+    for (const provider of SUBSCRIPTION_PROVIDER_IDS) {
+      const accountId = providerAccountIds[provider];
+      if (
+        !isKeylessSubscriptionProvider(provider) ||
+        providerAuthModes[provider] !== "provider_account" ||
+        !accountId
+      ) {
+        continue;
+      }
+      const adapter = modelProviderAccountAdapterRegistry.get(provider);
+      const fields = getModelProvider(provider)?.subscription?.fields;
+      if (!adapter?.publicConfig || !fields) continue;
+      try {
+        const state = await credentials.readCredentialState(accountId, provider);
+        if (!state) continue;
+        const credential = adapter.parseCredential(state.payload, state.credentialSchemaVersion);
+        const values = credentialFieldsToEnv(fields, adapter.publicConfig(credential));
+        if (Object.keys(values).length > 0) result[provider] = values;
+      } catch (error) {
+        this.log.error("provider_account.config_unreadable", {
+          provider,
+          provider_account_id: accountId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
     return result;
   }

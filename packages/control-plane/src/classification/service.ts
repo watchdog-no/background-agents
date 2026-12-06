@@ -14,7 +14,13 @@ import {
   type ClassificationProviderId,
   type ClassifyErrorCode,
 } from "@open-inspect/shared/classification";
-import { getModelProvider, type ModelProviderId } from "@open-inspect/shared/model-providers";
+import {
+  apiKeyCredentialName,
+  getModelProvider,
+  withIndefiniteArticle,
+  type ApiKeyFieldValue,
+  type ModelProviderId,
+} from "@open-inspect/shared/model-providers";
 import {
   extractProviderAndModel,
   getValidModelOrReplacement,
@@ -74,16 +80,19 @@ function failure(
 }
 
 /**
- * The API key a classification call uses. An API-key pin with an account in the integration's
- * `providerSelections` uses that key, and fails if it is gone. Anything else, including a
- * subscription pin (classification cannot use subscriptions), uses the provider's default key.
+ * The credential a classification call uses: every field of the stored API key (a service account
+ * has several). An API-key pin with an account in the integration's `providerSelections` uses that
+ * key, and fails if it is gone. Anything else, including a subscription pin (classification cannot
+ * use subscriptions), uses the provider's default key.
  */
-async function resolveApiKey(
+async function resolveCredential(
   deps: ClassifyDeps,
   provider: ClassificationProviderId,
   selections: ModelProviderSelections | undefined
-): Promise<{ apiKey: string } | Extract<ClassifyResult, { ok: false }>> {
-  const name = getModelProvider(provider)?.displayName ?? provider;
+): Promise<{ fields: Record<string, ApiKeyFieldValue> } | Extract<ClassifyResult, { ok: false }>> {
+  const definition = getModelProvider(provider);
+  const name = definition?.displayName ?? provider;
+  const credentialName = apiKeyCredentialName(provider);
   const pinnedKeyId = pinnedClassificationApiKeyId(provider, selections);
   const stored = await readProviderApiKey(deps.db, deps.env, provider, pinnedKeyId);
   if (!stored) {
@@ -93,16 +102,25 @@ async function resolveApiKey(
     }
     return failure(
       "provider_not_connected",
-      `Classification needs an API key for ${name}, and none is connected. Add one under Settings › Model Providers.`,
+      `Classification needs ${withIndefiniteArticle(credentialName)} for ${name}, and none is connected. Add one under Settings › Model Providers.`,
       provider
     );
   }
-  const field = getModelProvider(provider)?.apiKey?.fields[0]?.name;
-  const apiKey = field ? stored.fields[field] : undefined;
-  if (typeof apiKey !== "string" || !apiKey) {
-    return failure("classification_unavailable", `The stored ${name} API key is unreadable.`);
+  // Every required field must be present; clients read the ones they need from the full set.
+  const required = (definition?.apiKey?.fields ?? []).filter((field) => !field.optional);
+  const complete =
+    required.length > 0 &&
+    required.every((field) => {
+      const value = stored.fields[field.name];
+      return typeof value === "string" ? value !== "" : value !== undefined;
+    });
+  if (!complete) {
+    return failure(
+      "classification_unavailable",
+      `The stored ${name} ${credentialName} is unreadable.`
+    );
   }
-  return { apiKey };
+  return { fields: stored.fields };
 }
 
 async function classifyUnlogged(
@@ -137,7 +155,7 @@ async function classifyUnlogged(
 
   let key;
   try {
-    key = await resolveApiKey(deps, provider, defaults?.providerSelections);
+    key = await resolveCredential(deps, provider, defaults?.providerSelections);
   } catch (e) {
     // Only the error type: credential errors must not echo anything about the key.
     log.error_type = e instanceof Error ? e.name : typeof e;
@@ -151,7 +169,7 @@ async function classifyUnlogged(
     raw = await (deps.clients ?? defaultClients)[provider]({
       integration,
       model: extractProviderAndModel(model).model,
-      apiKey: key.apiKey,
+      credential: { fields: key.fields },
       prompt,
       tool,
     });
@@ -160,11 +178,12 @@ async function classifyUnlogged(
       log.upstream_status = e.upstreamStatus;
       log.error_type = e.kind;
       const name = getModelProvider(provider)?.displayName ?? provider;
+      const credentialName = apiKeyCredentialName(provider);
       if (e.upstreamStatus === 401 || e.upstreamStatus === 403) {
         // A revoked or invalid key is for an admin to fix, so it is a configuration error.
         return failure(
           "provider_auth_failed",
-          `${name} rejected the API key (HTTP ${e.upstreamStatus}). Replace it under Settings › Model Providers, or choose another key in this integration's Authentication settings.`,
+          `${name} rejected the ${credentialName} (HTTP ${e.upstreamStatus}). Replace it under Settings › Model Providers, or choose another key in this integration's Authentication settings.`,
           provider
         );
       }
@@ -173,7 +192,7 @@ async function classifyUnlogged(
         // helps, so an admin must pick another model. Fixed text; the body is never read.
         return failure(
           "classification_model_unavailable",
-          `${name} has no model "${model}" for this API key (HTTP 404). Choose another classification model in the integration's settings, or use a key with access to it.`,
+          `${name} has no model "${model}" for this ${credentialName} (HTTP 404). Choose another classification model in the integration's settings, or use a key with access to it.`,
           provider
         );
       }

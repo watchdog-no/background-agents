@@ -75,10 +75,11 @@ not substitute for that grant. Repository secrets remain workspace resources, no
 Use global secrets for keys that every session needs regardless of which repository it runs against.
 
 > **Model provider keys are not secrets.** `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`,
-> `OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, and `KIMI_API_KEY` are reserved. Connect
-> providers under **Settings > Model Providers** instead; their keys are installation-wide and
-> stored encrypted in the provider store. Saving a scoped secret with one of these names is
-> rejected, and existing ones are ignored. See
+> `OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, `KIMI_API_KEY`, and the Google Vertex AI
+> names `GOOGLE_VERTEX_PROJECT`, `GOOGLE_VERTEX_LOCATION`, `GOOGLE_VERTEX_CREDENTIALS_JSON`, and
+> `GOOGLE_VERTEX_LABELS_JSON` are reserved. Connect providers under **Settings > Model Providers**
+> instead; their keys are installation-wide and stored encrypted in the provider store. Saving a
+> scoped secret with one of these names is rejected, and existing ones are ignored. See
 > [Model provider keys](#model-provider-keys-are-reserved).
 
 ### When to use repository secrets
@@ -184,14 +185,16 @@ Provider API keys are global only; a provider may hold several. They are stored 
 `PROVIDER_ACCOUNTS_ENCRYPTION_KEY` (not `REPO_SECRETS_ENCRYPTION_KEY`), only a fingerprint (the last
 four characters) is shown after saving, and managing them needs the `provider_accounts.manage`
 permission. The reserved names are `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`,
-`OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, and `KIMI_API_KEY`. Global, team,
-repository, and environment secrets can no longer use them: saves are rejected and pre-existing
-values are ignored.
+`OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, `KIMI_API_KEY`, `GOOGLE_VERTEX_PROJECT`,
+`GOOGLE_VERTEX_LOCATION`, `GOOGLE_VERTEX_CREDENTIALS_JSON`, and `GOOGLE_VERTEX_LABELS_JSON`. Global,
+team, repository, and environment secrets can no longer use them: saves are rejected and
+pre-existing values are ignored.
 
 To move existing values, an administrator can run the one-time migration from **Settings >
 Migrations** (**Preview** shows the result first). It copies secrets with these names into the
 provider store, preferring the global value, and reports and skips scoped values that conflict with
-it. Originals that migrated are deleted.
+it. Originals that migrated are deleted. `GOOGLE_VERTEX_LABELS_JSON` (billing labels) is never
+migrated; enter labels under **Settings > Model Providers**.
 
 MCP server environment variables and headers (**Settings > MCP Servers**) are encrypted with
 `REPO_SECRETS_ENCRYPTION_KEY` and are not returned after saving. A local server's environment
