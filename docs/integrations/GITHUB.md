@@ -35,10 +35,20 @@ App or deploying the bot worker, start with
 | Post back to GitHub       | Submit a PR review, reply to a review thread, or post a PR summary comment |
 | Customize behavior        | Set repository scope, trigger users, models, and custom instructions       |
 
-Open-Inspect does not use GitHub slash commands today. To start a review, use auto-review or an
-`@mention` comment. On a PR the bot has already reviewed, GitHub's re-request button on that
+To start a review, use auto-review, request a review from the bot, or post a review command as a PR
+conversation comment: `/oi-review`, or a mention of the bot followed by `review` (for example
+`@my-app[bot] review`). On a PR the bot has already reviewed, GitHub's re-request button on that
 reviewer also starts a fresh review; with a [separate reviewer App](#optional-separate-reviewer-app)
 the button names the reviewer App, and both logins are accepted.
+
+A review command starts the same review a review request does, under the same trigger-user and team
+checks, and replaces an in-flight review of the PR. It exists because GitHub's API cannot request a
+review from a GitHub App, so an automation or agent that pushes a fix has no other way to ask for a
+fresh review. `/oi-review` needs no mention, which GitHub does not autocomplete for an App's bot
+login. The command must be the whole comment, and it only triggers the review: its text is not
+passed to the agent. A comment with anything else in it is not a command: with a mention, it is an
+ordinary `@mention` request, including `review` followed by more words; without one, the bot ignores
+it.
 
 ---
 

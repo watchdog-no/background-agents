@@ -1,5 +1,7 @@
 import { DEFAULT_APP_NAME } from "@open-inspect/shared/app-name";
+import { encodeRepositoryPathSegments } from "@open-inspect/shared/types/repositories";
 import { z } from "zod";
+import { pullRequestResponseSchema, type PullRequestResponse } from "./payload-schemas";
 
 export const GITHUB_API_REQUEST_TIMEOUT_MS = 10_000;
 
@@ -153,6 +155,36 @@ export async function checkSenderPermission(
     return { hasPermission: WRITE_PERMISSIONS.has(data.permission) };
   } catch {
     return { hasPermission: false, error: true };
+  }
+}
+
+/** Reads one pull request; null when it cannot be read or parsed. */
+export async function fetchPullRequest(
+  token: string,
+  owner: string,
+  repo: string,
+  pullNumber: number,
+  userAgent: string = DEFAULT_APP_NAME
+): Promise<PullRequestResponse | null> {
+  const repositoryPath = encodeRepositoryPathSegments({ repoOwner: owner, repoName: repo });
+  try {
+    const response = await fetch(
+      `https://api.github.com/repos/${repositoryPath}/pulls/${pullNumber}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": userAgent,
+        },
+        signal: AbortSignal.timeout(GITHUB_API_REQUEST_TIMEOUT_MS),
+      }
+    );
+    if (!response.ok) return null;
+    const parsed = pullRequestResponseSchema.safeParse(await response.json());
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
   }
 }
 

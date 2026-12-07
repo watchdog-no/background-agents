@@ -34,6 +34,11 @@ const pullRequestSchema = z.object({
   base: z.object({ ref: z.string() }),
 });
 
+/** A pull request as `GET /repos/{owner}/{repo}/pulls/{number}` returns it. */
+export const pullRequestResponseSchema = pullRequestSchema.extend({
+  state: z.enum(["open", "closed"]),
+});
+
 export const pullRequestOpenedPayloadSchema = z.object({
   action: z.literal("opened"),
   pull_request: pullRequestSchema.extend({ draft: z.boolean() }),
@@ -108,3 +113,4 @@ export type ReviewRequestedPayload = z.infer<typeof reviewRequestedPayloadSchema
 export type IssueCommentPayload = z.infer<typeof issueCommentPayloadSchema>;
 export type ReviewCommentPayload = z.infer<typeof reviewCommentPayloadSchema>;
 export type WebhookSummaryPayload = z.infer<typeof webhookSummaryPayloadSchema>;
+export type PullRequestResponse = z.infer<typeof pullRequestResponseSchema>;

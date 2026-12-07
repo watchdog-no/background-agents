@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { GitHubAutofixEnvelope } from "@open-inspect/shared";
-import { containsBotMention } from "./github-mention";
+import { addressesBot } from "./github-mention";
 
 const repositorySchema = z.object({
   id: z.number().int().positive(),
@@ -54,7 +54,7 @@ export function toAutofixEnvelope(input: AutofixIngressInput): GitHubAutofixEnve
   switch (input.event) {
     case "issue_comment": {
       const parsed = pullRequestCommentPayloadSchema.safeParse(input.payload);
-      if (!parsed.success || containsBotMention(parsed.data.comment.body, input.botUsername)) {
+      if (!parsed.success || addressesBot(parsed.data.comment.body, input.botUsername)) {
         return null;
       }
 
