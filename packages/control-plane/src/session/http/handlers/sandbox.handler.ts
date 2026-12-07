@@ -13,14 +13,6 @@ import {
   isDeadSandboxStatus,
   isSandboxReconnectBlockedStatus,
 } from "../../../sandbox/lifecycle/decisions";
-import {
-  OpenAITokenNotConfiguredError,
-  OpenAITokenStorageError,
-  OpenAITokenUnauthorizedError,
-  OpenAITokenUpstreamError,
-  type OpenAIToken,
-} from "../../openai-token-refresh-service";
-import type { XaiTokenRefreshResult } from "../../xai-token-refresh-service";
 import type { ScmCredentialsResult } from "../../scm-credentials-service";
 import type { SessionMessenger } from "../../messenger";
 import type { MessageRepository } from "../../message-repository";
@@ -29,7 +21,7 @@ import type { EventRepository } from "../../event-repository";
 import type { SessionCoreRepository } from "../../session-core-repository";
 import type { SandboxStateReader } from "../../sandbox-ports";
 import type { SessionSandboxEventProcessor } from "../../sandbox-events/processor";
-import type { SandboxRow, SessionRow } from "../../types";
+import type { SandboxRow } from "../../types";
 import { parseTunnelUrls } from "../../tunnel-urls";
 import { z } from "zod";
 
@@ -61,11 +53,6 @@ export class SandboxHandler {
     private readonly sandboxRepository: SandboxStateReader,
     private readonly sandboxEventProcessor: SessionSandboxEventProcessor,
     private readonly messenger: SessionMessenger,
-    private readonly refreshOpenAIToken: (session: SessionRow, log: Logger) => Promise<OpenAIToken>,
-    private readonly refreshXaiToken: (
-      session: SessionRow,
-      log: Logger
-    ) => Promise<XaiTokenRefreshResult>,
     private readonly getScmCredentials: (log: Logger) => Promise<ScmCredentialsResult>,
     private readonly isValidSandboxToken: (
       token: string | null,
@@ -288,56 +275,6 @@ export class SandboxHandler {
     return Response.json(
       { valid: true, sandboxId: sandbox.modal_sandbox_id ?? sandbox.id },
       { status: 200 }
-    );
-  }
-
-  async openaiTokenRefresh(log: Logger): Promise<Response> {
-    const session = this.sessionCoreRepository.getSession();
-    if (!session) {
-      return Response.json({ error: "No session" }, { status: 404 });
-    }
-
-    let token: OpenAIToken;
-    try {
-      token = await this.refreshOpenAIToken(session, log);
-    } catch (error) {
-      if (error instanceof OpenAITokenNotConfiguredError) {
-        return Response.json({ error: error.message }, { status: 404 });
-      }
-      if (error instanceof OpenAITokenUnauthorizedError) {
-        return Response.json({ error: error.message }, { status: 401 });
-      }
-      if (error instanceof OpenAITokenStorageError) {
-        return Response.json({ error: error.message }, { status: 500 });
-      }
-      if (error instanceof OpenAITokenUpstreamError) {
-        return Response.json({ error: error.message }, { status: 502 });
-      }
-      throw error;
-    }
-
-    return Response.json(
-      {
-        access_token: token.accessToken,
-        expires_in: token.expiresIn,
-        account_id: token.accountId,
-      },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
-    );
-  }
-
-  async xaiTokenRefresh(log: Logger): Promise<Response> {
-    const session = this.sessionCoreRepository.getSession();
-    if (!session) {
-      return Response.json({ error: "No session" }, { status: 404 });
-    }
-    const result = await this.refreshXaiToken(session, log);
-    if (!result.ok) {
-      return Response.json({ error: result.error }, { status: result.status });
-    }
-    return Response.json(
-      { access_token: result.accessToken, expires_in: result.expiresIn },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   }
 

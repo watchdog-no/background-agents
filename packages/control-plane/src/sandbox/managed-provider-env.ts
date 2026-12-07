@@ -1,7 +1,7 @@
 import {
   SUBSCRIPTION_PROVIDER_IDS,
   isKeylessSubscriptionProvider,
-  type SessionProviderAuthMode,
+  type ProviderAuthMode,
   type SubscriptionProviderId,
 } from "@open-inspect/shared/types/provider-accounts";
 import { getModelProvider, type ModelProviderId } from "@open-inspect/shared/model-providers";
@@ -24,8 +24,8 @@ const CONTROL_PLANE_OAUTH_KEYS = new Set([
 ]);
 
 /**
- * Env names the Vertex and Bedrock credentials own. Only the provider store may set them: a legacy
- * scoped secret of the same name never reaches the sandbox, or it would switch on that provider's
+ * Env names the Vertex and Bedrock credentials own. Only the provider store may set them: a
+ * user secret of the same name never reaches the sandbox, or it would switch on that provider's
  * configuration for sessions with no connection. Only the provider-specific names are reserved,
  * never generic `AWS_*` ones: repositories use those for their own AWS work.
  */
@@ -41,12 +41,11 @@ const PROVIDER_OWNED_ENV_NAMES: ReadonlySet<string> = new Set(
 interface ManagedProviderEnvOptions {
   harness?: HarnessId;
   exposedSecrets: Record<string, string>;
-  brokerSecrets: Record<string, string>;
-  providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>;
+  providerAuthModes: Record<SubscriptionProviderId, ProviderAuthMode>;
   /**
    * Stored API-key credentials per provider, as env var name to value. Injected for providers
    * without a subscription method, and for subscription providers not bound to a connected account
-   * (a legacy scoped-OAuth session that turns out unmanaged still falls back to its API key).
+   * (the default for a session without a selection).
    */
   providerApiKeyEnv?: Partial<Record<ModelProviderId, Record<string, string>>>;
   /**
@@ -56,8 +55,6 @@ interface ManagedProviderEnvOptions {
    */
   providerAccountEnv?: Partial<Record<ModelProviderId, Record<string, string>>>;
 }
-
-type LegacyManagedProviderEnvOptions = Omit<ManagedProviderEnvOptions, "providerAuthModes">;
 
 /** The env var carrying a catalog provider's API key. */
 function catalogApiKeyEnvVar(provider: SubscriptionProviderId): string {
@@ -69,8 +66,6 @@ function catalogApiKeyEnvVar(provider: SubscriptionProviderId): string {
 /** Provider-specific managed-auth details; the API key env var comes from the catalog. */
 interface ProviderEnvConfig {
   marker: string;
-  /** Legacy scoped-OAuth refresh token key; absent for providers that never had one. */
-  legacyRefreshToken: string | null;
   /**
    * User-secret keys stripped in provider_account mode so a stale user key or
    * gateway setting cannot shadow the managed credential. Defence in depth:
@@ -82,27 +77,22 @@ interface ProviderEnvConfig {
 const PROVIDER_ENV_LOCAL = {
   openai: {
     marker: "OPENAI_OAUTH_MANAGED",
-    legacyRefreshToken: "OPENAI_OAUTH_REFRESH_TOKEN",
     strip: [],
   },
   xai: {
     marker: "XAI_OAUTH_MANAGED",
-    legacyRefreshToken: "XAI_OAUTH_REFRESH_TOKEN",
     strip: [],
   },
   anthropic: {
     marker: "ANTHROPIC_OAUTH_MANAGED",
-    legacyRefreshToken: null,
     strip: ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"],
   },
   "google-vertex": {
     marker: "GOOGLE_VERTEX_ADC_MANAGED",
-    legacyRefreshToken: null,
     strip: [],
   },
   "amazon-bedrock": {
     marker: "AWS_BEDROCK_DEFAULT_CREDENTIALS_MANAGED",
-    legacyRefreshToken: null,
     strip: [],
   },
 } as const satisfies Record<SubscriptionProviderId, ProviderEnvConfig>;
@@ -135,26 +125,22 @@ function isSubscriptionProvider(provider: string): provider is SubscriptionProvi
 export function getProviderAuthenticationError(
   model: string,
   sandboxEnv: Record<string, string>,
-  providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>
+  providerAuthModes: Record<SubscriptionProviderId, ProviderAuthMode>
 ): { provider: SubscriptionProviderId; message: string } | null {
   const provider = model.split("/", 1)[0];
   if (!isSubscriptionProvider(provider)) return null;
 
   const config = PROVIDER_ENV[provider];
   const mode = providerAuthModes[provider];
-  const available =
-    mode === "provider_account"
-      ? Boolean(sandboxEnv[config.marker])
-      : mode === "api_key"
-        ? Boolean(sandboxEnv[config.apiKey])
-        : Boolean(sandboxEnv[config.apiKey] || sandboxEnv[config.marker]);
+  const available = Boolean(
+    sandboxEnv[mode === "provider_account" ? config.marker : config.apiKey]
+  );
   return available ? null : { provider, message: PROVIDER_AUTH_ERROR[provider] };
 }
 
 export function prepareManagedProviderEnv({
   harness,
   exposedSecrets,
-  brokerSecrets,
   providerAuthModes,
   providerApiKeyEnv = {},
   providerAccountEnv = {},
@@ -190,12 +176,8 @@ export function prepareManagedProviderEnv({
       : undefined;
     if (mode === "provider_account" && keylessValues) Object.assign(env, keylessValues);
     const managed =
-      (mode === "provider_account" &&
-        (!isKeylessSubscriptionProvider(provider) ||
-          Object.keys(keylessValues ?? {}).length > 0)) ||
-      (mode === "legacy_scoped_oauth" &&
-        config.legacyRefreshToken !== null &&
-        Boolean(brokerSecrets[config.legacyRefreshToken]));
+      mode === "provider_account" &&
+      (!isKeylessSubscriptionProvider(provider) || Object.keys(keylessValues ?? {}).length > 0);
     if (managed) {
       delete env[config.apiKey];
       for (const key of config.strip) delete env[key];
@@ -206,30 +188,4 @@ export function prepareManagedProviderEnv({
     }
   }
   return env;
-}
-
-/**
- * Image builds predate session provider-routing snapshots. Infer legacy
- * managed OAuth only in that compatibility path; live sessions must call
- * prepareManagedProviderEnv with a complete providerAuthModes record.
- */
-export function prepareLegacyManagedProviderEnv({
-  exposedSecrets,
-  brokerSecrets,
-  providerApiKeyEnv,
-}: LegacyManagedProviderEnvOptions): Record<string, string> {
-  return prepareManagedProviderEnv({
-    exposedSecrets,
-    brokerSecrets,
-    providerApiKeyEnv,
-    providerAuthModes: Object.fromEntries(
-      SUBSCRIPTION_PROVIDER_IDS.map((provider) => {
-        const legacyKey = PROVIDER_ENV[provider].legacyRefreshToken;
-        return [
-          provider,
-          legacyKey !== null && brokerSecrets[legacyKey] ? "legacy_scoped_oauth" : "api_key",
-        ];
-      })
-    ) as Record<SubscriptionProviderId, SessionProviderAuthMode>,
-  });
 }

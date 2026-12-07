@@ -15,7 +15,6 @@ describe("prepareManagedProviderEnv", () => {
     (mode) => {
       const result = prepareManagedProviderEnv({
         harness: "codex",
-        brokerSecrets: {},
         exposedSecrets: {
           OPENAI_BASE_URL: "https://other",
           OPENAI_ORG_ID: "other-org",
@@ -48,7 +47,6 @@ describe("prepareManagedProviderEnv", () => {
       prepareManagedProviderEnv({
         harness: "opencode",
         exposedSecrets: { USER_BUILD_VAR: "keep" },
-        brokerSecrets: {},
         providerAuthModes: {
           openai: "api_key",
           xai: "provider_account",
@@ -88,7 +86,6 @@ describe("prepareManagedProviderEnv", () => {
           CODEX_HOME: "/custom",
           OPENAI_BASE_URL: "https://custom",
         },
-        brokerSecrets: {},
         providerAuthModes: API_KEY_MODES,
         providerApiKeyEnv: { openai: { OPENAI_API_KEY: "selected" } },
       })
@@ -104,7 +101,6 @@ describe("prepareManagedProviderEnv", () => {
       prepareManagedProviderEnv({
         harness: "opencode",
         exposedSecrets: { USER_BUILD_VAR: "keep" },
-        brokerSecrets: {},
         providerAuthModes: {
           openai: "provider_account",
           xai: "provider_account",
@@ -123,7 +119,7 @@ describe("prepareManagedProviderEnv", () => {
 });
 
 describe("google-vertex managed env", () => {
-  const modes = (vertex: "api_key" | "provider_account" | "legacy_scoped_oauth") =>
+  const modes = (vertex: "api_key" | "provider_account") =>
     ({ ...API_KEY_MODES, "google-vertex": vertex }) as const;
 
   it("never lets user secrets define the reserved Vertex names", () => {
@@ -135,7 +131,6 @@ describe("google-vertex managed env", () => {
         GOOGLE_VERTEX_CREDENTIALS_JSON: "{}",
         KEEP: "1",
       },
-      brokerSecrets: {},
       providerAuthModes: modes("api_key"),
     });
     expect(env).toEqual({ KEEP: "1" });
@@ -146,7 +141,6 @@ describe("google-vertex managed env", () => {
     expect(
       prepareManagedProviderEnv({
         exposedSecrets: { USER_BUILD_VAR: "keep", GOOGLE_VERTEX_CREDENTIALS_JSON: "stale" },
-        brokerSecrets: {},
         providerAuthModes: modes("provider_account"),
         providerAccountEnv: { "google-vertex": KEYLESS_ENV },
       })
@@ -157,7 +151,6 @@ describe("google-vertex managed env", () => {
     expect(
       prepareManagedProviderEnv({
         exposedSecrets: {},
-        brokerSecrets: {},
         providerAuthModes: modes("api_key"),
         providerAccountEnv: { "google-vertex": KEYLESS_ENV },
         providerApiKeyEnv: {
@@ -171,7 +164,6 @@ describe("google-vertex managed env", () => {
     expect(
       prepareManagedProviderEnv({
         exposedSecrets: {},
-        brokerSecrets: {},
         providerAuthModes: modes("provider_account"),
         providerAccountEnv: { "google-vertex": KEYLESS_ENV },
         providerApiKeyEnv: { "google-vertex": { GOOGLE_VERTEX_CREDENTIALS_JSON: "{}" } },
@@ -183,7 +175,6 @@ describe("google-vertex managed env", () => {
     expect(
       prepareManagedProviderEnv({
         exposedSecrets: {},
-        brokerSecrets: {},
         providerAuthModes: modes("provider_account"),
       })
     ).toEqual({});
@@ -193,7 +184,6 @@ describe("google-vertex managed env", () => {
     expect(
       prepareManagedProviderEnv({
         exposedSecrets: { GOOGLE_VERTEX_ADC_MANAGED: "1" },
-        brokerSecrets: {},
         providerAuthModes: modes("api_key"),
       })
     ).toEqual({});
@@ -211,7 +201,7 @@ describe("google-vertex managed env", () => {
 });
 
 describe("amazon-bedrock managed env", () => {
-  const modes = (bedrock: "api_key" | "provider_account" | "legacy_scoped_oauth") =>
+  const modes = (bedrock: "api_key" | "provider_account") =>
     ({ ...API_KEY_MODES, "amazon-bedrock": bedrock }) as const;
   const KEYLESS_ENV = { AWS_BEDROCK_REGION: "eu-west-1" };
 
@@ -225,7 +215,6 @@ describe("amazon-bedrock managed env", () => {
         AWS_ACCESS_KEY_ID: "mine",
         AWS_PROFILE: "mine",
       },
-      brokerSecrets: {},
       providerAuthModes: modes("api_key"),
     });
     expect(env).toEqual({ AWS_REGION: "mine", AWS_ACCESS_KEY_ID: "mine", AWS_PROFILE: "mine" });
@@ -235,7 +224,6 @@ describe("amazon-bedrock managed env", () => {
     expect(
       prepareManagedProviderEnv({
         exposedSecrets: { AWS_REGION: "mine" },
-        brokerSecrets: {},
         providerAuthModes: modes("provider_account"),
         providerAccountEnv: { "amazon-bedrock": KEYLESS_ENV },
         providerApiKeyEnv: { "amazon-bedrock": { AWS_BEARER_TOKEN_BEDROCK: "ABSK" } },
@@ -251,7 +239,6 @@ describe("amazon-bedrock managed env", () => {
     expect(
       prepareManagedProviderEnv({
         exposedSecrets: {},
-        brokerSecrets: {},
         providerAuthModes: modes("api_key"),
         providerAccountEnv: { "amazon-bedrock": KEYLESS_ENV },
         providerApiKeyEnv: {
@@ -265,7 +252,6 @@ describe("amazon-bedrock managed env", () => {
     expect(
       prepareManagedProviderEnv({
         exposedSecrets: {},
-        brokerSecrets: {},
         providerAuthModes: modes("provider_account"),
       })
     ).toEqual({});

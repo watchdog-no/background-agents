@@ -63,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(281);
+    expect(routes).toHaveLength(278);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(217);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(281);
+    expect(new Set(paths).size).toBe(214);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(278);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -271,7 +271,6 @@ describe("route policy table", () => {
   it.each([
     ["GET", "/sessions/inbox", "/sessions/:id"],
     ["GET", "/sessions/export", "/sessions/:id"],
-    ["GET", "/model-provider-accounts/legacy-credentials", "/model-provider-accounts/:id"],
   ])("orders the static overlap %s %s before %s", (method, staticPath, dynamicPath) => {
     const staticIndex = routes.findIndex(
       (route) => route.method === method && route.path === staticPath
@@ -644,7 +643,6 @@ describe("route policy table", () => {
       "user",
     ],
     ["DELETE", `/model-provider-accounts/anthropic/authorization-codes/${"0".repeat(64)}`, "user"],
-    ["GET", "/model-provider-accounts/legacy-credentials", "user"],
     ["GET", "/model-provider-account-defaults", "user"],
     ["PUT", "/model-provider-account-defaults/openai", "user"],
     ["PUT", "/model-provider-account-defaults/anthropic/api-key", "user"],
@@ -684,8 +682,6 @@ describe("route policy table", () => {
     ["GET", "/sessions/session-1/commit-signing"],
     ["POST", "/sessions/session-1/commit-signing"],
     ["POST", "/sessions/parent-1/children/child-1/prompt"],
-    ["POST", "/sessions/session-1/openai-token-refresh"],
-    ["POST", "/sessions/session-1/xai-token-refresh"],
     ["GET", "/sessions/session-1/sandbox-skills"],
     ["POST", "/sessions/session-1/provider-auth/openai/access-token"],
     ["POST", "/sessions/session-1/provider-auth/anthropic/runtime-credential"],
@@ -765,7 +761,6 @@ describe("route policy table", () => {
     ["GET", "/sessions/session-1/tunnel-urls"],
     ["GET", "/sessions/session-1/commit-signing"],
     ["GET", "/sessions/session-1/participant-profiles"],
-    ["POST", "/sessions/session-1/openai-token-refresh"],
     ["GET", "/sessions/session-1/skills"],
     ["GET", "/sessions/session-1/diff"],
     ["POST", "/sessions/parent-1/children/child-1/prompt"],

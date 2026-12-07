@@ -71,11 +71,10 @@ describe("provider connection enforcement and integration provider selections", 
     const created = await createSlackSession({ harness: "claude", model: TEST_MODELS.default });
     expect(created.status).toBe(201);
     const { sessionId } = (await created.json()) as { sessionId: string };
-    const auth = await new SessionIndexStore(env.DB).getCompleteProviderAuth(sessionId);
-    expect(auth.find((entry) => entry.provider === "anthropic")).toMatchObject({
-      authMode: "api_key",
-      selectionSource: "explicit",
-    });
+    const auth = await new SessionIndexStore(env.DB).getProviderAuth(sessionId);
+    // The API-key pin names no key, so it writes no row: a missing row is the default API key,
+    // never the subscription default.
+    expect(auth.find((entry) => entry.provider === "anthropic")).toBeUndefined();
 
     // Without the pin the subscription default applies.
     expect((await putSlackSettings({ harness: "claude", model: TEST_MODELS.default })).status).toBe(
@@ -84,7 +83,7 @@ describe("provider connection enforcement and integration provider selections", 
     const unpinned = await createSlackSession({ harness: "claude", model: TEST_MODELS.default });
     const unpinnedId = ((await unpinned.json()) as { sessionId: string }).sessionId;
     expect(
-      (await new SessionIndexStore(env.DB).getCompleteProviderAuth(unpinnedId)).find(
+      (await new SessionIndexStore(env.DB).getProviderAuth(unpinnedId)).find(
         (entry) => entry.provider === "anthropic"
       )
     ).toMatchObject({ authMode: "provider_account", providerAccountId: SUBSCRIPTION_ID });

@@ -32,8 +32,6 @@ import {
 } from "./harnesses";
 import { checkClassificationModel, isClassificationProvider } from "./classification";
 import {
-  EAGER_SUBSCRIPTION_PROVIDER_IDS,
-  LAZY_SUBSCRIPTION_PROVIDER_IDS,
   connectModelProviderAccountRequestSchema,
   isKeylessSubscriptionProvider,
   keylessSubscriptionFields,
@@ -73,11 +71,6 @@ describe("amazon-bedrock catalog entry", () => {
     expect(names.sort()).toEqual(
       ["AWS_BEARER_TOKEN_BEDROCK", "AWS_BEDROCK_REGION", "AWS_BEDROCK_REGION"].sort()
     );
-  });
-
-  it("is lazy", () => {
-    expect([...LAZY_SUBSCRIPTION_PROVIDER_IDS]).toContain("amazon-bedrock");
-    expect([...EAGER_SUBSCRIPTION_PROVIDER_IDS]).not.toContain("amazon-bedrock");
   });
 });
 

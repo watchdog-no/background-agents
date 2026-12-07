@@ -2,6 +2,7 @@ import {
   checkOpenAIDeviceAuthorization,
   exchangeOpenAIAuthorizationCode,
   extractOpenAIAccountId,
+  extractOpenAIAccountProfile,
   openAIAccessTokenLifetimeMs,
   OPENAI_DEVICE_VERIFICATION_URL,
   startOpenAIDeviceAuthorization,
@@ -77,6 +78,7 @@ export class OpenAIProviderDeviceAuthorization implements ProviderDeviceAuthoriz
     if (!externalAccountId) throw new Error("OpenAI account identity could not be verified");
     const accessTokenExpiresAt =
       this.dependencies.now() + openAIAccessTokenLifetimeMs(tokens.expires_in);
+    const metadata = extractOpenAIAccountProfile(tokens);
     return {
       credential: {
         refreshToken: tokens.refresh_token,
@@ -86,6 +88,7 @@ export class OpenAIProviderDeviceAuthorization implements ProviderDeviceAuthoriz
       },
       externalAccountId,
       accessTokenExpiresAt,
+      ...(metadata ? { metadata } : {}),
     };
   }
 }

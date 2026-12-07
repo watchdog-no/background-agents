@@ -404,6 +404,13 @@ describe("provider account migration and stores", () => {
     await expect(accounts.setStatus("openai-1", "disabled", null, now)).resolves.toBe(true);
 
     await seedSession("session-1");
+    await env.DB.prepare(
+      `INSERT INTO session_model_provider_auth
+         (session_id, provider, auth_mode, selection_source, created_at)
+       VALUES ('session-1', 'openai', 'api_key', 'explicit', ?)`
+    )
+      .bind(now)
+      .run();
     await expect(
       env.DB.prepare(
         `UPDATE session_model_provider_auth
@@ -416,11 +423,7 @@ describe("provider account migration and stores", () => {
         "SELECT auth_mode FROM session_model_provider_auth WHERE session_id = 'session-1' ORDER BY provider"
       ).all()
     ).resolves.toMatchObject({
-      results: [
-        { auth_mode: "api_key" },
-        { auth_mode: "legacy_scoped_oauth" },
-        { auth_mode: "legacy_scoped_oauth" },
-      ],
+      results: [{ auth_mode: "api_key" }],
     });
   });
 

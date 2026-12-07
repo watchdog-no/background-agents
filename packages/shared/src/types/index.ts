@@ -345,9 +345,6 @@ export type {
 
 export {
   SUBSCRIPTION_PROVIDER_IDS,
-  EAGER_SUBSCRIPTION_PROVIDER_IDS,
-  LAZY_SUBSCRIPTION_PROVIDER_IDS,
-  isLazySubscriptionProvider,
   SUBSCRIPTION_PROVIDER_DISPLAY_METADATA,
   MODEL_PROVIDER_ACCOUNT_ID_PATTERN,
   subscriptionProviderIdSchema,
@@ -367,8 +364,6 @@ export {
   modelProviderAccountDefaultsResponseSchema,
   sessionModelProviderAuthSchema,
   sessionModelProviderAuthResponseSchema,
-  legacyProviderKeyLocationSchema,
-  legacyProviderCredentialsResponseSchema,
   connectOpenAIModelProviderAccountRequestSchema,
   connectXaiModelProviderAccountRequestSchema,
   connectAnthropicModelProviderAccountRequestSchema,
@@ -389,7 +384,6 @@ export type {
   SubscriptionProviderId,
   ProviderAuthSelection,
   ProviderAuthMode,
-  SessionProviderAuthMode,
   ModelProviderAccountConnectionMethod,
   StartProviderAuthorizationCodeRequest,
   StartProviderAuthorizationCodeResponse,
@@ -405,8 +399,6 @@ export type {
   ModelProviderAccountDefaultsResponse,
   SessionModelProviderAuth,
   SessionModelProviderAuthResponse,
-  LegacyProviderKeyLocation,
-  LegacyProviderCredentialsResponse,
   ConnectModelProviderAccountRequest,
   ReconnectModelProviderAccountRequest,
 } from "./provider-accounts";

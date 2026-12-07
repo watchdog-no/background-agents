@@ -47,22 +47,29 @@ interface StoredRow {
   credential_schema_version: number;
   credential_version: number;
   display_name: string;
+  created_at: number;
+  created_by_name: string | null;
 }
 
 export interface StoredApiKey {
   accountId: string;
   credentialVersion: number;
   displayName: string;
+  /** Who added the key (display name, else email) and when. */
+  createdByName: string | null;
+  createdAt: number;
   fields: Record<string, ApiKeyFieldValue>;
 }
 
 /** Active keys of a provider, oldest first; `keyId` narrows to one. */
 const SELECT_KEYS = `SELECT accounts.id, credentials.encrypted_payload,
        credentials.credential_schema_version, credentials.credential_version,
-       accounts.display_name
+       accounts.display_name, accounts.created_at,
+       COALESCE(NULLIF(TRIM(users.display_name), ''), users.email) AS created_by_name
 FROM model_provider_accounts AS accounts
 JOIN model_provider_account_credentials AS credentials
   ON credentials.provider_account_id = accounts.id
+LEFT JOIN users ON users.id = accounts.created_by
 WHERE accounts.provider = ? AND accounts.auth_kind = 'api_key'
   AND accounts.archived_at IS NULL AND accounts.status = 'active'`;
 const ORDER_OLDEST_FIRST = " ORDER BY accounts.created_at, accounts.id";
@@ -86,6 +93,8 @@ async function decryptRow(env: StoreEnv, provider: ModelProviderId, row: StoredR
     accountId: row.id,
     credentialVersion: row.credential_version,
     displayName: row.display_name,
+    createdByName: row.created_by_name,
+    createdAt: row.created_at,
     fields: payload.fields,
   } satisfies StoredApiKey;
 }
@@ -148,7 +157,14 @@ export async function listProviderApiKeysTolerant(
 ): Promise<
   Array<
     | (StoredApiKey & { isDefault: boolean; unreadable?: false })
-    | { accountId: string; displayName: string; isDefault: boolean; unreadable: true }
+    | {
+        accountId: string;
+        displayName: string;
+        createdByName: string | null;
+        createdAt: number;
+        isDefault: boolean;
+        unreadable: true;
+      }
   >
 > {
   const { rows, defaultId } = await selectKeyRows(db, provider);
@@ -158,7 +174,14 @@ export async function listProviderApiKeysTolerant(
       try {
         return { ...(await decryptRow(env, provider, row)), isDefault };
       } catch {
-        return { accountId: row.id, displayName: row.display_name, isDefault, unreadable: true };
+        return {
+          accountId: row.id,
+          displayName: row.display_name,
+          createdByName: row.created_by_name,
+          createdAt: row.created_at,
+          isDefault,
+          unreadable: true,
+        };
       }
     })
   );

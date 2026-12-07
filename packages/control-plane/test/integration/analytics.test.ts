@@ -1425,16 +1425,19 @@ describe("Analytics API", () => {
         .bind(id, provider, now, now)
         .run();
     }
-    await env.DB.prepare(
-      "UPDATE session_model_provider_auth SET auth_mode = 'provider_account', provider_account_id = ? WHERE session_id = ? AND provider = ?"
-    )
-      .bind("openai-account", "first", "openai")
-      .run();
-    await env.DB.prepare(
-      "UPDATE session_model_provider_auth SET auth_mode = 'provider_account', provider_account_id = ? WHERE session_id = ? AND provider = ?"
-    )
-      .bind("xai-account", "first", "xai")
-      .run();
+    // Sessions only get provider auth rows for explicit selections.
+    for (const [accountId, provider] of [
+      ["openai-account", "openai"],
+      ["xai-account", "xai"],
+    ] as const) {
+      await env.DB.prepare(
+        `INSERT INTO session_model_provider_auth
+           (session_id, provider, auth_mode, provider_account_id, selection_source, created_at)
+         VALUES ('first', ?, 'provider_account', ?, 'explicit', ?)`
+      )
+        .bind(provider, accountId, now)
+        .run();
+    }
     for (const by of ["model", "harness", "spawnSource", "automation", "provider"] as const) {
       const response = await serviceFetch(`https://test.local/analytics/breakdown?by=${by}`);
       expect(response.status).toBe(200);

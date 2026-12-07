@@ -55,11 +55,8 @@ describe("legacy unattended_mode api_key default awaiting its first key", () => 
         authMode: "provider_account",
         providerAccountId: SUBSCRIPTION_ID,
       });
-      expect(await openai(harness, true)).toEqual({
-        provider: "openai",
-        authMode: "api_key",
-        selectionSource: "unattended_policy",
-      });
+      // The default API key (none stored yet) is resolved at sandbox start: no row.
+      expect(await openai(harness, true)).toBeUndefined();
     }
     const defaults = await (
       await api("/model-provider-account-defaults", "GET")
@@ -78,10 +75,8 @@ describe("legacy unattended_mode api_key default awaiting its first key", () => 
     const { keyId } = await response.json<{ keyId: string }>();
     expect(await row()).toEqual({ connection: keyId, key: keyId, mode: "provider_account" });
     for (const unattended of [false, true]) {
-      expect(await openai("codex", unattended)).toMatchObject({
-        authMode: "api_key",
-        apiKeyAccountId: keyId,
-      });
+      // The key is now the default connection: resolved at sandbox start, so no row.
+      expect(await openai("codex", unattended)).toBeUndefined();
     }
   });
 

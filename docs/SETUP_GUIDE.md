@@ -196,8 +196,8 @@ Follow the full deployment guide and generate `TOKEN_ENCRYPTION_KEY` and
 `REPO_SECRETS_ENCRYPTION_KEY`. Terraform generates and persists the independent provider-account
 credential key unless an existing `provider_accounts_encryption_key` override is supplied. After
 deployment, connect subscriptions in **Settings > Model Providers**, choose each provider's default
-connection, and rebuild every runtime image. Legacy scoped OAuth can coexist with provider accounts;
-defaults affect only sessions created afterward.
+connection, and rebuild every runtime image. Legacy `OPENAI_OAUTH_*`/`XAI_OAUTH_*` secrets are no
+longer read; run the Settings > Migrations secret migration first.
 
 For full infrastructure setup, use:
 
@@ -223,8 +223,12 @@ Critical notes before deploy:
 - Modal's legacy `github-app` secret is not required for fresh or restored sandbox Git credentials;
   keep the App private key in the control plane (and the GitHub bot's own bindings when enabled).
   Retain the required Modal `internal-api` secret object.
-- Existing sessions keep their pinned authentication. Remove legacy OAuth keys only after dependent
-  legacy-bound sessions are no longer needed.
+- Existing sessions keep a pinned account or API key. Sessions resolved to the default API key
+  without a pinned key use the current default at sandbox start, and legacy scoped-OAuth bindings
+  are removed: after the admin migration, start new sessions with the connected account. Legacy
+  `OPENAI_OAUTH_*`/`XAI_OAUTH_*` secrets are no longer read. The migration moves only global
+  secrets; reconnect accounts that used repository- or environment-scoped secrets in Model
+  Providers.
 
 ## Common Issues and Fixes
 

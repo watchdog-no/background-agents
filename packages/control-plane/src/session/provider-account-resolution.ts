@@ -1,6 +1,5 @@
 import {
   SUBSCRIPTION_PROVIDER_IDS,
-  isLazySubscriptionProvider,
   type ModelProviderSelections,
   type SubscriptionProviderId,
 } from "@open-inspect/shared/types/provider-accounts";
@@ -28,24 +27,6 @@ interface ProviderAccountResolutionStores {
   /** Whether an id names an active API key of the provider. */
   apiKeys: ProviderApiKeyLookup;
 }
-
-/**
- * What a provider resolves to when nothing was selected and no default exists.
- * OpenAI and xAI keep the legacy scoped-OAuth path their plugins understand;
- * Anthropic never had one, so it falls back to the API key (the platform key
- * or a user secret), never to a placeholder.
- */
-function noSelectionFallback(provider: SubscriptionProviderId): SessionModelProviderAuthInput {
-  if (LEGACY_SCOPED_OAUTH_PROVIDERS.has(provider)) {
-    return { provider, authMode: "legacy_scoped_oauth", selectionSource: "legacy_fallback" };
-  }
-  return apiKey(provider, "api_key_fallback");
-}
-
-const LEGACY_SCOPED_OAUTH_PROVIDERS: ReadonlySet<SubscriptionProviderId> = new Set([
-  "openai",
-  "xai",
-]);
 
 export interface ProviderAccountResolutionInput {
   explicit?: ModelProviderSelections;
@@ -117,10 +98,8 @@ async function resolveProvider(
   }
 
   if (!providerDefault) {
-    // A strict harness has no legacy scoped-OAuth path; with nothing selected it
-    // runs on the API key (platform key or user secret), as Anthropic does.
-    if (capabilities.selectionPolicy === "strict") return apiKey(provider, "api_key_fallback");
-    return noSelectionFallback(provider);
+    // Nothing selected and no default: the API key (platform key or user secret).
+    return apiKey(provider, "api_key_fallback");
   }
   // A legacy default whose unattended policy was the API key keeps that meaning until converted:
   // unattended sessions use the default key (none stored: the API-key path), never the subscription.
@@ -161,23 +140,20 @@ export async function resolveProviderAccountSelections(
   const resolved = await Promise.all(
     SUBSCRIPTION_PROVIDER_IDS.map((provider) => resolveProvider(provider, input, stores, policy))
   );
-  return resolved.filter((auth) => !isNoOpLazyProviderAuth(auth, input));
+  return resolved.filter((auth) => !isNoOpProviderAuth(auth, input));
 }
 
 /**
- * A lazy provider's snapshot row is written only for an explicit selection: a
- * provider_account pin (explicit or the installation default) or an api_key
- * with an explicitly pinned key. Anything else is the default and stays
- * absent, resolved at use time. So, unlike the eager providers whose default
- * key is frozen into the row, an unpinned lazy session follows whichever
- * default credential is current when its sandbox starts; explicit pins stay
- * frozen.
+ * A snapshot row is written only for an explicit selection: a provider_account
+ * pin (explicit or the installation default) or an api_key with an explicitly
+ * pinned key. Anything else is the default and stays absent, resolved at use
+ * time, so an unpinned session follows whichever default credential is current
+ * when its sandbox starts; explicit pins stay frozen.
  */
-function isNoOpLazyProviderAuth(
+function isNoOpProviderAuth(
   auth: SessionModelProviderAuthInput,
   input: ProviderAccountResolutionInput
 ): boolean {
-  if (!isLazySubscriptionProvider(auth.provider)) return false;
   if (auth.authMode === "provider_account") return false;
   const explicit = input.explicit?.[auth.provider];
   return !(explicit?.mode === "api_key" && explicit.accountId !== undefined);

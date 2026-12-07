@@ -1,4 +1,5 @@
 import type { ApiKeyFieldValue } from "@open-inspect/shared/model-providers";
+import type { ProviderAccountMetadata } from "@open-inspect/shared/types/provider-accounts";
 import type { ModelProviderId } from "../model-provider-accounts/provider-auth-contracts";
 
 export const DEFAULT_PROVIDER_ACCESS_TOKEN_LIFETIME_MS = 60 * 60 * 1000;
@@ -8,6 +9,8 @@ export interface ProviderConnectionResult<TCredential> {
   credential: TCredential;
   externalAccountId?: string;
   accessTokenExpiresAt?: number;
+  /** Non-secret facts about the provider account; never tokens. Null clears what is stored. */
+  metadata?: ProviderAccountMetadata | null;
 }
 
 interface ProviderDeviceAuthorizationStart<TProviderState> {
@@ -94,6 +97,7 @@ export interface ProviderRefreshResult<TCredential> {
   accessToken: string;
   accessTokenExpiresAt: number;
   externalAccountId?: string;
+  metadata?: ProviderAccountMetadata | null;
 }
 
 interface CachedProviderAccess {

@@ -11,8 +11,7 @@
  * tokens rotate, so after a successful connect the legacy secrets are stale and are deleted; the
  * same token is never left in both systems.
  *
- * Only global secrets are migrated: a repository or environment scoped refresh token may belong
- * to a different account, so those are reported as leftovers for an administrator to review.
+ * Only global secrets are migrated; repository and environment scoped ones are no longer read.
  * Results never carry secret values.
  */
 
@@ -29,7 +28,6 @@ import { D1ModelProviderAccountAtomicWriter } from "../db/model-provider-account
 import { ModelProviderAccountStore } from "../db/model-provider-accounts";
 import { ProviderCredentialStore } from "../db/provider-account-credentials";
 import type { SqlDatabase } from "../db/sql-database";
-import { listLegacyProviderCredentials } from "../model-provider-accounts/legacy-provider-credentials";
 import { ModelProviderAccountService } from "../model-provider-accounts/service";
 import { createLogger } from "../logger";
 import type { Env } from "../types";
@@ -169,32 +167,6 @@ async function loadGlobalLegacySecrets(
   return { secrets, undecryptable, stored };
 }
 
-const LEGACY_OAUTH_KEY_SET: ReadonlySet<string> = new Set(
-  LEGACY_OAUTH_PROVIDERS.flatMap((provider) => LEGACY_OAUTH_KEYS[provider])
-);
-
-/**
- * Every repository or environment scoped legacy OAuth secret, whatever happened to the global
- * ones: none of them is migrated, and sessions that relied on one need a connected account.
- */
-async function scopedLeftovers(
-  db: SqlDatabase
-): Promise<Array<{ scope: MigrationScopeRef; key: string }>> {
-  const locations = await listLegacyProviderCredentials(db);
-  return locations.flatMap((location) => {
-    if (location.scope === "global" || !LEGACY_OAUTH_KEY_SET.has(location.key)) return [];
-    return [
-      {
-        scope:
-          location.scope === "repository"
-            ? { kind: "repo" as const, id: location.repository }
-            : { kind: "environment" as const, id: location.scopeId },
-        key: location.key,
-      },
-    ];
-  });
-}
-
 const GLOBAL_SCOPE: MigrationScopeRef = { kind: "global" };
 
 /**
@@ -245,7 +217,7 @@ export async function migrateLegacyOAuthSecrets(
   const result: LegacyOAuthMigrationResult = {
     subscriptions: [],
     deleted: [],
-    leftovers: await scopedLeftovers(db),
+    leftovers: [],
   };
   if (secrets.size === 0 && undecryptable.size === 0) return result;
 

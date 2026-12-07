@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { initNamedSession, seedSandboxAuth, serviceFetch } from "./helpers";
 import { ProviderCredentialStore } from "../../src/db/provider-account-credentials";
-import { GlobalSecretsStore } from "../../src/db/global-secrets";
 
 const OPENAI_ACCOUNT_ID = "11111111111111111111111111111111";
 
@@ -299,44 +298,6 @@ describe("provider account management routes", () => {
     expect(response.status).toBe(409);
     expectPrivateNoStore(response);
   });
-
-  it("inventories legacy keys in every scope without exposing ciphertext", async () => {
-    const now = Date.now();
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO global_secrets (key, encrypted_value, created_at, updated_at) VALUES ('OPENAI_OAUTH_REFRESH_TOKEN', 'ciphertext', ?, ?)"
-      ).bind(now, now),
-      env.DB.prepare(
-        `INSERT INTO repo_secrets
-         (repo_id, repo_owner, repo_name, key, encrypted_value, created_at, updated_at)
-         VALUES (7, 'acme/platform', 'repo', 'XAI_OAUTH_ACCESS_TOKEN', 'ciphertext', ?, ?)`
-      ).bind(now, now),
-      env.DB.prepare(
-        `INSERT INTO environments (id, name, created_at, updated_at)
-         VALUES ('env-1', 'Environment', ?, ?)`
-      ).bind(now, now),
-      env.DB.prepare(
-        `INSERT INTO environment_secrets
-         (environment_id, key, encrypted_value, created_at, updated_at)
-         VALUES ('env-1', 'XAI_OAUTH_REFRESH_TOKEN', 'ciphertext', ?, ?)`
-      ).bind(now, now),
-    ]);
-
-    const read = await managementFetch("/model-provider-accounts/legacy-credentials");
-    expect(read.status).toBe(200);
-    const readBody = await read.json<{ legacyKeys: unknown[] }>();
-    expect(readBody.legacyKeys).toEqual([
-      { scope: "environment", scopeId: "env-1", key: "XAI_OAUTH_REFRESH_TOKEN" },
-      { scope: "global", key: "OPENAI_OAUTH_REFRESH_TOKEN" },
-      {
-        scope: "repository",
-        scopeId: "7",
-        repository: "acme/platform/repo",
-        key: "XAI_OAUTH_ACCESS_TOKEN",
-      },
-    ]);
-    expect(JSON.stringify(readBody)).not.toContain("ciphertext");
-  });
 });
 
 describe("provider account sandbox broker route", () => {
@@ -367,7 +328,8 @@ describe("provider account sandbox broker route", () => {
       method: "POST",
       headers: { Authorization: `Bearer ${sandboxToken}` },
     });
-    expect(absentBinding.status).toBe(404);
+    // No row is the default API key: nothing to broker.
+    expect(absentBinding.status).toBe(409);
     expect(absentBinding.headers.get("Cache-Control")).toBe("no-store");
 
     const unsupportedProvider = await SELF.fetch(
@@ -379,32 +341,6 @@ describe("provider account sandbox broker route", () => {
     );
     expect(unsupportedProvider.status).toBe(400);
     expect(unsupportedProvider.headers.get("Cache-Control")).toBe("no-store");
-  });
-
-  it("adapts legacy scoped OAuth to the generic provider access contract", async () => {
-    const sessionName = `provider-broker-legacy-${Date.now()}`;
-    await new GlobalSecretsStore(env.DB, env.REPO_SECRETS_ENCRYPTION_KEY!).setSecrets({
-      OPENAI_OAUTH_REFRESH_TOKEN: "integration-openai",
-    });
-    const { stub } = await initNamedSession(sessionName);
-    const sandboxToken = "provider-broker-legacy-token";
-    await seedSandboxAuth(stub, { authToken: sandboxToken, sandboxId: "sandbox-legacy" });
-
-    const response = await SELF.fetch(
-      `https://test.local/sessions/${sessionName}/provider-auth/openai/access-token`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${sandboxToken}` },
-      }
-    );
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    await expect(response.json()).resolves.toEqual({
-      accessToken: "integration-openai-access-token",
-      expiresIn: 3600,
-      providerMetadata: { accountId: "acct-integration" },
-    });
   });
 
   it("brokers only the account pinned to the trusted session auth row", async () => {
@@ -461,14 +397,6 @@ describe("provider account sandbox broker route", () => {
       externalAccountId: "acct-pinned",
     });
     expect(JSON.stringify(body)).not.toContain("never-returned");
-    const legacyBypass = await SELF.fetch(
-      `https://test.local/sessions/${sessionName}/openai-token-refresh`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${sandboxToken}` },
-      }
-    );
-    expect(legacyBypass.status).toBe(409);
   });
 });
 

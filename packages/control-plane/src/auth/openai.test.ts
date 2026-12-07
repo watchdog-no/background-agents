@@ -3,6 +3,7 @@ import {
   checkOpenAIDeviceAuthorization,
   exchangeOpenAIAuthorizationCode,
   extractOpenAIAccountId,
+  extractOpenAIAccountProfile,
   openAIAccessTokenLifetimeMs,
   OpenAIOAuthError,
   OpenAITokenRefreshError,
@@ -412,5 +413,111 @@ describe("openai", () => {
 
       expect(extractOpenAIAccountId(tokens)).toBeUndefined();
     });
+  });
+});
+
+describe("extractOpenAIAccountProfile", () => {
+  const makeJwt = (payload: Record<string, unknown>) =>
+    `${btoa(JSON.stringify({ alg: "RS256" }))}.${btoa(JSON.stringify(payload))}.sig`;
+
+  it("reads email, plan, and the default organization title from the id_token", () => {
+    const tokens: OpenAITokenResponse = {
+      id_token: makeJwt({
+        email: "  ada@example.com ",
+        "https://api.openai.com/auth": { chatgpt_plan_type: "plus" },
+        organizations: [
+          { id: "org-1", title: "Other" },
+          { id: "org-2", title: "Analytical", is_default: true },
+        ],
+      }),
+      access_token: makeJwt({}),
+      refresh_token: "rt",
+    };
+
+    expect(extractOpenAIAccountProfile(tokens)).toEqual({
+      email: "ada@example.com",
+      plan: "plus",
+      organizationName: "Analytical",
+    });
+  });
+
+  it("falls back to the profile claim and the access_token, and caps long values", () => {
+    const tokens: OpenAITokenResponse = {
+      id_token: makeJwt({ "https://api.openai.com/profile": { email: "p@example.com" } }),
+      access_token: makeJwt({
+        "https://api.openai.com/auth": { chatgpt_plan_type: "x".repeat(500) },
+      }),
+      refresh_token: "rt",
+    };
+
+    const profile = extractOpenAIAccountProfile(tokens);
+    expect(profile?.email).toBe("p@example.com");
+    expect(profile?.plan).toHaveLength(200);
+  });
+
+  it("decodes the payload as UTF-8", () => {
+    const utf8 = (payload: unknown) =>
+      `${btoa("{}")}.${btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(payload))))}.sig`;
+    const profile = extractOpenAIAccountProfile({
+      id_token: utf8({ organizations: [{ id: "org-1", title: "M\u00fcnchen" }] }),
+      access_token: makeJwt({}),
+      refresh_token: "rt",
+    });
+    expect(profile?.organizationName).toBe("M\u00fcnchen");
+  });
+
+  it("skips empty email candidates in favour of a usable one", () => {
+    expect(
+      extractOpenAIAccountProfile({
+        id_token: makeJwt({ email: "  ", "https://api.openai.com/profile": { email: "n@x.io" } }),
+        access_token: makeJwt({ email: "a@x.io" }),
+        refresh_token: "rt",
+      })?.email
+    ).toBe("n@x.io");
+    expect(
+      extractOpenAIAccountProfile({
+        id_token: makeJwt({ email: "" }),
+        access_token: makeJwt({ email: "a@x.io" }),
+        refresh_token: "rt",
+      })?.email
+    ).toBe("a@x.io");
+  });
+
+  it("keeps usable fields when a sibling display container is malformed", () => {
+    const profile = extractOpenAIAccountProfile({
+      id_token: makeJwt({
+        email: "a@x.io",
+        "https://api.openai.com/profile": null,
+        "https://api.openai.com/auth": { chatgpt_plan_type: "pro" },
+        organizations: [null, { id: "org-1", title: "Org", is_default: true }],
+      }),
+      access_token: makeJwt({}),
+      refresh_token: "rt",
+    });
+    expect(profile).toEqual({ email: "a@x.io", plan: "pro", organizationName: "Org" });
+  });
+
+  it("keeps the account id when display claims have odd shapes", () => {
+    const tokens: OpenAITokenResponse = {
+      id_token: makeJwt({
+        chatgpt_account_id: "acct-1",
+        "https://api.openai.com/auth": { chatgpt_plan_type: null },
+        organizations: [{ id: "org-1", title: null, is_default: "yes" }],
+      }),
+      access_token: makeJwt({}),
+      refresh_token: "rt",
+    };
+    expect(extractOpenAIAccountId(tokens)).toBe("acct-1");
+    expect(extractOpenAIAccountProfile(tokens)).toBeUndefined();
+  });
+
+  it("returns undefined when no claim is present or the tokens are malformed", () => {
+    expect(
+      extractOpenAIAccountProfile({
+        id_token: "not-a-jwt",
+        access_token: makeJwt({ sub: "u" }),
+        refresh_token: "rt",
+      })
+    ).toBeUndefined();
   });
 });

@@ -767,10 +767,10 @@ display, status, and optional external identity separately from credentials encr
 (`auth_kind = 'api_key'`), and a provider can hold any number of them. Each provider has an optional
 default connection (a subscription account or an API key) used by interactive and unattended
 sessions alike, plus a default API key used whenever a session needs a key
-(`model_provider_account_defaults.default_api_key_account_id`). A session records the API key it was
-bound to (`session_model_provider_auth.api_key_account_id`), and the sandbox receives only that key.
-Resolution order: explicit selection, the default connection when the harness can use it (a key is
-always usable), the default API key, then the legacy scoped-OAuth fallbacks. The routes are
+(`model_provider_account_defaults.default_api_key_account_id`). A session with an explicitly chosen
+key records it (`session_model_provider_auth.api_key_account_id`), and the sandbox receives only
+that key. Resolution order: explicit selection, the default connection when the harness can use it
+(a key is always usable), then the default API key. The routes are
 `POST /model-providers/:provider/api-keys`, `PATCH`/`DELETE .../api-keys/:keyId`,
 `POST .../api-keys/verify` and `.../api-keys/:keyId/verify`,
 `PUT /model-provider-account-defaults/:provider` (default connection) and
@@ -781,28 +781,26 @@ is no provider-catalog endpoint. The control-plane adapter registry remains auth
 account is connected, selected, defaulted, or consumed.
 
 Session creation resolves every subscription provider once and persists an immutable provider
-account, API-key, or legacy scoped-OAuth auth row in D1, the sole authority for session provider
+account or API-key auth row in D1 for explicit selections, the sole authority for session provider
 auth. The session Durable Object remains authoritative for lifecycle and sandbox-token
 authentication but does not replicate provider-account bindings. An interactive session can follow
 provider policy, select an active account, or choose API-key mode. Automations can pin the same
 choices or resolve current defaults each run. Child sessions copy their parent's D1 auth rows, and
-later default changes do not move existing sessions between accounts. The exception is a lazy
-provider (Google Vertex): a session with no explicit selection stores no row and resolves the
-default service account when its sandbox starts, so a later default change moves it; explicit pins
-stay frozen.
+later default changes do not move existing sessions between accounts. The exception is a session
+resolved to the default API key without a pinned key (every provider): it stores no row and resolves
+the current default API key when its sandbox starts, so a later default change moves it. Explicit
+choices and subscription accounts chosen as the default stay pinned.
 
 In account mode, the sandbox receives a managed marker in place of the provider's credentials.
-Provider API keys and legacy OAuth fields for that provider are suppressed, and the withheld key is
-not exposed under another name. The runtime plugin calls the sandbox-authenticated
+Provider API keys for that provider are suppressed, and the withheld key is not exposed under
+another name. The runtime plugin calls the sandbox-authenticated
 `POST /sessions/:id/provider-auth/:provider/access-token` endpoint; the control plane reads the
 trusted D1 session binding using the sandbox-authenticated session ID, refreshes the encrypted
 account credential, and returns short-lived access with `Cache-Control: no-store`. Sandbox startup
-also reads the complete D1 auth snapshot and fails closed if it is unavailable or incomplete.
+also reads the D1 auth snapshot and fails closed if it is unavailable.
 
-Legacy scoped OAuth and provider accounts can coexist. Existing sessions remain pinned to legacy
-scoped OAuth. New sessions use an explicit choice, then a provider-account default, and otherwise
-retain legacy scoped OAuth or API-key behavior. Setting a default affects only future sessions;
-operators may remove legacy keys after legacy-bound sessions are no longer needed. See
+Legacy `OPENAI_OAUTH_*`/`XAI_OAUTH_*` secrets are no longer read; the admin migration moves global
+ones into accounts. New sessions use an explicit choice, then the provider defaults. See
 [Using OpenAI Models](./OPENAI_MODELS.md) and
 [Using Grok with a SuperGrok Subscription](./GROK_MODELS.md).
 

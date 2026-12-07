@@ -44,8 +44,8 @@ type DatabaseOptions = {
 };
 
 /**
- * A database that answers admission's role lookup and the token-refresh
- * binding read, handing anything else to the test's delegate.
+ * A database that answers admission's role lookup, handing anything else to
+ * the test's delegate.
  */
 function createDatabase(options: DatabaseOptions = {}): SqlDatabase {
   const role = options.permissions
@@ -73,14 +73,6 @@ function createDatabase(options: DatabaseOptions = {}): SqlDatabase {
       };
     }
     if (sql.includes("FROM users u")) return { user_id: "user-1", suspended_at: null, ...role };
-    if (sql.includes("FROM session_model_provider_auth")) {
-      return {
-        provider: "openai",
-        auth_mode: "legacy_scoped_oauth",
-        provider_account_id: null,
-        selection_source: "explicit",
-      };
-    }
     return null;
   };
   return {
@@ -152,20 +144,6 @@ describe("session runtime proxy routes", () => {
       path: "/sessions/session-1/pr",
       internal: "createPr",
       init: { headers: JSON_HEADERS, body: JSON.stringify({ title: "T", body: "B" }) },
-    },
-    {
-      method: "POST",
-      path: "/sessions/session-1/openai-token-refresh",
-      internal: "openaiTokenRefresh",
-      init: { headers: SANDBOX_TOKEN_HEADERS },
-      sandbox: true,
-    },
-    {
-      method: "POST",
-      path: "/sessions/session-1/xai-token-refresh",
-      internal: "xaiTokenRefresh",
-      init: { headers: SANDBOX_TOKEN_HEADERS },
-      sandbox: true,
     },
     {
       method: "POST",

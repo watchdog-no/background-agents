@@ -18,8 +18,6 @@ export function createHandler() {
   const getSandbox = vi.fn<() => SandboxRow | null>();
   const isValidSandboxToken = vi.fn();
   const getSession = vi.fn<() => SessionRow | null>();
-  const refreshOpenAIToken = vi.fn();
-  const refreshXaiToken = vi.fn();
   const getScmCredentials = vi.fn();
   const broadcast = vi.fn();
   const failSandbox = vi.fn(async (_reason: string) => {});
@@ -43,8 +41,6 @@ export function createHandler() {
     { getSandbox },
     { processSandboxEvent } as unknown as SessionSandboxEventProcessor,
     messenger,
-    refreshOpenAIToken,
-    refreshXaiToken,
     getScmCredentials,
     isValidSandboxToken,
     failSandbox,
@@ -59,8 +55,6 @@ export function createHandler() {
     sandboxError: (request: Request) => sandboxHandler.sandboxError(request, log),
     createMediaArtifact: (request: Request) => sandboxHandler.createMediaArtifact(request),
     verifySandboxToken: (request: Request) => sandboxHandler.verifySandboxToken(request, log),
-    openaiTokenRefresh: () => sandboxHandler.openaiTokenRefresh(log),
-    xaiTokenRefresh: () => sandboxHandler.xaiTokenRefresh(log),
     scmCredentials: () => sandboxHandler.scmCredentials(log),
     tunnelUrls: () => sandboxHandler.tunnelUrls(log),
   };
@@ -73,8 +67,6 @@ export function createHandler() {
     getSandbox,
     isValidSandboxToken,
     getSession,
-    refreshOpenAIToken,
-    refreshXaiToken,
     getScmCredentials,
     broadcast,
     failSandbox,

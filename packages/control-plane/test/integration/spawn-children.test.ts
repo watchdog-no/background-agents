@@ -65,9 +65,6 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
       environmentId: opts?.environmentId ?? null,
       userId: opts?.canonicalUserId ?? null,
       providerAuth: [
-        { provider: "openai", authMode: "legacy_scoped_oauth", selectionSource: "legacy_fallback" },
-        { provider: "xai", authMode: "legacy_scoped_oauth", selectionSource: "legacy_fallback" },
-        { provider: "anthropic", authMode: "api_key", selectionSource: "api_key_fallback" },
         ...(opts?.bedrockAuth
           ? [
               {
@@ -584,7 +581,7 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
       expected: { authMode: "api_key", selectionSource: "explicit" },
     },
   ])(
-    "inherits a lazy google-vertex row only when the parent has one (vertexAuth=$vertexAuth)",
+    "inherits a google-vertex row only when the parent has one (vertexAuth=$vertexAuth)",
     async ({ vertexAuth, expected }) => {
       const { parentName, sandboxToken, store } = await setupParent({ vertexAuth });
       const res = await SELF.fetch(`https://test.local/sessions/${parentName}/children`, {
@@ -600,9 +597,9 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
       } else {
         expect(row).toMatchObject({ ...expected, inheritedFromSessionId: parentName });
       }
-      // The eager providers are always inherited.
-      await expect(store.getCompleteProviderAuth(sessionId)).resolves.toHaveLength(
-        expected === null ? 3 : 4
+      // Only the parent's own rows are inherited.
+      await expect(store.getProviderAuth(sessionId)).resolves.toHaveLength(
+        expected === null ? 0 : 1
       );
     }
   );
@@ -614,7 +611,7 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
       expected: { authMode: "api_key", selectionSource: "explicit" },
     },
   ])(
-    "inherits a lazy amazon-bedrock row only when the parent has one (bedrockAuth=$bedrockAuth)",
+    "inherits an amazon-bedrock row only when the parent has one (bedrockAuth=$bedrockAuth)",
     async ({ bedrockAuth, expected }) => {
       const { parentName, sandboxToken, store } = await setupParent({ bedrockAuth });
       const res = await SELF.fetch(`https://test.local/sessions/${parentName}/children`, {
@@ -630,9 +627,9 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
       } else {
         expect(row).toMatchObject({ ...expected, inheritedFromSessionId: parentName });
       }
-      // The eager providers are always inherited.
-      await expect(store.getCompleteProviderAuth(sessionId)).resolves.toHaveLength(
-        expected === null ? 3 : 4
+      // Only the parent's own rows are inherited.
+      await expect(store.getProviderAuth(sessionId)).resolves.toHaveLength(
+        expected === null ? 0 : 1
       );
     }
   );

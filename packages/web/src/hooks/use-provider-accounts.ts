@@ -12,7 +12,6 @@ import {
   providerDeviceAuthorizationIdSchema,
   providerDeviceAuthorizationStatusResponseSchema,
   createModelProviderAccountResponseSchema,
-  legacyProviderCredentialsResponseSchema,
   SUBSCRIPTION_PROVIDER_DISPLAY_METADATA,
   SUBSCRIPTION_PROVIDER_IDS,
   subscriptionProviderIdSchema,
@@ -30,20 +29,15 @@ import {
   type StartProviderAuthorizationCodeResponse,
   type StartProviderDeviceAuthorizationRequest,
   type StartProviderDeviceAuthorizationResponse,
-  type LegacyProviderCredentialsResponse,
-  type LegacyProviderKeyLocation,
   type SubscriptionProviderId,
 } from "@open-inspect/shared/types/provider-accounts";
 
 const ACCOUNTS_KEY = "/api/model-provider-accounts";
 const DEFAULTS_KEY = "/api/model-provider-account-defaults";
-const LEGACY_CREDENTIALS_KEY = "/api/model-provider-accounts/legacy-credentials";
 const providerErrorResponseSchema = z.object({
   error: z.string(),
   retryable: z.boolean().optional(),
 });
-
-export type { LegacyProviderKeyLocation };
 
 export class ProviderResourceError extends Error {
   constructor(
@@ -119,23 +113,6 @@ export function useProviderAccounts() {
     loading: accounts.isLoading || defaults.isLoading,
     error: accounts.error ?? defaults.error,
     refresh: async () => Promise.all([accounts.mutate(), defaults.mutate()]),
-  };
-}
-
-export function useLegacyProviderCredentials() {
-  const { hasPermission } = useCurrentUserAuthorization();
-  const canRead = hasPermission("provider_accounts.read");
-  const result = useSWR<LegacyProviderCredentialsResponse>(
-    canRead ? LEGACY_CREDENTIALS_KEY : null,
-    async (path: BrowserApiPath) => {
-      return requestProviderResource(path, legacyProviderCredentialsResponseSchema);
-    }
-  );
-  return {
-    legacyKeys: result.data?.legacyKeys ?? [],
-    loading: result.isLoading,
-    error: result.error,
-    refresh: result.mutate,
   };
 }
 

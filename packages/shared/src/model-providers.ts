@@ -420,6 +420,9 @@ export interface ModelProviderApiKeyStatus {
   fields: Record<string, ApiKeyFieldStatus>;
   /** The stored key could not be decrypted; it can only be deleted. */
   unreadable?: boolean;
+  /** Who added the key (display name, else email); absent when unknown. */
+  createdByName?: string | null;
+  createdAt?: number;
 }
 
 const apiKeyFieldValueSchema = z.union([z.string(), z.record(z.string(), z.string())]);
@@ -441,6 +444,9 @@ const modelProviderApiKeyStatusSchema = z.object({
   isDefault: z.boolean(),
   fields: z.record(z.string(), apiKeyFieldStatusSchema),
   unreadable: z.boolean().optional(),
+  /** Who added the key and when; absent for keys without a recorded creator. */
+  createdByName: z.string().min(1).nullable().optional(),
+  createdAt: z.number().int().nonnegative().optional(),
 });
 
 export const modelProviderIdSchema = z.enum(

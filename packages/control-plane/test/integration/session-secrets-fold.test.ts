@@ -8,7 +8,7 @@ import { createProviderApiKey, deleteProviderApiKey } from "../../src/db/provide
 import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { initNamedSession, initSession, sqlDatabase } from "./helpers";
 import { getUserEnvVars } from "./session-do-access";
-import type { SessionProviderAuthMode } from "@open-inspect/shared/types/provider-accounts";
+import type { ProviderAuthMode } from "@open-inspect/shared/types/provider-accounts";
 
 const KEY = () => env.REPO_SECRETS_ENCRYPTION_KEY as string;
 
@@ -29,10 +29,10 @@ async function initSessionWithProviderAuth(
   overrides: Parameters<typeof initNamedSession>[1] = {},
   modes: Record<
     "openai" | "xai" | "anthropic" | "google-vertex" | "amazon-bedrock",
-    SessionProviderAuthMode
+    ProviderAuthMode
   > = {
-    openai: "legacy_scoped_oauth",
-    xai: "legacy_scoped_oauth",
+    openai: "api_key",
+    xai: "api_key",
     anthropic: "api_key",
     "google-vertex": "api_key",
     "amazon-bedrock": "api_key",
@@ -212,7 +212,7 @@ describe("getUserEnvVars session-target fold", () => {
             selectionSource: "explicit",
             ...(apiKeyAccountId ? { apiKeyAccountId } : {}),
           },
-          { provider: "xai", authMode: "legacy_scoped_oauth", selectionSource: "legacy_fallback" },
+          { provider: "xai", authMode: "api_key", selectionSource: "explicit" },
           { provider: "google-vertex", authMode: "api_key", selectionSource: "explicit" },
         ],
       });
@@ -311,7 +311,7 @@ describe("getUserEnvVars session-target fold", () => {
     });
   });
 
-  it("preserves scoped OAuth for legacy-bound sessions", async () => {
+  it("ignores scoped OAuth secrets: every provider uses its API key", async () => {
     await storeProviderKeys({ openai: "openai-key", xai: "xai-key" });
     await new GlobalSecretsStore(env.DB, KEY()).setSecrets({
       OPENAI_OAUTH_REFRESH_TOKEN: "legacy-openai",
@@ -319,19 +319,23 @@ describe("getUserEnvVars session-target fold", () => {
     const { stub } = await initSessionWithProviderAuth();
 
     await expect(getUserEnvVars(stub)).resolves.toEqual({
-      OPENAI_OAUTH_MANAGED: "1",
+      OPENAI_API_KEY: "openai-key",
       XAI_API_KEY: "xai-key",
     });
   });
 
-  it("fails closed when the D1 provider auth snapshot is incomplete", async () => {
+  it("resolves a session with no provider auth rows to the default API keys", async () => {
+    await storeProviderKeys({ openai: "openai-key", xai: "xai-key" });
     const { stub, sessionName } = await initSession();
-    await env.DB.prepare(
-      "DELETE FROM session_model_provider_auth WHERE session_id = ? AND provider = 'xai'"
-    )
-      .bind(sessionName)
-      .run();
+    await expect(
+      env.DB.prepare("SELECT COUNT(*) AS n FROM session_model_provider_auth WHERE session_id = ?")
+        .bind(sessionName)
+        .first()
+    ).resolves.toEqual({ n: 0 });
 
-    await expect(getUserEnvVars(stub)).rejects.toThrow(/provider auth snapshot is incomplete/);
+    await expect(getUserEnvVars(stub)).resolves.toEqual({
+      OPENAI_API_KEY: "openai-key",
+      XAI_API_KEY: "xai-key",
+    });
   });
 });

@@ -14,7 +14,6 @@ export const EMPTY_PROVIDER_SELECTIONS: ProviderSelectionDrafts = {};
 
 export type InteractiveProviderRoutingIdentity = Record<
   SubscriptionProviderId,
-  | { mode: "legacy_scoped_oauth" }
   // `accountId` is the chosen API key; absent means the provider's default API key.
   | { mode: "api_key"; accountId?: string }
   | {
@@ -45,7 +44,7 @@ export function buildInteractiveProviderRoutingIdentity(
           ? explicit.accountId
           : defaults.find((providerDefault) => providerDefault.provider === provider)
               ?.providerAccountId;
-      if (!accountId) return [provider, { mode: "legacy_scoped_oauth" }];
+      if (!accountId) return [provider, { mode: "api_key" }];
 
       const account = accounts.find(
         (candidate) => candidate.id === accountId && candidate.provider === provider

@@ -21,7 +21,6 @@ import {
   seedActiveUser,
   seedSandboxAuthHash,
   serviceFetch,
-  TEST_SESSION_PROVIDER_AUTH,
 } from "./helpers";
 import { memorySelectorForTest, seedMemorySession, seedPrompt } from "./memory-test-helpers";
 
@@ -464,7 +463,6 @@ describe("child sessions spawned through the route", () => {
       reasoningEffort: null,
       baseBranch: null,
       status: "active",
-      providerAuth: TEST_SESSION_PROVIDER_AUTH,
       memory: resolvedPin(
         await memorySelectorForTest().select({
           principal: { userId: OWNER, ownerTeamId: null },

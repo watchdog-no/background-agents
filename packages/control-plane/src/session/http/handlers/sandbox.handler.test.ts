@@ -1,10 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  OpenAITokenNotConfiguredError,
-  OpenAITokenStorageError,
-  OpenAITokenUnauthorizedError,
-  OpenAITokenUpstreamError,
-} from "../../openai-token-refresh-service";
 import type { SandboxRow, SessionRow } from "../../types";
 import { createHandler } from "./sandbox.handler.test-helpers";
 
@@ -397,103 +391,6 @@ describe("SandboxHandler", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ valid: true });
     expect(log.info).toHaveBeenCalledWith("Sandbox token verified successfully");
-  });
-
-  it("returns 404 when openai token refresh has no session", async () => {
-    const { handler, getSession } = createHandler();
-    getSession.mockReturnValue(null);
-
-    const response = await handler.openaiTokenRefresh();
-
-    expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: "No session" });
-  });
-
-  it.each([
-    [OpenAITokenNotConfiguredError, 404, "OPENAI_OAUTH_REFRESH_TOKEN not configured"],
-    [OpenAITokenUnauthorizedError, 401, "OpenAI token refresh failed: unauthorized"],
-    [OpenAITokenStorageError, 500, "Failed to read token state"],
-    [
-      OpenAITokenStorageError,
-      500,
-      "OpenAI tokens rotated but could not be saved; reconnect OpenAI OAuth",
-    ],
-    [OpenAITokenUpstreamError, 502, "OpenAI token refresh failed"],
-  ])("maps %s to status %i", async (ErrorType, status, message) => {
-    const { handler, getSession, refreshOpenAIToken } = createHandler();
-    getSession.mockReturnValue({ id: "session-1" } as SessionRow);
-    refreshOpenAIToken.mockRejectedValue(new ErrorType(message));
-
-    const response = await handler.openaiTokenRefresh();
-
-    expect(response.status).toBe(status);
-    expect(await response.json()).toEqual({ error: message });
-  });
-
-  it("does not mask unexpected OpenAI token refresh failures", async () => {
-    const { handler, getSession, refreshOpenAIToken } = createHandler();
-    getSession.mockReturnValue({ id: "session-1" } as SessionRow);
-    const unexpected = new Error("unexpected refresh failure");
-    refreshOpenAIToken.mockRejectedValue(unexpected);
-
-    await expect(handler.openaiTokenRefresh()).rejects.toBe(unexpected);
-  });
-
-  it("returns openai access token payload on success", async () => {
-    const { handler, getSession, refreshOpenAIToken, log } = createHandler();
-    const session = { id: "session-1" } as SessionRow;
-    getSession.mockReturnValue(session);
-    refreshOpenAIToken.mockResolvedValue({
-      accessToken: "access-token",
-      expiresIn: 3600,
-      accountId: "acct_123",
-    });
-
-    const response = await handler.openaiTokenRefresh();
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(await response.json()).toEqual({
-      access_token: "access-token",
-      expires_in: 3600,
-      account_id: "acct_123",
-    });
-    expect(refreshOpenAIToken).toHaveBeenCalledWith(session, log);
-  });
-
-  it("returns xAI access token payload on success", async () => {
-    const { handler, getSession, refreshXaiToken, log } = createHandler();
-    const session = { id: "session-1" } as SessionRow;
-    getSession.mockReturnValue(session);
-    refreshXaiToken.mockResolvedValue({ ok: true, accessToken: "xai-access", expiresIn: 3600 });
-
-    const response = await handler.xaiTokenRefresh();
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(await response.json()).toEqual({ access_token: "xai-access", expires_in: 3600 });
-    expect(refreshXaiToken).toHaveBeenCalledWith(session, log);
-  });
-
-  it("returns 404 when xAI token refresh has no session", async () => {
-    const { handler, getSession } = createHandler();
-    getSession.mockReturnValue(null);
-
-    const response = await handler.xaiTokenRefresh();
-
-    expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: "No session" });
-  });
-
-  it("returns mapped service error from xAI token refresh", async () => {
-    const { handler, getSession, refreshXaiToken } = createHandler();
-    getSession.mockReturnValue({ id: "session-1" } as SessionRow);
-    refreshXaiToken.mockResolvedValue({ ok: false, status: 401, error: "xAI unauthorized" });
-
-    const response = await handler.xaiTokenRefresh();
-
-    expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ error: "xAI unauthorized" });
   });
 
   it("returns 404 when scm credentials have no session", async () => {

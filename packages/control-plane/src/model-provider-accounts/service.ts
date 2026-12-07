@@ -125,6 +125,7 @@ export class ModelProviderAccountService {
         provider: input.provider,
         displayName: input.displayName,
         externalAccountId,
+        metadata: connected.metadata,
         actorId,
         now,
         credential: {
@@ -241,6 +242,7 @@ export class ModelProviderAccountService {
           return this.atomicWriter.completeVerificationCredentialAndAccount({
             ...write,
             externalAccountId: refreshed.externalAccountId ?? account.externalAccountId,
+            metadata: refreshed.metadata,
             status: "active",
             actorId,
             lastVerifiedAt: now,
@@ -336,6 +338,7 @@ export class ModelProviderAccountService {
         payload: connected.credential,
         accessTokenExpiresAt: connected.accessTokenExpiresAt,
         externalAccountId: connected.externalAccountId ?? account.externalAccountId,
+        metadata: connected.metadata,
         status: "active",
         actorId,
         lastVerifiedAt: now,

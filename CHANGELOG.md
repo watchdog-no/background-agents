@@ -4,6 +4,13 @@ New features, integrations, and notable improvements to Open-Inspect — newest 
 
 ## December 7, 2026
 
+**Clearer provider connections.** Connections show which account they are and who connected them,
+and the legacy scoped OAuth refresh is removed.
+
+**Upgrade note (provider cleanup).** `OPENAI_OAUTH_*` and `XAI_OAUTH_*` secrets are no longer read;
+after upgrading, run the secret migration in Settings > Migrations and reconnect accounts that used
+scoped secrets.
+
 **Amazon Bedrock model provider.** Run Amazon Ergo and Nova models on OpenCode with a Bedrock API
 key or the sandbox's AWS default credentials.
 

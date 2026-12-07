@@ -256,7 +256,7 @@ export async function handleSpawnChild(
 
   let providerAuth;
   try {
-    providerAuth = await sessionStore.getCompleteProviderAuth(parentId);
+    providerAuth = await sessionStore.getProviderAuth(parentId);
   } catch (cause) {
     logger.error("Failed to load parent provider auth", {
       event: "session.spawn_child_provider_auth_failed",

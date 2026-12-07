@@ -1,8 +1,13 @@
 import { resolveBuildTimeoutSeconds } from "@open-inspect/shared/types/integrations";
+import {
+  SUBSCRIPTION_PROVIDER_IDS,
+  type ProviderAuthMode,
+  type SubscriptionProviderId,
+} from "@open-inspect/shared/types/provider-accounts";
 import { createLogger, type CorrelationContext } from "../logger";
 import { readCachedInstallationRepositories } from "../repos/cache";
 import { createSourceControlProviderFromEnv } from "../source-control";
-import { prepareLegacyManagedProviderEnv } from "../sandbox/managed-provider-env";
+import { prepareManagedProviderEnv } from "../sandbox/managed-provider-env";
 import type { Env } from "../types";
 import type { SqlDatabase } from "../db/sql-database";
 import {
@@ -22,6 +27,11 @@ import type { ImageBuildCloneAuth, ImageBuildPlan } from "./types";
 
 const logger = createLogger("image-builds:planner");
 const MS_PER_SECOND = 1000;
+
+/** Builds have no session selections: every provider uses its API key. */
+const API_KEY_PROVIDER_AUTH_MODES = Object.fromEntries(
+  SUBSCRIPTION_PROVIDER_IDS.map((provider) => [provider, "api_key"])
+) as Record<SubscriptionProviderId, ProviderAuthMode>;
 
 /** The single-use callback token every build authenticates with (planner mints, workflow verifies). */
 export interface PlannedCallbackAuth {
@@ -107,9 +117,9 @@ export class ImageBuildPlanner implements ImageBuildPlannerPort {
         memoryLimitMib: sandboxSettings.memoryLimitMib,
       },
       userEnvVars: userEnvVars
-        ? prepareLegacyManagedProviderEnv({
+        ? prepareManagedProviderEnv({
             exposedSecrets: userEnvVars,
-            brokerSecrets: userEnvVars,
+            providerAuthModes: API_KEY_PROVIDER_AUTH_MODES,
           })
         : undefined,
       correlation: {

@@ -13,7 +13,7 @@ describe("XaiProviderDeviceAuthorization", () => {
           expires_in: 120,
         },
       }),
-      accountId: vi.fn().mockResolvedValue("xai-user"),
+      userInfo: vi.fn().mockResolvedValue({ accountId: "xai-user" }),
       now: () => 1_000,
     });
 
@@ -31,6 +31,25 @@ describe("XaiProviderDeviceAuthorization", () => {
     });
   });
 
+  it("carries userinfo metadata onto the connection", async () => {
+    const authorization = new XaiProviderDeviceAuthorization({
+      start: vi.fn(),
+      check: vi.fn().mockResolvedValue({
+        status: "connected",
+        tokens: { access_token: "access", refresh_token: "refresh" },
+      }),
+      userInfo: vi.fn().mockResolvedValue({
+        accountId: "xai-user",
+        metadata: { email: "ada@example.com" },
+      }),
+      now: () => 1_000,
+    });
+
+    await expect(authorization.poll({ deviceCode: "device-secret" }, 5_000)).resolves.toMatchObject(
+      { connection: { externalAccountId: "xai-user", metadata: { email: "ada@example.com" } } }
+    );
+  });
+
   it("fails closed when xAI does not return a trusted identity", async () => {
     const authorization = new XaiProviderDeviceAuthorization({
       start: vi.fn(),
@@ -38,7 +57,7 @@ describe("XaiProviderDeviceAuthorization", () => {
         status: "connected",
         tokens: { access_token: "opaque", refresh_token: "refresh" },
       }),
-      accountId: vi.fn().mockRejectedValue(new Error("xAI user info returned invalid data")),
+      userInfo: vi.fn().mockRejectedValue(new Error("xAI user info returned invalid data")),
       now: () => 1_000,
     });
 
@@ -54,7 +73,7 @@ describe("XaiProviderDeviceAuthorization", () => {
         status: "connected",
         tokens: { access_token: "access", refresh_token: "refresh" },
       }),
-      accountId: vi.fn().mockResolvedValue("xai-user"),
+      userInfo: vi.fn().mockResolvedValue({ accountId: "xai-user" }),
       now: () => 1_000,
     });
 

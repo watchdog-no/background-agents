@@ -63,7 +63,10 @@ export interface ModelProviderAccountBrokerStores {
     ProviderCredentialStore,
     "readCredentialState" | "tryBeginExchange" | "completeExchange" | "clearSafeFailure"
   >;
-  atomicWriter: Pick<ModelProviderAccountAtomicWriter, "fenceExchangeAndRequireReconnect">;
+  atomicWriter: Pick<
+    ModelProviderAccountAtomicWriter,
+    "fenceExchangeAndRequireReconnect" | "completeRefreshCredentialAndMetadata"
+  >;
 }
 
 interface BrokerOptions {
@@ -229,6 +232,13 @@ export class ModelProviderAccountBroker {
               refreshed.externalAccountId,
               account.externalAccountId
             );
+            // Absent metadata keeps the stored value; present metadata merges in the same batch.
+            if (refreshed.metadata !== undefined) {
+              return this.stores.atomicWriter.completeRefreshCredentialAndMetadata(
+                write,
+                refreshed.metadata
+              );
+            }
             return this.stores.credentials.completeExchange(write);
           },
         });

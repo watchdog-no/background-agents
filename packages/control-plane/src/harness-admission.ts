@@ -28,7 +28,7 @@ import { ModelPreferencesStore } from "./db/model-preferences";
 import type { SqlDatabase } from "./db/sql-database";
 import type {
   ModelProviderSelections,
-  SessionProviderAuthMode,
+  ProviderAuthMode,
 } from "@open-inspect/shared/types/provider-accounts";
 import { resolveSessionProviderAuth } from "./session/provider-account-resolution";
 import { json } from "./http/responses";
@@ -236,7 +236,7 @@ async function resolveLegacyModel(
 export async function validateHarnessExecution(
   db: SqlDatabase,
   input: { harness: HarnessId; model: string; reasoningEffort?: string | null },
-  providerAuthModes?: Readonly<Partial<Record<string, SessionProviderAuthMode>>>,
+  providerAuthModes?: Readonly<Partial<Record<string, ProviderAuthMode>>>,
   providerConnections?: readonly ProviderConnection[]
 ): Promise<void> {
   assertModelProviderConnected(input.harness, input.model, providerConnections);

@@ -5,7 +5,7 @@ import {
   type ProviderDeviceAuthorizationPollResult,
 } from "./model-provider-account-adapters";
 import type { XaiProviderCredential } from "./model-provider-account-xai-adapter";
-import { checkXaiDeviceAuthorization, fetchXaiAccountId, startXaiDeviceAuthorization } from "./xai";
+import { checkXaiDeviceAuthorization, fetchXaiUserInfo, startXaiDeviceAuthorization } from "./xai";
 
 const xaiDeviceAuthorizationStateSchema = z.strictObject({
   deviceCode: z.string().min(1).max(4096),
@@ -16,7 +16,7 @@ export type XaiDeviceAuthorizationState = z.infer<typeof xaiDeviceAuthorizationS
 type XaiDeviceDependencies = {
   start: typeof startXaiDeviceAuthorization;
   check: typeof checkXaiDeviceAuthorization;
-  accountId: typeof fetchXaiAccountId;
+  userInfo: typeof fetchXaiUserInfo;
   now: () => number;
 };
 
@@ -30,7 +30,7 @@ export class XaiProviderDeviceAuthorization implements ProviderDeviceAuthorizati
     private readonly dependencies: XaiDeviceDependencies = {
       start: startXaiDeviceAuthorization,
       check: checkXaiDeviceAuthorization,
-      accountId: fetchXaiAccountId,
+      userInfo: fetchXaiUserInfo,
       now: () => Date.now(),
     }
   ) {}
@@ -62,7 +62,9 @@ export class XaiProviderDeviceAuthorization implements ProviderDeviceAuthorizati
     const result = await this.dependencies.check(state.deviceCode, intervalMs);
     if (result.status !== "connected") return result;
 
-    const externalAccountId = await this.dependencies.accountId(result.tokens.access_token);
+    const { accountId: externalAccountId, metadata } = await this.dependencies.userInfo(
+      result.tokens.access_token
+    );
     const accessTokenExpiresAt =
       this.dependencies.now() +
       (result.tokens.expires_in ?? DEFAULT_PROVIDER_ACCESS_TOKEN_LIFETIME_MS / 1000) * 1000;
@@ -76,6 +78,7 @@ export class XaiProviderDeviceAuthorization implements ProviderDeviceAuthorizati
         },
         externalAccountId,
         accessTokenExpiresAt,
+        ...(metadata ? { metadata } : {}),
       },
     };
   }

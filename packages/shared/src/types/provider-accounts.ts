@@ -21,39 +21,6 @@ export const SUBSCRIPTION_PROVIDER_IDS = MODEL_PROVIDERS.filter(
   ...SubscriptionCatalogProviderId[],
 ];
 
-/**
- * Providers whose session provider-auth snapshot rows are lazy: a missing row
- * means "no explicit selection" and resolves to the default api_key (the
- * default service account) at use time. Rows are written only for explicit
- * selections. New subscription providers join this set rather than the eager one.
- *
- * Deliberate difference from the eager providers (openai, xai, anthropic), whose
- * default key is frozen into the snapshot row at session creation: for a lazy
- * provider an unpinned session's default credential is resolved at sandbox
- * start, so a later change of the default moves it. Explicit pins (a pinned
- * account or key, or a keyless subscription) are written as rows and stay frozen.
- */
-export const LAZY_SUBSCRIPTION_PROVIDER_IDS = [
-  "google-vertex",
-  "amazon-bedrock",
-] as const satisfies readonly SubscriptionCatalogProviderId[];
-
-export type LazySubscriptionProviderId = (typeof LAZY_SUBSCRIPTION_PROVIDER_IDS)[number];
-
-export function isLazySubscriptionProvider(
-  provider: string
-): provider is LazySubscriptionProviderId {
-  return (LAZY_SUBSCRIPTION_PROVIDER_IDS as readonly string[]).includes(provider);
-}
-
-/**
- * Providers whose snapshot rows are always present (seeded by the legacy
- * trigger/backfill): a complete snapshot must contain every one of them.
- */
-export const EAGER_SUBSCRIPTION_PROVIDER_IDS = SUBSCRIPTION_PROVIDER_IDS.filter(
-  (provider) => !isLazySubscriptionProvider(provider)
-) as readonly SubscriptionProviderId[];
-
 export const SUBSCRIPTION_PROVIDER_DISPLAY_METADATA = {
   openai: { displayName: "OpenAI", subscriptionName: "ChatGPT" },
   xai: { displayName: "xAI", subscriptionName: "SuperGrok" },
@@ -144,7 +111,6 @@ export const providerAuthSelectionSchema = z.discriminatedUnion("mode", [
 export type ProviderAuthSelection = z.infer<typeof providerAuthSelectionSchema>;
 export const providerAuthModeSchema = z.enum(["provider_account", "api_key"]);
 export type ProviderAuthMode = z.infer<typeof providerAuthModeSchema>;
-export type SessionProviderAuthMode = ProviderAuthMode | "legacy_scoped_oauth";
 
 /** Closed, bounded map: one optional selection for each supported subscription provider. */
 export const modelProviderSelectionsSchema = z.strictObject({
@@ -163,6 +129,57 @@ export const modelProviderAccountStatusSchema = z.enum([
 ]);
 export type ModelProviderAccountStatus = z.infer<typeof modelProviderAccountStatusSchema>;
 
+/** Upper bound for each metadata string; longer provider values are truncated at capture. */
+export const PROVIDER_ACCOUNT_METADATA_MAX_LENGTH = 200;
+
+const providerAccountMetadataStringSchema = z
+  .string()
+  .min(1)
+  .max(PROVIDER_ACCOUNT_METADATA_MAX_LENGTH);
+
+/**
+ * Non-secret facts about the provider account behind a connection (who it is, not how to
+ * authenticate), shown on the settings page. Never holds tokens or credentials.
+ */
+export const providerAccountMetadataSchema = z.strictObject({
+  email: providerAccountMetadataStringSchema.optional(),
+  organizationName: providerAccountMetadataStringSchema.optional(),
+  plan: providerAccountMetadataStringSchema.optional(),
+  displayName: providerAccountMetadataStringSchema.optional(),
+});
+export type ProviderAccountMetadata = z.infer<typeof providerAccountMetadataSchema>;
+
+/** Trim and cap one provider-supplied metadata value; anything unusable becomes undefined. */
+export function sanitizeProviderAccountMetadataValue(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  // eslint-disable-next-line no-control-regex
+  const trimmed = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  return trimmed ? trimmed.slice(0, PROVIDER_ACCOUNT_METADATA_MAX_LENGTH) : undefined;
+}
+
+/** Build metadata from untrusted values, dropping empty ones; undefined when nothing remains. */
+export function buildProviderAccountMetadata(
+  values: Partial<Record<keyof ProviderAccountMetadata, unknown>>
+): ProviderAccountMetadata | undefined {
+  const metadata: ProviderAccountMetadata = {};
+  for (const key of ["email", "organizationName", "plan", "displayName"] as const) {
+    const value = sanitizeProviderAccountMetadataValue(values[key]);
+    if (value) metadata[key] = value;
+  }
+  return Object.keys(metadata).length > 0 ? metadata : undefined;
+}
+
+/** Parse a stored metadata JSON column; malformed or absent values yield undefined. */
+export function parseProviderAccountMetadata(raw: string | null | undefined) {
+  if (!raw) return undefined;
+  try {
+    const parsed = providerAccountMetadataSchema.safeParse(JSON.parse(raw));
+    return parsed.success && Object.keys(parsed.data).length > 0 ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const modelProviderAccountSchema = z.strictObject({
   id: modelProviderAccountIdSchema,
   provider: subscriptionProviderIdSchema,
@@ -176,6 +193,10 @@ export const modelProviderAccountSchema = z.strictObject({
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
   archivedAt: z.number().int().nonnegative().nullable(),
+  /** Name of the user who connected the account; absent when unknown or not resolved. */
+  createdByName: z.string().min(1).nullable().optional(),
+  /** Non-secret facts captured from the provider at connect time. */
+  metadata: providerAccountMetadataSchema.optional(),
   /**
    * The non-secret configuration of a keyless account (project, location, labels), for editing.
    * Absent for OAuth accounts.
@@ -279,11 +300,6 @@ export const sessionModelProviderAuthSchema = z.discriminatedUnion("authMode", [
     apiKeyAccountId: modelProviderAccountIdSchema.optional(),
     ...sessionModelProviderAuthRoutingSchema,
   }),
-  z.strictObject({
-    provider: subscriptionProviderIdSchema,
-    authMode: z.literal("legacy_scoped_oauth"),
-    ...sessionModelProviderAuthRoutingSchema,
-  }),
 ]);
 export type SessionModelProviderAuth = z.infer<typeof sessionModelProviderAuthSchema>;
 
@@ -292,25 +308,6 @@ export const sessionModelProviderAuthResponseSchema = z.strictObject({
 });
 export type SessionModelProviderAuthResponse = z.infer<
   typeof sessionModelProviderAuthResponseSchema
->;
-
-export const legacyProviderKeyLocationSchema = z.discriminatedUnion("scope", [
-  z.strictObject({ scope: z.literal("global"), key: z.string() }),
-  z.strictObject({
-    scope: z.literal("repository"),
-    scopeId: z.string(),
-    repository: z.string(),
-    key: z.string(),
-  }),
-  z.strictObject({ scope: z.literal("environment"), scopeId: z.string(), key: z.string() }),
-]);
-export type LegacyProviderKeyLocation = z.infer<typeof legacyProviderKeyLocationSchema>;
-
-export const legacyProviderCredentialsResponseSchema = z.strictObject({
-  legacyKeys: z.array(legacyProviderKeyLocationSchema),
-});
-export type LegacyProviderCredentialsResponse = z.infer<
-  typeof legacyProviderCredentialsResponseSchema
 >;
 
 export const modelProviderAccountDisplayNameSchema = z.string().trim().min(1).max(100);

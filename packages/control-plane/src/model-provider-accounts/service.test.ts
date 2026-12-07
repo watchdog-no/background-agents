@@ -141,6 +141,7 @@ function stores(account: ModelProviderAccount | null = providerAccount()): {
       finalizeDeviceAuthorizationCreate: vi.fn(async () => ({ type: "created" as const })),
       finalizeDeviceAuthorizationReconnect: vi.fn(async () => ({ type: "connected" as const })),
       fenceExchangeAndRequireReconnect: vi.fn(async () => true),
+      completeRefreshCredentialAndMetadata: vi.fn(async () => true),
     },
   };
 }

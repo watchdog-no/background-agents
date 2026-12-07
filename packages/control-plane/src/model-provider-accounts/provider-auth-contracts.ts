@@ -3,7 +3,6 @@ import {
   subscriptionProviderIdSchema,
   type ProviderAuthMode,
   type SessionModelProviderAuth,
-  type SessionProviderAuthMode,
   type SubscriptionProviderId,
 } from "@open-inspect/shared/types/provider-accounts";
 
@@ -22,7 +21,7 @@ export function assertModelProviderId(provider: string): asserts provider is Mod
 
 export function assertProviderAuthSelection(
   provider: string,
-  authMode: SessionProviderAuthMode,
+  authMode: ProviderAuthMode,
   providerAccountId: string | null | undefined
 ): asserts provider is ModelProviderId {
   assertModelProviderId(provider);

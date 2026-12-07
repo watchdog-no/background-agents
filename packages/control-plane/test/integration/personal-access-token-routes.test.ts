@@ -330,7 +330,8 @@ describe("creating a session with a token", () => {
     });
     expect(response.status).toBe(201);
     const { sessionId } = await response.json<{ sessionId: string }>();
-    // The default connection is the API key, not the subscription account, for a token too.
+    // The default connection is the API key, not the subscription account, for a token too:
+    // no row is written, and the default key is resolved when the sandbox starts.
     expect(
       await env.DB.prepare(
         `SELECT auth_mode, selection_source FROM session_model_provider_auth
@@ -338,7 +339,7 @@ describe("creating a session with a token", () => {
       )
         .bind(sessionId)
         .first()
-    ).toEqual({ auth_mode: "api_key", selection_source: "unattended_policy" });
+    ).toBeNull();
   });
 
   it("refuses an explicit provider selection, which an automated session may not pin", async () => {

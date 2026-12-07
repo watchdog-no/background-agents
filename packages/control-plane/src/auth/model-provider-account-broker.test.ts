@@ -126,6 +126,7 @@ function setup(
     },
     atomicWriter: {
       fenceExchangeAndRequireReconnect: options.terminalFailure ?? vi.fn().mockResolvedValue(true),
+      completeRefreshCredentialAndMetadata: vi.fn().mockResolvedValue(true),
     },
   };
   const refresh =
@@ -153,6 +154,37 @@ function setup(
 }
 
 describe("ModelProviderAccountBroker", () => {
+  it("completes a refresh through the metadata writer only when refresh reports metadata", async () => {
+    const result = {
+      credential: { refreshToken: "replacement", accessToken: "n", accessTokenExpiresAt: NOW + 1 },
+      accessToken: "n",
+      accessTokenExpiresAt: NOW + 3_600_000,
+      externalAccountId: "external-1",
+    };
+    const stale = () =>
+      state({
+        payload: { refreshToken: "refresh", accessToken: "o", accessTokenExpiresAt: NOW - 1 },
+      });
+    const withMeta = setup({
+      credentialStates: [stale()],
+      refresh: vi.fn().mockResolvedValue({ ...result, metadata: { plan: "pro" } }),
+    });
+    await withMeta.broker.getAccess("account-1", "openai");
+    expect(withMeta.stores.atomicWriter.completeRefreshCredentialAndMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ providerAccountId: "account-1" }),
+      { plan: "pro" }
+    );
+    expect(withMeta.stores.credentials.completeExchange).not.toHaveBeenCalled();
+
+    const without = setup({
+      credentialStates: [stale()],
+      refresh: vi.fn().mockResolvedValue(result),
+    });
+    await without.broker.getAccess("account-1", "openai");
+    expect(without.stores.credentials.completeExchange).toHaveBeenCalledTimes(1);
+    expect(without.stores.atomicWriter.completeRefreshCredentialAndMetadata).not.toHaveBeenCalled();
+  });
+
   it("waits for a rejected-version rotation even for an ordinary OpenCode cache caller", async () => {
     const payload = {
       refreshToken: "refresh",

@@ -290,6 +290,12 @@ describe("provider account response schemas", () => {
             providerAccountId: ACCOUNT_ID,
             selectionSource: "explicit",
           },
+        ],
+      }).success
+    ).toBe(true);
+    expect(
+      sessionModelProviderAuthResponseSchema.safeParse({
+        providerAuth: [
           {
             provider: "xai",
             authMode: "legacy_scoped_oauth",
@@ -297,7 +303,7 @@ describe("provider account response schemas", () => {
           },
         ],
       }).success
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("centralizes the legacy reconnect capability", () => {

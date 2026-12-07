@@ -1,3 +1,7 @@
+import {
+  buildProviderAccountMetadata,
+  type ProviderAccountMetadata,
+} from "@open-inspect/shared/types/provider-accounts";
 import { z } from "zod";
 import {
   fetchProvider,
@@ -38,7 +42,11 @@ const xaiDeviceTokenExchangeResponseSchema = z.union([
   xaiDeviceTokenResponseSchema,
   xaiOAuthErrorSchema,
 ]);
-const xaiUserInfoSchema = z.object({ sub: z.string().min(1).max(512) });
+const xaiUserInfoSchema = z.object({
+  sub: z.string().min(1).max(512),
+  email: z.string().optional(),
+  name: z.string().optional(),
+});
 
 export type XaiTokenResponse = z.infer<typeof xaiTokenResponseSchema>;
 export type XaiDeviceAuthorization = {
@@ -145,7 +153,10 @@ export async function checkXaiDeviceAuthorization(
   return { status: "failed" };
 }
 
-export async function fetchXaiAccountId(accessToken: string): Promise<string> {
+/** The xAI account id (`sub`) plus the non-secret profile fields `/userinfo` returns. */
+export async function fetchXaiUserInfo(
+  accessToken: string
+): Promise<{ accountId: string; metadata?: ProviderAccountMetadata }> {
   const response = await fetchProvider(XAI_USERINFO_URL, {
     headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
   });
@@ -154,7 +165,8 @@ export async function fetchXaiAccountId(accessToken: string): Promise<string> {
     xaiUserInfoSchema,
     xaiResponseError("user info request")
   );
-  return result.sub;
+  const metadata = buildProviderAccountMetadata({ email: result.email, displayName: result.name });
+  return { accountId: result.sub, ...(metadata ? { metadata } : {}) };
 }
 
 function classifyRefreshError(status: number, body: string): XaiTokenRefreshErrorReason {

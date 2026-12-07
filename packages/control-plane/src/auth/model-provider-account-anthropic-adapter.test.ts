@@ -58,6 +58,7 @@ describe("AnthropicModelProviderAccountAdapter", () => {
         scopes: ["user:inference"],
       },
       accessTokenExpiresAt: NOW + ANTHROPIC_SETUP_TOKEN_LIFETIME_MS,
+      metadata: null,
     });
   });
 
@@ -183,6 +184,8 @@ describe("AnthropicProviderAuthorizationCode", () => {
       // The granting account becomes the slot's identity.
       externalAccountId: "account-uuid",
       accessTokenExpiresAt: NOW + HOUR_MS,
+      // Non-secret facts only; the token never reaches the metadata.
+      metadata: { email: "owner@example.com", organizationName: "Owner Org" },
     });
     expect(exchange).toHaveBeenCalledWith({
       code: "code",
@@ -201,6 +204,8 @@ describe("AnthropicProviderAuthorizationCode", () => {
     const capability = new AnthropicProviderAuthorizationCode(undefined, exchange);
     const result = await capability.complete({ codeVerifier: "v", state: "s" }, "code#s");
     expect(result.externalAccountId).toBeUndefined();
+    // Null so a reconnect clears the previous account's email and organization.
+    expect(result.metadata).toBeNull();
     expect(result.credential).toEqual({
       kind: "setup_token",
       token: "sk-ant-oat01-new",

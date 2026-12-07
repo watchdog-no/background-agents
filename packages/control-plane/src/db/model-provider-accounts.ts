@@ -1,5 +1,8 @@
 import {
   modelProviderAccountStatusSchema,
+  buildProviderAccountMetadata,
+  parseProviderAccountMetadata,
+  type ProviderAccountMetadata,
   type ModelProviderAccount as SharedModelProviderAccount,
   type ModelProviderAccountStatus,
 } from "@open-inspect/shared/types/provider-accounts";
@@ -26,6 +29,42 @@ interface AccountRow {
   updated_at: number;
   archived_at: number | null;
   lifecycle_version: number;
+  metadata?: string | null;
+  /** Present only on queries that join `users`. */
+  created_by_name?: string | null;
+}
+
+/** Serialize metadata for the JSON column; null when there is none to write. */
+export function serializeProviderAccountMetadata(
+  metadata: ProviderAccountMetadata | null | undefined
+): string | null {
+  return metadata && Object.keys(metadata).length > 0 ? JSON.stringify(metadata) : null;
+}
+
+/**
+ * Result of merging a metadata update into stored metadata: `undefined` keeps what is stored,
+ * `null` clears it, and a string is the full JSON to write.
+ */
+export type MetadataWriteValue = string | null | undefined;
+
+/**
+ * Merge a partial metadata update over existing metadata: absent (or empty) keeps it, an object
+ * is merged key by key, and `null` clears it.
+ */
+export function mergeProviderAccountMetadata(
+  existing: ProviderAccountMetadata | undefined,
+  update: ProviderAccountMetadata | null | undefined
+): MetadataWriteValue {
+  if (update === null) return null;
+  const patch = buildProviderAccountMetadata(update ?? {});
+  if (!patch) return undefined;
+  return serializeProviderAccountMetadata({ ...existing, ...patch });
+}
+
+/** A metadata write for one statement; `expectedRaw` guards against a concurrent change. */
+export interface MetadataWrite {
+  value: string | null;
+  expectedRaw?: string | null;
 }
 
 export interface CreateModelProviderAccount {
@@ -36,6 +75,7 @@ export interface CreateModelProviderAccount {
   status?: ModelProviderAccountStatus;
   actorId?: string | null;
   lastVerifiedAt?: number | null;
+  metadata?: ProviderAccountMetadata | null;
   now?: number;
 }
 
@@ -46,6 +86,7 @@ export interface ModelProviderAccountLifecycleSnapshot {
 
 function toAccount(row: AccountRow): ModelProviderAccount {
   assertModelProviderId(row.provider);
+  const metadata = parseProviderAccountMetadata(row.metadata);
   return {
     id: row.id,
     provider: row.provider,
@@ -59,6 +100,8 @@ function toAccount(row: AccountRow): ModelProviderAccount {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     archivedAt: row.archived_at,
+    ...(row.created_by_name ? { createdByName: row.created_by_name } : {}),
+    ...(metadata ? { metadata } : {}),
   };
 }
 
@@ -81,8 +124,8 @@ export class ModelProviderAccountStore {
         `INSERT INTO model_provider_accounts (
            id, provider, display_name, external_account_id,
            status, created_by, updated_by, last_verified_at,
-           created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           created_at, updated_at, metadata
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         input.id,
@@ -94,8 +137,28 @@ export class ModelProviderAccountStore {
         input.actorId ?? null,
         input.lastVerifiedAt ?? null,
         now,
-        now
+        now,
+        serializeProviderAccountMetadata(input.metadata)
       );
+  }
+
+  /**
+   * Resolve a metadata update against the stored value, to pass as `metadataWrite`. The write is
+   * guarded on the value read here, so a concurrent metadata change fails the statement rather
+   * than being overwritten.
+   */
+  async planMetadataWrite(
+    id: string,
+    update: ProviderAccountMetadata | null | undefined
+  ): Promise<MetadataWrite | undefined> {
+    if (update === null) return { value: null };
+    if (!buildProviderAccountMetadata(update ?? {})) return undefined;
+    const row = await this.db
+      .prepare("SELECT metadata FROM model_provider_accounts WHERE id = ?")
+      .bind(id)
+      .first<{ metadata: string | null }>();
+    const value = mergeProviderAccountMetadata(parseProviderAccountMetadata(row?.metadata), update);
+    return value === undefined ? undefined : { value, expectedRaw: row?.metadata ?? null };
   }
 
   async getById(id: string): Promise<ModelProviderAccount | null> {
@@ -154,6 +217,8 @@ export class ModelProviderAccountStore {
       actorId: string;
       lastVerifiedAt: number;
       now: number;
+      /** From {@link planMetadataWrite}; absent keeps the stored metadata. */
+      metadataWrite?: MetadataWrite;
       credentialVersion: number;
       encryptedPayload: string;
       exchangeGeneration?: number;
@@ -163,8 +228,10 @@ export class ModelProviderAccountStore {
       .prepare(
         `UPDATE model_provider_accounts
          SET external_account_id = ?, status = ?, updated_by = ?, last_verified_at = ?,
-             updated_at = ?, lifecycle_version = lifecycle_version + 1
-         WHERE id = ? AND archived_at IS NULL AND auth_kind = 'subscription' AND EXISTS (
+             updated_at = ?, lifecycle_version = lifecycle_version + 1,
+             metadata = CASE WHEN ? = 1 THEN ? ELSE metadata END
+         WHERE id = ? AND archived_at IS NULL AND auth_kind = 'subscription'
+           AND (? = 0 OR metadata IS ?) AND EXISTS (
            SELECT 1 FROM model_provider_account_credentials
            WHERE provider_account_id = model_provider_accounts.id
              AND credential_version = ? AND encrypted_payload = ?
@@ -177,7 +244,11 @@ export class ModelProviderAccountStore {
         input.actorId,
         input.lastVerifiedAt,
         input.now,
+        input.metadataWrite ? 1 : 0,
+        input.metadataWrite?.value ?? null,
         id,
+        input.metadataWrite?.expectedRaw !== undefined ? 1 : 0,
+        input.metadataWrite?.expectedRaw ?? null,
         input.credentialVersion,
         input.encryptedPayload,
         input.exchangeGeneration ?? null,
@@ -185,18 +256,58 @@ export class ModelProviderAccountStore {
       );
   }
 
+  /**
+   * Metadata-only update guarded on the credential row the same batch just wrote, so it applies
+   * only together with that credential write and not over a concurrent metadata change.
+   */
+  bindMetadataUpdate(
+    id: string,
+    input: {
+      metadataWrite: MetadataWrite;
+      credentialVersion: number;
+      encryptedPayload: string;
+      now: number;
+    }
+  ): SqlStatement {
+    return this.db
+      .prepare(
+        `UPDATE model_provider_accounts
+         SET metadata = ?, updated_at = ?
+         WHERE id = ? AND archived_at IS NULL AND auth_kind = 'subscription'
+           AND (? = 0 OR metadata IS ?) AND EXISTS (
+           SELECT 1 FROM model_provider_account_credentials
+           WHERE provider_account_id = model_provider_accounts.id
+             AND credential_version = ? AND encrypted_payload = ?
+         )`
+      )
+      .bind(
+        input.metadataWrite.value,
+        input.now,
+        id,
+        input.metadataWrite.expectedRaw !== undefined ? 1 : 0,
+        input.metadataWrite.expectedRaw ?? null,
+        input.credentialVersion,
+        input.encryptedPayload
+      );
+  }
+
   async list(provider?: ModelProviderId, includeArchived = false): Promise<ModelProviderAccount[]> {
     if (provider) assertModelProviderId(provider);
-    const clauses = [
-      provider ? "provider = ?" : null,
-      includeArchived ? null : "archived_at IS NULL",
-      "auth_kind = 'subscription'",
+    // Qualified with `accounts.` because `users` shares column names such as email.
+    const qualified = [
+      provider ? "accounts.provider = ?" : null,
+      includeArchived ? null : "accounts.archived_at IS NULL",
+      "accounts.auth_kind = 'subscription'",
     ]
       .filter(Boolean)
       .join(" AND ");
     const statement = this.db.prepare(
-      `SELECT * FROM model_provider_accounts${clauses ? ` WHERE ${clauses}` : ""}
-       ORDER BY provider, display_name, id`
+      `SELECT accounts.*,
+              COALESCE(NULLIF(TRIM(users.display_name), ''), users.email) AS created_by_name
+       FROM model_provider_accounts AS accounts
+       LEFT JOIN users ON users.id = accounts.created_by
+       WHERE ${qualified}
+       ORDER BY accounts.provider, accounts.display_name, accounts.id`
     );
     const result = await (provider ? statement.bind(provider) : statement).all<AccountRow>();
     return result.results.map(toAccount);

@@ -17,10 +17,7 @@ import type { SessionVisibility } from "@open-inspect/shared/types/teams";
 import { visibleSessionsPredicate, type SessionReadScope } from "./session-visibility";
 import { assertD1QueryParameterLimit, MAX_D1_QUERY_PARAMETERS } from "./query-limits";
 import type { TeamsEnforcementMode } from "../authorization/teams-enforcement";
-import {
-  sessionModelProviderAuthSchema,
-  EAGER_SUBSCRIPTION_PROVIDER_IDS,
-} from "@open-inspect/shared/types/provider-accounts";
+import { sessionModelProviderAuthSchema } from "@open-inspect/shared/types/provider-accounts";
 import type { Pinned } from "../session/pinned";
 import type { SessionSkillManifestInput } from "../session/skill-resolution";
 import {
@@ -231,16 +228,6 @@ function toProviderAuth(row: SessionModelProviderAuthRow): SessionModelProviderA
   };
 }
 
-/**
- * Eager providers must all be present; lazy providers (google-vertex, amazon-bedrock) may be
- * absent, which means no explicit selection.
- */
-function isCompleteProviderAuth(providerAuth: readonly SessionModelProviderAuthInput[]): boolean {
-  return EAGER_SUBSCRIPTION_PROVIDER_IDS.every((provider) =>
-    providerAuth.some((auth) => auth.provider === provider)
-  );
-}
-
 function normalizeRepoIdentifier(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed.toLowerCase() : null;
@@ -290,11 +277,6 @@ export class SessionIndexStore {
       if (providers.has(auth.provider))
         throw new Error(`Duplicate provider auth: ${auth.provider}`);
       providers.add(auth.provider);
-    }
-    if (session.providerAuth && !isCompleteProviderAuth(session.providerAuth)) {
-      throw new Error(
-        "Session provider auth snapshot must include every eager subscription provider"
-      );
     }
 
     const sessionStmt = this.db
@@ -553,25 +535,18 @@ export class SessionIndexStore {
     return result;
   }
 
-  private async getProviderAuth(sessionId: string): Promise<SessionModelProviderAuthInput[]> {
+  /** Explicit selections only: a provider without a row uses the default API key. */
+  async getProviderAuth(sessionId: string): Promise<SessionModelProviderAuthInput[]> {
     const result = await this.db
       .prepare(
         `SELECT provider, auth_mode, provider_account_id, api_key_account_id, selection_source,
                 inherited_from_session_id
          FROM session_model_provider_auth
-         WHERE session_id = ? ORDER BY provider`
+         WHERE session_id = ? AND auth_mode <> 'legacy_scoped_oauth' ORDER BY provider`
       )
       .bind(sessionId)
       .all<SessionModelProviderAuthRow>();
     return (result.results ?? []).map(toProviderAuth);
-  }
-
-  async getCompleteProviderAuth(sessionId: string): Promise<SessionModelProviderAuthInput[]> {
-    const providerAuth = await this.getProviderAuth(sessionId);
-    if (!isCompleteProviderAuth(providerAuth)) {
-      throw new Error(`Session provider auth snapshot is incomplete for session ${sessionId}`);
-    }
-    return providerAuth;
   }
 
   async getProviderAuthForProvider(
@@ -583,7 +558,7 @@ export class SessionIndexStore {
         `SELECT provider, auth_mode, provider_account_id, api_key_account_id, selection_source,
                 inherited_from_session_id
          FROM session_model_provider_auth
-         WHERE session_id = ? AND provider = ?`
+         WHERE session_id = ? AND provider = ? AND auth_mode <> 'legacy_scoped_oauth'`
       )
       .bind(sessionId, provider)
       .first<SessionModelProviderAuthRow>();

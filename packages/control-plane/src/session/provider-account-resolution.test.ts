@@ -76,25 +76,17 @@ function stores(
 }
 
 describe("Codex connected-account scope", () => {
-  it("falls back to the API key with no selection or default, never legacy OAuth", async () => {
-    const fallback = await resolveProviderAccountSelections(
-      { harness: "codex", unattended: false },
-      stores()
-    );
-    expect(fallback.find((item) => item.provider === "openai")).toEqual({
-      provider: "openai",
-      authMode: "api_key",
-      selectionSource: "api_key_fallback",
-    });
-    const resolved = await resolveProviderAccountSelections(
+  it("writes no rows with no selection or default, for every harness", async () => {
+    for (const harness of ["codex", "opencode", "claude"] as const) {
+      expect(
+        await resolveProviderAccountSelections({ harness, unattended: false }, stores())
+      ).toEqual([]);
+    }
+    const unpinned = await resolveProviderAccountSelections(
       { harness: "codex", unattended: false, explicit: { openai: { mode: "api_key" } } },
       stores()
     );
-    expect(resolved[0]).toEqual({
-      provider: "openai",
-      authMode: "api_key",
-      selectionSource: "explicit",
-    });
+    expect(unpinned).toEqual([]);
   });
   it("ignores unreachable stale provider selections without validating their accounts", async () => {
     const deps = stores();
@@ -111,11 +103,7 @@ describe("Codex connected-account scope", () => {
       deps
     );
     expect(deps.accounts.getById).not.toHaveBeenCalled();
-    expect(resolved).toEqual([
-      { provider: "openai", authMode: "api_key", selectionSource: "explicit" },
-      { provider: "xai", authMode: "api_key", selectionSource: "harness_fallback" },
-      { provider: "anthropic", authMode: "api_key", selectionSource: "harness_fallback" },
-    ]);
+    expect(resolved).toEqual([]);
   });
   it("binds a connected default account for interactive and unattended sessions alike", async () => {
     const deps = stores({
@@ -135,46 +123,27 @@ describe("Codex connected-account scope", () => {
     }
   });
 
-  it("binds the default connection when it is an API key, recording the key", async () => {
+  it("writes no row when the default connection is an API key: it floats with the default", async () => {
     const deps = stores({
       defaults: [providerDefault("openai", KEY_ID, KEY_ID)],
       apiKeyIds: [KEY_ID],
     });
-    const [interactive] = await resolveProviderAccountSelections(
-      { harness: "codex", unattended: false },
-      deps
-    );
-    expect(interactive).toEqual({
-      provider: "openai",
-      authMode: "api_key",
-      apiKeyAccountId: KEY_ID,
-      selectionSource: "installation_default",
-    });
-    const [unattended] = await resolveProviderAccountSelections(
-      { harness: "codex", unattended: true },
-      deps
-    );
-    expect(unattended).toMatchObject({
-      apiKeyAccountId: KEY_ID,
-      selectionSource: "unattended_policy",
-    });
+    for (const unattended of [false, true]) {
+      expect(
+        await resolveProviderAccountSelections({ harness: "codex", unattended }, deps)
+      ).toEqual([]);
+    }
   });
 
-  it("uses the default API key when the harness cannot use the default account", async () => {
+  it("writes no row when the harness cannot use the default account", async () => {
     const deps = stores({
       defaults: [providerDefault("anthropic", ANTHROPIC_ACCOUNT_ID, KEY_ID)],
       accounts: [account(ANTHROPIC_ACCOUNT_ID, "anthropic")],
       apiKeyIds: [KEY_ID],
     });
-    const anthropic = (
+    expect(
       await resolveProviderAccountSelections({ harness: "codex", unattended: false }, deps)
-    ).find((item) => item.provider === "anthropic");
-    expect(anthropic).toEqual({
-      provider: "anthropic",
-      authMode: "api_key",
-      apiKeyAccountId: KEY_ID,
-      selectionSource: "harness_fallback",
-    });
+    ).toEqual([]);
   });
 
   it("resolves an explicit API key to the chosen key or the default key", async () => {
@@ -197,7 +166,7 @@ describe("Codex connected-account scope", () => {
       apiKeyAccountId: OTHER_KEY_ID,
       selectionSource: "explicit",
     });
-    expect(await pick({ mode: "api_key" })).toMatchObject({ apiKeyAccountId: KEY_ID });
+    expect(await pick({ mode: "api_key" })).toBeUndefined();
     await expect(pick({ mode: "api_key", accountId: "6".repeat(32) })).rejects.toThrow(
       "API key was not found"
     );
@@ -221,11 +190,7 @@ describe("Codex connected-account scope", () => {
       { harness: "codex", unattended: true },
       deps
     );
-    expect(unattended).toEqual({
-      provider: "openai",
-      authMode: "api_key",
-      selectionSource: "unattended_policy",
-    });
+    expect(unattended).toBeUndefined();
   });
 
   it("sends a legacy unattended policy to the default key when one exists", async () => {
@@ -239,7 +204,7 @@ describe("Codex connected-account scope", () => {
       { harness: "codex", unattended: true },
       deps
     );
-    expect(unattended).toMatchObject({ authMode: "api_key", apiKeyAccountId: KEY_ID });
+    expect(unattended).toBeUndefined();
   });
 });
 
@@ -252,8 +217,7 @@ describe("lazy google-vertex snapshot rows", () => {
       { harness: "opencode", unattended: false },
       stores()
     );
-    expect(vertex(resolved)).toEqual([]);
-    expect(resolved.map((item) => item.provider).sort()).toEqual(["anthropic", "openai", "xai"]);
+    expect(resolved).toEqual([]);
   });
 
   it("writes no row for a keyless api_key selection or a default API key", async () => {
@@ -327,8 +291,7 @@ describe("lazy amazon-bedrock snapshot rows", () => {
       },
       stores({ defaults: [providerDefault("amazon-bedrock", KEY_ID, KEY_ID)], apiKeyIds: [KEY_ID] })
     );
-    expect(bedrock(unpinned)).toEqual([]);
-    expect(unpinned.map((item) => item.provider).sort()).toEqual(["anthropic", "openai", "xai"]);
+    expect(unpinned).toEqual([]);
   });
 
   it("writes rows for a keyless pin and a pinned key", async () => {

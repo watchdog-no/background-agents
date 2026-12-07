@@ -98,12 +98,6 @@ describe("harnessSupportsModel", () => {
 });
 
 describe("harnessSupportsProviderAuth", () => {
-  it("passes resolver-assigned legacy mode through on every harness", () => {
-    expect(harnessSupportsProviderAuth("opencode", "anthropic", "legacy_scoped_oauth")).toBe(true);
-    expect(harnessSupportsProviderAuth("claude", "anthropic", "legacy_scoped_oauth")).toBe(true);
-    expect(harnessSupportsProviderAuth("claude", "openai", "legacy_scoped_oauth")).toBe(true);
-  });
-
   it("only the Claude harness may select an Anthropic provider account", () => {
     expect(harnessSupportsProviderAuth("opencode", "anthropic", "provider_account")).toBe(false);
     expect(harnessSupportsProviderAuth("opencode", "anthropic", "api_key")).toBe(true);
@@ -238,14 +232,10 @@ describe("Codex pinned native compatibility", () => {
       "reasoning_effort"
     );
   });
-  it("permits API keys and connected Settings accounts but not legacy OAuth", () => {
+  it("permits API keys and connected Settings accounts", () => {
     for (const mode of ["api_key", "provider_account"] as const) {
       expect(checkHarnessCompatibility("codex", "openai/gpt-6-sol", { openai: mode })).toBeNull();
     }
-    expect(
-      checkHarnessCompatibility("codex", "openai/gpt-6-sol", { openai: "legacy_scoped_oauth" })
-        ?.code
-    ).toBe("provider_auth");
   });
 });
 

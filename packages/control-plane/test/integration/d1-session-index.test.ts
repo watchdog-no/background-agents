@@ -115,9 +115,7 @@ describe("D1 SessionIndexStore", () => {
         created_at: now,
       },
     ]);
-    await expect(store.getCompleteProviderAuth("session-provider-auth")).resolves.toEqual(
-      providerAuth
-    );
+    await expect(store.getProviderAuth("session-provider-auth")).resolves.toEqual(providerAuth);
     await expect(store.getProviderAuthForProvider("session-provider-auth", "xai")).resolves.toEqual(
       providerAuth[2]
     );
@@ -127,10 +125,9 @@ describe("D1 SessionIndexStore", () => {
     await expect(
       store.getProviderAuthForProvider("session-provider-auth", "anthropic")
     ).resolves.toEqual(providerAuth[0]);
-    await expect(store.getCompleteProviderAuth("missing-session")).rejects.toThrow(/incomplete/);
   });
 
-  it("treats the google-vertex snapshot row as lazy and the eager providers as required", async () => {
+  it("stores only the provider rows it is given, any subset including none", async () => {
     const store = new SessionIndexStore(env.DB);
     const base = {
       ownerTeamId: null,
@@ -145,77 +142,25 @@ describe("D1 SessionIndexStore", () => {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
-    const eager = [
-      { provider: "anthropic" as const, authMode: "api_key" as const, selectionSource: "x" },
-      { provider: "openai" as const, authMode: "api_key" as const, selectionSource: "x" },
-      { provider: "xai" as const, authMode: "api_key" as const, selectionSource: "x" },
-    ];
 
-    await store.create({ ...base, id: "lazy-absent", providerAuth: eager });
-    await expect(store.getCompleteProviderAuth("lazy-absent")).resolves.toHaveLength(3);
-    await expect(store.getProviderAuthForProvider("lazy-absent", "google-vertex")).resolves.toBe(
-      null
-    );
-
-    const pin = {
-      provider: "google-vertex" as const,
-      authMode: "api_key" as const,
-      selectionSource: "explicit",
-    };
-    await store.create({ ...base, id: "lazy-present", providerAuth: [...eager, pin] });
-    await expect(
-      store.getProviderAuthForProvider("lazy-present", "google-vertex")
-    ).resolves.toEqual(pin);
-
-    await expect(
-      store.create({ ...base, id: "eager-missing", providerAuth: [eager[0]!, eager[1]!, pin] })
-    ).rejects.toThrow(/eager subscription provider/);
-  });
-
-  it("treats the amazon-bedrock snapshot row as lazy and the eager providers as required", async () => {
-    const store = new SessionIndexStore(env.DB);
-    const base = {
-      ownerTeamId: null,
-      visibility: "workspace" as const,
-      title: null,
-      repoOwner: null,
-      repoName: null,
-      model: TEST_MODELS.default,
-      reasoningEffort: null,
-      baseBranch: null,
-      status: "created" as const,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-    const eager = [
-      { provider: "anthropic" as const, authMode: "api_key" as const, selectionSource: "x" },
-      { provider: "openai" as const, authMode: "api_key" as const, selectionSource: "x" },
-      { provider: "xai" as const, authMode: "api_key" as const, selectionSource: "x" },
-    ];
-
-    await store.create({ ...base, id: "bedrock-lazy-absent", providerAuth: eager });
-    await expect(store.getCompleteProviderAuth("bedrock-lazy-absent")).resolves.toHaveLength(3);
-    await expect(
-      store.getProviderAuthForProvider("bedrock-lazy-absent", "amazon-bedrock")
-    ).resolves.toBe(null);
+    await store.create({ ...base, id: "no-rows" });
+    await expect(store.getProviderAuth("no-rows")).resolves.toEqual([]);
+    await store.create({ ...base, id: "empty-rows", providerAuth: [] });
+    await expect(store.getProviderAuth("empty-rows")).resolves.toEqual([]);
+    await expect(store.getProviderAuth("missing-session")).resolves.toEqual([]);
 
     const pin = {
       provider: "amazon-bedrock" as const,
       authMode: "api_key" as const,
+      apiKeyAccountId: "a".repeat(32),
       selectionSource: "explicit",
     };
-    await store.create({ ...base, id: "bedrock-lazy-present", providerAuth: [...eager, pin] });
-    await expect(
-      store.getProviderAuthForProvider("bedrock-lazy-present", "amazon-bedrock")
-    ).resolves.toEqual(pin);
-
-    await expect(
-      store.create({
-        ...base,
-        id: "bedrock-eager-missing",
-        providerAuth: [eager[0]!, eager[1]!, pin],
-      })
-    ).rejects.toThrow(/eager subscription provider/);
+    await store.create({ ...base, id: "one-pin", providerAuth: [pin] });
+    await expect(store.getProviderAuth("one-pin")).resolves.toEqual([pin]);
+    await expect(store.getProviderAuthForProvider("one-pin", "openai")).resolves.toBeNull();
+    await expect(store.getProviderAuthForProvider("one-pin", "amazon-bedrock")).resolves.toEqual(
+      pin
+    );
   });
 
   it("atomically admits only one concurrent terminal-child resume for one remaining slot", async () => {

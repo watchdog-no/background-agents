@@ -104,8 +104,6 @@ import { SessionClientCommandFacade } from "./client-command-facade";
 import { SessionPullRequestStore } from "../db/session-pull-request-store";
 import { PullRequestCreationClaims, SessionPullRequestService } from "./pull-request-service";
 import { refreshSessionPullRequests } from "./pull-request-refresh";
-import { OpenAITokenRefreshService } from "./openai-token-refresh-service";
-import { XaiTokenRefreshService } from "./xai-token-refresh-service";
 import { ScmCredentialsService } from "./scm-credentials-service";
 import { ParticipantService } from "./participant-service";
 import { resolveCurrentGitHubAccessToken } from "./identity";
@@ -767,26 +765,6 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     log
   );
 
-  // Per-request adapters: each token/credential refresh constructs its
-  // service around the request-scoped log, so these stay functions.
-  const refreshOpenAIToken = async (sessionRow: SessionRow, requestLog: Logger) => {
-    const service = new OpenAITokenRefreshService(
-      db,
-      repoSecretsEncryptionKey,
-      resolveRepoId,
-      requestLog
-    );
-    return service.refresh(sessionRow);
-  };
-  const refreshXaiToken = async (sessionRow: SessionRow, requestLog: Logger) => {
-    const service = new XaiTokenRefreshService(
-      db,
-      repoSecretsEncryptionKey,
-      resolveRepoId,
-      requestLog
-    );
-    return service.refresh(sessionRow);
-  };
   const getScmCredentials = (requestLog: Logger) =>
     new ScmCredentialsService(sourceControlProvider(), requestLog, () =>
       resolveCredentialScope(getPublicSessionId())
@@ -800,8 +778,6 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     sandboxRepository,
     sandboxEventProcessor,
     messenger,
-    refreshOpenAIToken,
-    refreshXaiToken,
     getScmCredentials,
     isValidSandboxToken,
     (reason) => messageQueue.handleFatalSandboxFailure(reason),
@@ -1007,9 +983,6 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
       sandboxHandler.verifySandboxToken(request, requestLog),
     sandboxBootstrap: (request, _url, requestLog) =>
       sandboxBootstrapHandler.redeem(request, requestLog),
-    openaiTokenRefresh: (_request, _url, requestLog) =>
-      sandboxHandler.openaiTokenRefresh(requestLog),
-    xaiTokenRefresh: (_request, _url, requestLog) => sandboxHandler.xaiTokenRefresh(requestLog),
     scmCredentials: (_request, _url, requestLog) => sandboxHandler.scmCredentials(requestLog),
     tunnelUrls: (_request, _url, requestLog) => sandboxHandler.tunnelUrls(requestLog),
     spawnContext: () => childSessionsHandler.getSpawnContext(),

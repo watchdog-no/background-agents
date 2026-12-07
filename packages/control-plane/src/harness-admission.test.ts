@@ -36,13 +36,6 @@ describe("consolidated selection boundaries", () => {
     }
   );
   it("checks current native model availability and resolved auth again at dispatch", async () => {
-    await expect(
-      validateHarnessExecution(
-        db,
-        { harness: "codex", model: "openai/gpt-6.1-sol" },
-        { openai: "legacy_scoped_oauth" }
-      )
-    ).rejects.toThrow("legacy_scoped_oauth");
     getEnabledModels.mockResolvedValue([DEFAULT_MODEL]);
     await expect(
       validateHarnessExecution(db, { harness: "codex", model: "openai/gpt-6.1-sol" })

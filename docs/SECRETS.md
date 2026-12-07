@@ -173,8 +173,8 @@ secrets. See [Modal setup](../packages/modal-infra/README.md#prerequisites).
 OpenAI and xAI subscription credentials belong in **Settings > Model Providers**, not generic
 Secrets. Their refresh and cached access tokens are encrypted with
 `PROVIDER_ACCOUNTS_ENCRYPTION_KEY`, remain control-plane-only, and are never returned to the browser
-or injected into sandboxes. A session pins an account ID, an API key ID, or legacy scoped-OAuth mode
-and requests short-lived access through `POST /sessions/:id/provider-auth/:provider/access-token`.
+or injected into sandboxes. A session pins an account ID or an API key ID when chosen explicitly and
+requests short-lived access through `POST /sessions/:id/provider-auth/:provider/access-token`.
 
 Provider-account mode keeps that provider's API key out of the sandbox environment so the runtime
 cannot bypass the selected subscription. API-key mode injects only the chosen key (the provider's
@@ -211,28 +211,11 @@ control plane reads them (logging `mcp_server.env_decrypt_fallback`) but does no
 saving the same values again leaves them as they are. To store them encrypted, change the credential
 values or recreate the server.
 
-### Legacy managed OAuth coexistence
+### Legacy OAuth secrets
 
-Legacy scoped OpenAI/xAI OAuth remains supported for sessions pinned to it. Provider-account
-defaults affect only sessions created afterward. **Settings > Model Providers** lists legacy key
-locations across global, repository, and environment scopes:
-
-```text
-OPENAI_OAUTH_REFRESH_TOKEN
-OPENAI_OAUTH_ACCESS_TOKEN
-OPENAI_OAUTH_ACCESS_TOKEN_EXPIRES_AT
-OPENAI_OAUTH_ACCOUNT_ID
-XAI_OAUTH_REFRESH_TOKEN
-XAI_OAUTH_ACCESS_TOKEN
-XAI_OAUTH_ACCESS_TOKEN_EXPIRES_AT
-```
-
-Team secrets are **not** a legacy OAuth broker source. The broker reads global and target scopes
-(the primary repository or environment), not the team layer; putting a refresh token in team secrets
-does not configure legacy subscription authentication.
-
-Do not reuse the same rotating refresh token in both systems. Operators may remove legacy keys once
-the legacy-bound sessions that depend on them are no longer needed.
+`OPENAI_OAUTH_*` and `XAI_OAUTH_*` secrets are no longer read or refreshed. Run the admin migration
+in **Settings > Migrations** to move global ones into Model Providers accounts; repository and
+environment scoped ones are not migrated.
 
 ### Secrets and prebuilt images
 
@@ -270,14 +253,14 @@ image as no less sensitive than the scope's secrets.
 
 ## Common Examples
 
-| Key                          | Scope                   | Purpose                                                                        |
-| ---------------------------- | ----------------------- | ------------------------------------------------------------------------------ |
-| `OPENAI_OAUTH_REFRESH_TOKEN` | Global/repo/environment | Legacy OpenAI Codex via ChatGPT subscription ([setup guide](OPENAI_MODELS.md)) |
-| `OPENAI_OAUTH_ACCOUNT_ID`    | Global/repo/environment | Legacy OpenAI Codex via ChatGPT subscription ([setup guide](OPENAI_MODELS.md)) |
-| `XAI_OAUTH_REFRESH_TOKEN`    | Global/repo/environment | Legacy SuperGrok access ([setup guide](GROK_MODELS.md))                        |
-| `DATABASE_URL`               | Repo                    | Database connection string                                                     |
-| `AWS_ACCESS_KEY_ID`          | Repo                    | AWS credentials for a specific project                                         |
-| `STRIPE_SECRET_KEY`          | Repo                    | Stripe API key for a specific project                                          |
+| Key                          | Scope                   | Purpose                                                            |
+| ---------------------------- | ----------------------- | ------------------------------------------------------------------ |
+| `OPENAI_OAUTH_REFRESH_TOKEN` | Global/repo/environment | Unused legacy secret; migrate it ([setup guide](OPENAI_MODELS.md)) |
+| `OPENAI_OAUTH_ACCOUNT_ID`    | Global/repo/environment | Unused legacy secret; migrate it ([setup guide](OPENAI_MODELS.md)) |
+| `XAI_OAUTH_REFRESH_TOKEN`    | Global/repo/environment | Unused legacy secret; migrate it ([setup guide](GROK_MODELS.md))   |
+| `DATABASE_URL`               | Repo                    | Database connection string                                         |
+| `AWS_ACCESS_KEY_ID`          | Repo                    | AWS credentials for a specific project                             |
+| `STRIPE_SECRET_KEY`          | Repo                    | Stripe API key for a specific project                              |
 
 ---
 

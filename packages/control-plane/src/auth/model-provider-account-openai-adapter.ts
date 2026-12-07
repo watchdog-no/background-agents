@@ -7,6 +7,7 @@ import {
 } from "@open-inspect/shared/types/provider-accounts";
 import {
   extractOpenAIAccountId,
+  extractOpenAIAccountProfile,
   openAIAccessTokenLifetimeMs,
   refreshOpenAIToken,
   OpenAITokenRefreshError,
@@ -73,6 +74,7 @@ export class OpenAIModelProviderAccountAdapter implements ModelProviderAccountAd
       credential: result.credential,
       externalAccountId: result.externalAccountId,
       accessTokenExpiresAt: result.accessTokenExpiresAt,
+      ...(result.metadata ? { metadata: result.metadata } : {}),
     };
   }
 
@@ -101,6 +103,7 @@ export class OpenAIModelProviderAccountAdapter implements ModelProviderAccountAd
       }
       const accessTokenExpiresAt = now + openAIAccessTokenLifetimeMs(tokens.expires_in);
       const accountId = extractOpenAIAccountId(tokens);
+      const metadata = extractOpenAIAccountProfile(tokens);
       return {
         credential: {
           refreshToken: tokens.refresh_token,
@@ -111,6 +114,7 @@ export class OpenAIModelProviderAccountAdapter implements ModelProviderAccountAd
         accessToken: tokens.access_token,
         accessTokenExpiresAt,
         externalAccountId: accountId,
+        ...(metadata ? { metadata } : {}),
       };
     } catch (error) {
       if (error instanceof ProviderRefreshError) throw error;

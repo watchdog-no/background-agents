@@ -134,7 +134,7 @@ The account is created as **Claude account**. Use the pencil icon next to the na
 
 ## Connection list
 
-Each connected subscription account shows its name, a status badge (**Ready**, **Reconnect required**, or **Disabled**), a **Default** badge when it is the provider default, and when it was last verified and last used. Each API key is its own row with its name and fingerprint.
+Each connected subscription account shows its name, the account's email, organization, and plan where the provider reports them, and "Connected by … · date". Each also has a status badge (**Ready**, **Reconnect required**, or **Disabled**), a **Default** badge when it is the provider default, and when it was last verified and last used. Each API key is its own row with its name, fingerprint, and "Added by … · date".
 
 ## Default connection and default API key
 
@@ -147,13 +147,12 @@ A session picks its credential in this order:
 1. The authentication selected for the session or automation: a named account, or a specific key. "API key" without a key means the default API key.
 2. The default connection, when the session's harness can use it. A key can be used by every harness that runs the provider.
 3. The default API key.
-4. For OpenAI and xAI on harnesses that keep the legacy scoped OAuth path (OpenCode), a provider with no default and no key uses the legacy OAuth path. This applies only to sessions without an explicit account or key selection, including unpinned unattended sessions.
 
 Removing a key that is the default API key promotes the oldest remaining key. If the default connection was that key, the default connection moves to it too; with no key left, the default connection falls back to none (or stays on a subscription account).
 
-A session records the exact key it was started with and injects only that key, never the provider's other keys. If that key is removed later, the session stops receiving a key and never silently switches to another one.
+A session with an explicitly chosen key records it and injects only that key, never the provider's other keys. If that key is removed later, the session stops receiving a key and never silently switches to another one.
 
-Defaults are resolved when a session starts. Changing a default never moves an existing session to a different account or key.
+A session records an explicit choice, and a subscription account chosen as the installation default stays pinned to that account. A session resolved to the default API key without a pinned key records nothing, so it follows the current default API key when the sandbox starts. Sessions bound only through legacy scoped OAuth lose that binding; after the admin migration, start new sessions with the connected account.
 
 <Callout type="info" title="Anthropic defaults reach only Claude Agent">
   A default Claude account applies to Claude Agent sessions, including automations configured for
@@ -188,7 +187,7 @@ Pins are retained when the configured model changes and apply only to future ses
 
 ## What account mode does to the sandbox
 
-- The provider's API keys are not injected, and legacy OAuth fields for that provider are removed from the exposed secret environment. A non-secret managed marker is injected.
+- The provider's API keys are not injected. A non-secret managed marker is injected.
 - The sandbox requests credentials from the control plane using its own sandbox credential. For OpenAI and xAI the control plane refreshes the stored credential and returns only a short-lived access token; for Claude it returns the setup token, which is static and valid for about a year, and the harness keeps it in process memory.
 - Refresh tokens never enter the sandbox and are never returned to the browser. Broker responses are marked `no-store`.
 - API-key mode injects only the chosen key as the provider's usual environment variable. There is no deployment-level fallback key.
@@ -238,36 +237,9 @@ Effect on sessions bound to the account:
 
 For Claude accounts, reconnecting, disabling, and archiving change only what OpenInspect stores. Revoking the token itself happens at Anthropic.
 
-## Legacy scoped OAuth
+## Legacy OAuth secrets
 
-Sessions created before provider accounts can remain pinned to legacy scoped OpenAI or xAI OAuth stored as secrets. Both systems coexist: existing sessions keep their legacy binding, and a provider default affects only sessions created afterwards. When a new session has no explicit choice and no provider default, it keeps the legacy behavior, with the API key as the fallback when no legacy refresh token resolves.
-
-Settings › Model Providers lists remaining legacy key locations under **Legacy OAuth credentials**, across global, repository, and environment scopes:
-
-```text
-OPENAI_OAUTH_REFRESH_TOKEN
-OPENAI_OAUTH_ACCESS_TOKEN
-OPENAI_OAUTH_ACCESS_TOKEN_EXPIRES_AT
-OPENAI_OAUTH_ACCOUNT_ID
-XAI_OAUTH_REFRESH_TOKEN
-XAI_OAUTH_ACCESS_TOKEN
-XAI_OAUTH_ACCESS_TOKEN_EXPIRES_AT
-```
-
-<Callout type="warn" title="Legacy OAuth does not connect a provider">
-  A model can be chosen only when its provider is connected with a subscription account or an API
-  key. Legacy OAuth secrets do not count, so new OpenAI and xAI sessions, child sessions, and
-  automation runs are refused until the provider is connected here. The migration in
-  **Settings > Migrations** (use **Preview** first) turns global legacy OAuth secrets into a
-  subscription account: it refreshes the token once, saves the account (the provider default when
-  it is the provider's first account), and deletes the global secrets, because the refresh rotates
-  the token. OpenAI also needs `OPENAI_OAUTH_ACCOUNT_ID` or a stored access token to bind the
-  account. Repository and environment scoped OAuth secrets are not migrated; reconnect those
-  accounts under Model Providers if you still need them. Sessions already running on legacy OAuth
-  lose it once the global secrets are deleted.
-</Callout>
-
-Remove them only after the legacy-bound sessions that depend on them are no longer needed, and never copy the same rotating refresh token into both systems. A SuperGrok account created before device authorization has no bound identity; its **Reconnect** asks for a fresh xAI refresh token once.
+`OPENAI_OAUTH_*` and `XAI_OAUTH_*` secrets are no longer read, and Open-Inspect no longer refreshes them. A model can be chosen only when its provider is connected with a subscription account or an API key. To keep a global ChatGPT or SuperGrok login, run the migration in **Settings > Migrations** (use **Preview** first) after upgrading. It refreshes the token once, saves a subscription account (the provider default when it is the provider's first account), and deletes the global secrets, because the refresh rotates the token. OpenAI also needs `OPENAI_OAUTH_ACCOUNT_ID` or a stored access token to bind the account. Repository and environment scoped OAuth secrets are not migrated; reconnect those accounts under Model Providers.
 
 ## Troubleshooting
 

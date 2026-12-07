@@ -23,7 +23,6 @@ import {
   startProviderDeviceAuthorizationRequestSchema,
   subscriptionProviderIdSchema,
   type SubscriptionProviderId,
-  isLazySubscriptionProvider,
 } from "@open-inspect/shared/types/provider-accounts";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -64,7 +63,6 @@ import {
 } from "../db/provider-account-defaults";
 import { SessionIndexStore } from "../db/session-index";
 import { attachPublicConfig } from "../model-provider-accounts/public-config";
-import { listLegacyProviderCredentials } from "../model-provider-accounts/legacy-provider-credentials";
 import {
   ModelProviderAccountService,
   ProviderAccountServiceError,
@@ -80,8 +78,6 @@ import {
 import { admit, dispatch } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import type { Env } from "../types";
-import { SessionInternalPaths, type SessionInternalPath } from "../session/contracts";
-import { createSessionRuntimeClient } from "../session/runtime-client";
 import {
   error,
   json,
@@ -98,16 +94,6 @@ const PRIVATE_NO_STORE = "private, no-store" as const;
 const NO_STORE = "no-store" as const;
 const renameSchema = z.strictObject({ displayName: modelProviderAccountDisplayNameSchema });
 const logger = createLogger("router:model-provider-accounts");
-const legacyAccessSchema = z.object({
-  access_token: z.string().min(1),
-  expires_in: z.number().optional(),
-  account_id: z.string().optional(),
-});
-/** Providers that ever had a session-scoped legacy OAuth refresh path. */
-const LEGACY_REFRESH_PATH: Partial<Record<SubscriptionProviderId, SessionInternalPath>> = {
-  openai: SessionInternalPaths.openaiTokenRefresh,
-  xai: SessionInternalPaths.xaiTokenRefresh,
-};
 const providerAuthorizationLogger = createLogger("provider-authorization");
 
 function service(env: Env, ctx: RequestContext): ModelProviderAccountService {
@@ -272,11 +258,6 @@ const ACCOUNTS_MANAGE = admit({
 
 export const modelProviderAccountRoutes = new Hono<ControlPlaneHonoEnv>();
 
-modelProviderAccountRoutes.get("/model-provider-accounts/legacy-credentials", ACCOUNTS_READ, (c) =>
-  dispatch(c, async (_request, _env, _params, ctx) =>
-    json({ legacyKeys: await listLegacyProviderCredentials(ctx.db) })
-  )
-);
 modelProviderAccountRoutes.get("/model-provider-accounts", ACCOUNTS_READ, (c) =>
   dispatch(c, async (request, env, _params, ctx) => {
     const query = parseQuery(request, accountListQuerySchema);
@@ -628,30 +609,6 @@ modelProviderAccountRoutes.delete(
     })
 );
 
-async function handleLegacyProviderAccess(
-  env: Env,
-  ctx: SandboxRouteContext,
-  sessionId: string,
-  providerId: SubscriptionProviderId
-): Promise<Response> {
-  const legacyPath = LEGACY_REFRESH_PATH[providerId];
-  if (!legacyPath) return error("Provider has no legacy scoped OAuth path", 409);
-  const response = await createSessionRuntimeClient(env, ctx).fetch(sessionId, legacyPath, {
-    method: "POST",
-  });
-  if (!response.ok) return response;
-  const parsed = legacyAccessSchema.safeParse(await response.json().catch(() => null));
-  if (!parsed.success) return error("Provider access unavailable", 503);
-  return json({
-    accessToken: parsed.data.access_token,
-    ...(parsed.data.expires_in === undefined ? {} : { expiresIn: parsed.data.expires_in }),
-    providerMetadata:
-      providerId === "openai" && parsed.data.account_id
-        ? { accountId: parsed.data.account_id }
-        : {},
-  });
-}
-
 const PROVIDER_ACCESS_CALLBACK_TIMEOUT_MS = 7_000;
 
 const accessRequestSchema = z
@@ -760,17 +717,8 @@ async function handleProviderAccessWork(
     });
     return error("Session provider auth unavailable", 503);
   }
-  // A lazy provider with no snapshot row has no explicit selection: the default api_key.
-  if (!binding && isLazySubscriptionProvider(parsedProvider)) {
-    return error("Session uses API-key mode for this provider", 409);
-  }
-  if (!binding) return error("Session provider account is not configured", 404);
-  if (binding.authMode === "legacy_scoped_oauth") {
-    if (rejectedCredentialVersion !== undefined)
-      return error("Rejected-version refresh requires a connected account", 409);
-    return handleLegacyProviderAccess(env, ctx, sessionId, parsedProvider);
-  }
-  if (binding.authMode === "api_key") {
+  // A missing snapshot row means no explicit selection: the default api_key.
+  if (!binding || binding.authMode === "api_key") {
     return error("Session uses API-key mode for this provider", 409);
   }
   const runtimeKind = modelProviderAccountAdapterRegistry.runtimeCredentialKind(parsedProvider);

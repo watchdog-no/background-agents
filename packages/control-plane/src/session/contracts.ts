@@ -109,8 +109,6 @@ export const SessionInternalPaths = {
   mcpClose: "/internal/mcp-close",
   verifySandboxToken: "/internal/verify-sandbox-token",
   sandboxBootstrap: "/internal/sandbox-bootstrap",
-  openaiTokenRefresh: "/internal/openai-token-refresh",
-  xaiTokenRefresh: "/internal/xai-token-refresh",
   scmCredentials: "/internal/scm-credentials",
   tunnelUrls: "/internal/tunnel-urls",
   spawnContext: "/internal/spawn-context",

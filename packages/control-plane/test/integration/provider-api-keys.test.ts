@@ -266,7 +266,14 @@ describe("provider API key store", () => {
     const keys = status.providers.find((p) => p.id === "deepseek")?.apiKey?.keys;
     expect(keys).toEqual([
       expect.objectContaining({ id: good, isDefault: true, fields: expect.any(Object) }),
-      { id: bad, displayName: "API key 2", isDefault: false, fields: {}, unreadable: true },
+      {
+        id: bad,
+        displayName: "API key 2",
+        isDefault: false,
+        createdAt: expect.any(Number),
+        fields: {},
+        unreadable: true,
+      },
     ]);
     expect(keys?.[0]).not.toHaveProperty("unreadable");
     expect((await api(`/model-providers/deepseek/api-keys/${bad}`, "DELETE")).status).toBe(204);

@@ -95,6 +95,7 @@ describe("GET /model-providers", () => {
           id: expect.any(String),
           displayName: "API key",
           isDefault: true,
+          createdAt: expect.any(Number),
           fields: { DEEPSEEK_API_KEY: { kind: "secret", set: true, last4: "alue" } },
         },
       ],

@@ -31,13 +31,13 @@ const request = (model: string = TEST_MODELS.default): WarmDraftSessionRequest =
 });
 
 const routing = (
-  xai: InteractiveProviderRoutingIdentity["xai"] = { mode: "legacy_scoped_oauth" }
+  xai: InteractiveProviderRoutingIdentity["xai"] = { mode: "api_key" }
 ): InteractiveProviderRoutingIdentity => ({
-  openai: { mode: "legacy_scoped_oauth" },
+  openai: { mode: "api_key" },
   xai,
-  anthropic: { mode: "legacy_scoped_oauth" },
-  "google-vertex": { mode: "legacy_scoped_oauth" },
-  "amazon-bedrock": { mode: "legacy_scoped_oauth" },
+  anthropic: { mode: "api_key" },
+  "google-vertex": { mode: "api_key" },
+  "amazon-bedrock": { mode: "api_key" },
 });
 
 describe("useWarmDraftSession", () => {

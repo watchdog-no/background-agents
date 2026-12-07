@@ -170,6 +170,13 @@ function fieldStatuses(
   return fields;
 }
 
+function creatorFields(key: { createdByName: string | null; createdAt: number }) {
+  return {
+    ...(key.createdByName ? { createdByName: key.createdByName } : {}),
+    createdAt: key.createdAt,
+  };
+}
+
 async function apiKeyStatuses(
   db: SqlDatabase,
   env: Pick<Env, "PROVIDER_ACCOUNTS_ENCRYPTION_KEY" | "ENABLE_NOOP_PROVIDER">,
@@ -184,12 +191,14 @@ async function apiKeyStatuses(
           isDefault: key.isDefault,
           fields: {},
           unreadable: true,
+          ...creatorFields(key),
         }
       : {
           id: key.accountId,
           displayName: key.displayName,
           isDefault: key.isDefault,
           fields: fieldStatuses(provider, key.fields),
+          ...creatorFields(key),
         }
   );
 }

@@ -24,9 +24,8 @@ import {
 import {
   SUBSCRIPTION_PROVIDER_DISPLAY_METADATA,
   SUBSCRIPTION_PROVIDER_IDS,
-  LAZY_SUBSCRIPTION_PROVIDER_IDS,
   isKeylessSubscriptionProvider,
-  type SessionProviderAuthMode,
+  type ProviderAuthMode,
   type SubscriptionProviderId,
 } from "@open-inspect/shared/types/provider-accounts";
 import { listConfiguredApiKeyProviders, readProviderApiKey } from "../db/provider-api-keys";
@@ -68,7 +67,7 @@ export interface UserEnvResolverDeps {
 
 interface UserEnvContext {
   sandboxEnv: Record<string, string>;
-  providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>;
+  providerAuthModes: Record<SubscriptionProviderId, ProviderAuthMode>;
   /** Bound account per provider in provider_account mode. */
   providerAccountIds: Partial<Record<SubscriptionProviderId, string>>;
   /** The API key bound at session creation, per provider in api_key mode. */
@@ -169,17 +168,14 @@ export class UserEnvResolver {
     // Team ownership can change without changing the DO's launch snapshot.
     const indexedSession = await indexStore.get(sessionId);
     if (!indexedSession) throw new Error("Session index row not found");
-    const providerAuth = await indexStore.getCompleteProviderAuth(sessionId);
-    // A lazy provider with no snapshot row has no explicit selection: the default api_key,
+    const providerAuth = await indexStore.getProviderAuth(sessionId);
+    // A provider with no snapshot row has no explicit selection: the default api_key,
     // resolved now (at sandbox start). A later default change therefore moves an unpinned
-    // session, unlike the eager providers whose default key is frozen into the row.
-    // Explicit pins are rows and stay frozen.
+    // session. Explicit pins are rows and stay frozen.
     const providerAuthModes = {
-      ...Object.fromEntries(
-        LAZY_SUBSCRIPTION_PROVIDER_IDS.map((provider) => [provider, "api_key"])
-      ),
+      ...Object.fromEntries(SUBSCRIPTION_PROVIDER_IDS.map((provider) => [provider, "api_key"])),
       ...Object.fromEntries(providerAuth.map(({ provider, authMode }) => [provider, authMode])),
-    } as Record<SubscriptionProviderId, SessionProviderAuthMode>;
+    } as Record<SubscriptionProviderId, ProviderAuthMode>;
     const providerAccountIds = Object.fromEntries(
       providerAuth.flatMap((auth) =>
         "providerAccountId" in auth && auth.providerAccountId
@@ -238,20 +234,9 @@ export class UserEnvResolver {
       });
     }
 
-    const primary = members.find((member) => member.isPrimary);
-    // Legacy OAuth brokers can read only global and target scopes, not team secrets.
-    const managedSources = sources.filter(
-      (source) =>
-        source.label === "global" ||
-        (session.environment_id
-          ? source.label === "environment"
-          : primary && source.label === `${primary.repoOwner}/${primary.repoName}`)
-    );
-    const managedSecrets = mergeSecretSources(managedSources).merged;
     const sandboxEnv = prepareManagedProviderEnv({
       harness: session.harness,
       exposedSecrets: merge.merged,
-      brokerSecrets: managedSecrets,
       providerAuthModes,
       providerApiKeyEnv: await this.loadProviderApiKeyEnv(
         providerAuthModes,
@@ -266,7 +251,7 @@ export class UserEnvResolver {
   /**
    * Env vars from stored provider API keys, keyed by provider. Provider credentials come only from
    * the provider store, and only one key is decrypted per provider: the key the session was bound
-   * to, else (providers without a session binding, and legacy bindings) the provider's default
+   * to, else (providers without a session binding) the provider's default
    * API key. A key deleted since binding contributes nothing: the session never silently runs on
    * another key. Providers bound to a connected account (provider_account mode) are skipped, so
    * their keys are never decrypted for the session.
@@ -276,7 +261,7 @@ export class UserEnvResolver {
    * and the rest are ordered by id rather than by database row order.
    */
   private async loadProviderApiKeyEnv(
-    providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>,
+    providerAuthModes: Record<SubscriptionProviderId, ProviderAuthMode>,
     apiKeyIds: Partial<Record<SubscriptionProviderId, string>>,
     model: string
   ): Promise<Partial<Record<ModelProviderId, Record<string, string>>>> {
@@ -325,7 +310,7 @@ export class UserEnvResolver {
    * unauthenticated.
    */
   private async loadProviderAccountEnv(
-    providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>,
+    providerAuthModes: Record<SubscriptionProviderId, ProviderAuthMode>,
     providerAccountIds: Partial<Record<SubscriptionProviderId, string>>
   ): Promise<Partial<Record<ModelProviderId, Record<string, string>>>> {
     const result: Partial<Record<ModelProviderId, Record<string, string>>> = {};

@@ -79,13 +79,10 @@ until it expires.
 
 ## Deployment and Coexistence
 
-Legacy scoped OAuth and provider accounts can coexist. Existing sessions retain their legacy
-binding. Add and verify provider accounts at any time, then set a provider default when new sessions
-should use that account. Defaults never move existing sessions. The settings page lists remaining
-legacy OAuth key locations; remove them only after dependent legacy-bound sessions are no longer
-needed. Older manually provisioned credentials continue to work, but new ChatGPT accounts should use
-the first-party device authorization flow in Settings. Do not copy the same rotating refresh token
-into both credential systems.
+`OPENAI_OAUTH_*` secrets are no longer read. Run the admin migration in **Settings > Migrations** to
+move global ones into a connected account, and connect new ChatGPT accounts with the first-party
+device authorization flow in Settings. Set a provider default when new sessions should use an
+account. Defaults never move sessions that explicitly pinned an account or key.
 
 ---
 
