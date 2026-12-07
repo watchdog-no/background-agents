@@ -827,4 +827,142 @@ describe("GitHub automation routing (real D1 and SessionDO)", () => {
     await expectUnauthorizedRun("auto-github-revoked-bot", event);
     expect(await invocationActorKinds("auto-github-revoked-bot")).toEqual(["bot"]);
   });
+
+  it("matches events against any selected repository and launches only the event's repository", async () => {
+    const secondRepo = {
+      repo_owner: "acme",
+      repo_name: "api",
+      repo_id: 202,
+      base_branch: "develop",
+    };
+    const id = "auto-github-multi-repo";
+    await saveAutomation(id, TEAM_A, EXECUTOR_A, {
+      conditions: [],
+    });
+    const store = new AutomationStore(env.DB);
+    await store.replaceRepositories(id, [STORED_REPOSITORY, secondRepo]);
+    await seedGrant(TEAM_A, STORED_REPOSITORY);
+    await seedGrant(TEAM_A, secondRepo);
+
+    vi.mocked(automationRepositories.resolveAutomationRepositories).mockImplementation(
+      async (_env, repositories) =>
+        repositories.map((requested) => ({
+          requested,
+          error: null,
+          repository: {
+            repoOwner: requested.repo_owner,
+            repoName: requested.repo_name,
+            repoId: requested.repo_id ?? 0,
+            baseBranch: requested.base_branch ?? "main",
+          },
+        }))
+    );
+
+    const scheduler = createScheduler();
+    const eventA = githubEvent();
+    const eventB: GitHubAutomationEvent = {
+      ...githubEvent(),
+      repositoryId: secondRepo.repo_id,
+      repoOwner: secondRepo.repo_owner,
+      repoName: secondRepo.repo_name,
+      triggerKey: `repo:${secondRepo.repo_id}:pr:7:opened:sha-b`,
+      concurrencyKey: `repo:${secondRepo.repo_id}:pr:7`,
+      contextBlock: "GitHub pull request #7 opened in acme/api.",
+    };
+    const unrelatedEvent: GitHubAutomationEvent = {
+      ...githubEvent(),
+      repositoryId: 999,
+      repoOwner: "acme",
+      repoName: "other",
+      triggerKey: "repo:999:pr:7:opened:sha-other",
+      concurrencyKey: "repo:999:pr:7",
+    };
+
+    expect(await scheduler.event(eventB)).toEqual({
+      triggered: 1,
+      skipped: 0,
+      steered: 0,
+      invocationIds: [expect.any(String)],
+    });
+    expect(await scheduler.event(eventA)).toEqual({
+      triggered: 1,
+      skipped: 0,
+      steered: 0,
+      invocationIds: [expect.any(String)],
+    });
+    expect(await scheduler.event(unrelatedEvent)).toEqual({
+      triggered: 0,
+      skipped: 0,
+      steered: 0,
+      invocationIds: [],
+    });
+
+    const runs = await fetchRuns(id);
+    expect(runs).toHaveLength(2);
+    expect(runs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          status: "running",
+          repo_owner: secondRepo.repo_owner,
+          repo_name: secondRepo.repo_name,
+          repo_id: secondRepo.repo_id,
+          base_branch: secondRepo.base_branch,
+        }),
+        expect.objectContaining({
+          status: "running",
+          repo_owner: eventA.repoOwner,
+          repo_name: eventA.repoName,
+          repo_id: eventA.repositoryId,
+          base_branch: STORED_REPOSITORY.base_branch,
+        }),
+      ])
+    );
+    expect(sessionInitialization.initializeSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("evaluates team grants per event repository on a multi-repository GitHub automation", async () => {
+    const ungrantedRepo = {
+      repo_owner: "acme",
+      repo_name: "private-api",
+      repo_id: 202,
+      base_branch: "main",
+    };
+    const id = "auto-github-multi-repo-grants";
+    await saveAutomation(id, TEAM_A, EXECUTOR_A, { conditions: [] });
+    await new AutomationStore(env.DB).replaceRepositories(id, [STORED_REPOSITORY, ungrantedRepo]);
+    await seedGrant(TEAM_A, STORED_REPOSITORY);
+
+    const scheduler = createScheduler();
+    const grantedEvent = githubEvent();
+    const deniedEvent: GitHubAutomationEvent = {
+      ...githubEvent(),
+      repositoryId: ungrantedRepo.repo_id,
+      repoOwner: ungrantedRepo.repo_owner,
+      repoName: ungrantedRepo.repo_name,
+      triggerKey: "repo:202:pr:7:opened:sha-denied",
+      concurrencyKey: "repo:202:pr:7",
+    };
+
+    expect(await scheduler.event(deniedEvent)).toEqual({
+      triggered: 0,
+      skipped: 1,
+      steered: 0,
+      invocationIds: [],
+    });
+    await expectUnauthorizedRun(id, deniedEvent);
+
+    expect(await scheduler.event(grantedEvent)).toEqual({
+      triggered: 1,
+      skipped: 0,
+      steered: 0,
+      invocationIds: [expect.any(String)],
+    });
+    const runs = await fetchRuns(id);
+    expect(runs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: "unauthorized", repo_id: ungrantedRepo.repo_id }),
+        expect.objectContaining({ status: "running", repo_id: grantedEvent.repositoryId }),
+      ])
+    );
+  });
 });

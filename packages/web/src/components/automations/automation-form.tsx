@@ -45,6 +45,7 @@ import {
   evaluateAutomationForm,
   automationOwnerSelectable,
   requiresRepositoryContext,
+  supportsMultipleTargets,
   withoutOwnerBoundConditions,
   type AutomationAgentDraft,
   type AutomationFormValues,
@@ -93,11 +94,8 @@ export function AutomationForm({
   const [instructions, setInstructions] = useState(initialDraft.instructions);
   const [trigger, setTrigger] = useState(initialDraft.trigger);
   const repositoryRequired = requiresRepositoryContext(trigger.type);
-
   const isSchedule = trigger.type === "schedule";
-  // Multi-repository selections are schedule-only (the server rejects them for
-  // event triggers), so the mode toggle only exists there.
-  const multiRepoAllowed = isSchedule;
+  const multiRepoAllowed = supportsMultipleTargets(trigger.type);
 
   const targets = useAutomationTargets({
     initialRepositories,

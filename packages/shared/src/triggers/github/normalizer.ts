@@ -194,13 +194,14 @@ function normalizePullRequest(
   // A PR can go ready -> draft -> ready without a new commit. The delivery id
   // tells those transitions apart; GitHub keeps it on redelivery, so retries still dedupe.
   const occurrence = action === "ready_for_review" ? `:${deliveryId ?? "unknown"}` : "";
+  const repositoryId = payload.repository.id;
 
   return {
     source: "github",
     eventType,
-    triggerKey: `pr:${pr.number}:${action}:${headSha ?? "unknown"}${occurrence}`,
-    concurrencyKey: `pr:${pr.number}`,
-    repositoryId: payload.repository.id,
+    triggerKey: `repo:${repositoryId}:pr:${pr.number}:${action}:${headSha ?? "unknown"}${occurrence}`,
+    concurrencyKey: `repo:${repositoryId}:pr:${pr.number}`,
+    repositoryId,
     repoOwner: getRepoOwner(payload),
     repoName: getRepoName(payload),
     branch,
@@ -250,13 +251,14 @@ function normalizeReviewComment(
   const pr = payload.pull_request;
   const commentId = payload.comment.id;
   const targetBranch = pr.base?.ref;
+  const repositoryId = payload.repository.id;
 
   return {
     source: "github",
     eventType,
     triggerKey: `pr_review_comment:${commentId}`,
-    concurrencyKey: `pr:${pr.number}`,
-    repositoryId: payload.repository.id,
+    concurrencyKey: `repo:${repositoryId}:pr:${pr.number}`,
+    repositoryId,
     repoOwner: getRepoOwner(payload),
     repoName: getRepoName(payload),
     branch: pr.head?.ref,
@@ -337,13 +339,14 @@ function normalizeIssue(
   payload: IssuesPayload
 ): GitHubAutomationEvent {
   const issue = payload.issue;
+  const repositoryId = payload.repository.id;
 
   return {
     source: "github",
     eventType,
-    triggerKey: `issue:${issue.number}:${action}`,
-    concurrencyKey: `issue:${issue.number}`,
-    repositoryId: payload.repository.id,
+    triggerKey: `repo:${repositoryId}:issue:${issue.number}:${action}`,
+    concurrencyKey: `repo:${repositoryId}:issue:${issue.number}`,
+    repositoryId,
     repoOwner: getRepoOwner(payload),
     repoName: getRepoName(payload),
     labels: getIssueLabels(issue),

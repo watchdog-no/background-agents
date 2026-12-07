@@ -76,7 +76,8 @@ export async function admitGitHubEvent(
       if (!matchesConditions(conditions, event, conditionRegistry)) continue candidateLoop;
 
       const selection = await store.getRepositoriesForAutomation(automation.id);
-      if (selection.length !== 1 || selection[0].repo_id !== event.repositoryId) {
+      const matched = selection.find((repository) => repository.repo_id === event.repositoryId);
+      if (!matched) {
         summary.skipped++;
         continue candidateLoop;
       }
@@ -87,11 +88,13 @@ export async function admitGitHubEvent(
         summary.skipped++;
         continue candidateLoop;
       }
-      const repositories = selection.map((repository) => ({
-        ...repository,
-        repo_owner: event.repoOwner,
-        repo_name: event.repoName,
-      }));
+      const repositories = [
+        {
+          ...matched,
+          repo_owner: event.repoOwner,
+          repo_name: event.repoName,
+        },
+      ];
       const result = await fire(automation, repositories);
       if (result.outcome === "blocked" && result.reason === "team_grants_changed") continue;
       if (result.outcome === "unauthorized" && result.reason === "target_team_missing_grant") {

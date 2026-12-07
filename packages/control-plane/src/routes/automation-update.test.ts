@@ -1297,9 +1297,44 @@ describe("automation read, update, and delete routes", () => {
 
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({
-        error: "Repository-scoped triggers require exactly one repository",
+        error: "GitHub event triggers require at least one repository",
       });
       expect(mockBatch).not.toHaveBeenCalled();
+    });
+
+    it("updates a github_event automation to target multiple repositories", async () => {
+      vi.mocked(resolveRepoOrError).mockImplementation(async (_env, owner, name) => ({
+        repoId: name === "api" ? 67890 : 12345,
+        repoOwner: owner,
+        repoName: name,
+        defaultBranch: name === "api" ? "develop" : "main",
+      }));
+
+      mockStore.getById.mockResolvedValue({
+        ...sampleRow,
+        trigger_type: "github_event",
+        event_type: "pull_request.opened",
+        schedule_cron: null,
+      });
+
+      const res = await callRoute("PUT", "/automations/auto-1", {
+        body: {
+          repositories: [
+            { repoOwner: "acme", repoName: "web-app" },
+            { repoOwner: "acme", repoName: "api" },
+          ],
+        },
+      });
+
+      expect(res.status).toBe(200);
+      expect(mockStore.bindReplaceRepositories).toHaveBeenCalledWith(
+        "auto-1",
+        [
+          { repo_owner: "acme", repo_name: "web-app", repo_id: 12345, base_branch: "main" },
+          { repo_owner: "acme", repo_name: "api", repo_id: 67890, base_branch: "develop" },
+        ],
+        expect.any(Number)
+      );
     });
 
     it("replaces repository context when repo fields are supplied", async () => {

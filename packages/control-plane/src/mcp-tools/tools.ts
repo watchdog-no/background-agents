@@ -762,8 +762,9 @@ export const TOOLS: ToolDefinition[] = [
         .max(MAX_AUTOMATION_REPOSITORIES)
         .optional()
         .describe(
-          "Repositories to run against, one session each. A repository-scoped event trigger " +
-            "takes exactly one; fanning out over several requires a schedule trigger."
+          "Repositories to run against. A github_event trigger takes one or more (matching " +
+            "events on any selected repository); a linear_event trigger takes one; fanning out " +
+            "over several targets on a timer requires a schedule trigger."
         ),
       environment_ids: z
         .array(z.string().min(1))

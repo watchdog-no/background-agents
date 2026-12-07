@@ -110,7 +110,7 @@ A transient outage can stop a scheduled run from starting, for example when its 
 
 ## Multi-repository schedules
 
-Schedule triggers are the only trigger type that accepts more than one target. Select up to 10 repositories and environments combined, and every firing fans out into one session per target, all launched concurrently. See [Multi-repository automations](/automations/multi-repository).
+Schedule triggers are the only trigger type that fans out across multiple repositories and environments on every firing. Select up to 10 repositories and environments combined, and every firing fans out into one session per target, all launched concurrently. (GitHub Event triggers also accept up to 10 repositories, matching incoming events on any selected repository.) See [Multi-repository automations](/automations/multi-repository).
 
 ## Troubleshooting
 

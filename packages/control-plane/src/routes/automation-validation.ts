@@ -213,10 +213,11 @@ export function getRepositorySelection(body: {
 
 /**
  * Target-count rules across BOTH selections (repositories + environments):
- * repo-scoped event triggers need exactly one repository and no environments;
- * fan-out over several targets is a schedule/manual-only product scope (event
- * fan-out semantics are undefined, not technically prevented). Repositories
- * and environments share one combined cap.
+ * repository-scoped triggers cannot target environments (`github_event` accepts
+ * one or more repositories, matching events on any of them; `linear_event`
+ * requires exactly one); multi-target fan-out combining repositories and
+ * environments is schedule-only. Repositories and environments share one
+ * combined cap.
  */
 export function validateTargetCounts(
   triggerType: AutomationTriggerType,

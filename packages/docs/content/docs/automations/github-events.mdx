@@ -1,6 +1,6 @@
 ---
 title: GitHub event triggers
-description: Start a session when a pull request, issue, comment, check suite, or workflow run event arrives for one repository, filtered by conditions.
+description: Start a session when a pull request, issue, comment, check suite, or workflow run event arrives for one or more selected repositories, filtered by conditions.
 audience: team-owner
 owner: control-plane
 status: published
@@ -20,7 +20,7 @@ relatedCode:
   - packages/control-plane/src/scheduler/scheduler.ts
 ---
 
-A GitHub Event automation starts a session when a supported webhook event arrives for its repository and every configured condition passes.
+A GitHub Event automation starts a session when a supported webhook event arrives for any of its selected repositories and every configured condition passes.
 
 ```mermaid
 flowchart TB
@@ -47,7 +47,7 @@ The GitHub bot's own scope settings (who may trigger bot workflows, and in which
 
 An event run keeps the automation's saved owning team, or workspace ownership. It does not use the triggering sender's memberships to choose a team. That routing is specific to direct GitHub mentions.
 
-Matching uses GitHub's numeric repository ID, not just its `owner/name`. A rename preserves identity, and the run uses the current owner and repository name from the event. Each candidate is checked again before admission for its enabled state, event type, conditions, and exactly one matching repository.
+Matching uses GitHub's numeric repository ID, not just its `owner/name`. A rename preserves identity, and the run uses the current owner and repository name from the event. Each candidate is checked again before admission for its enabled state, event type, conditions, and a matching repository in its selection.
 
 A team-owned automation needs a current repository or installation grant covering that ID. Grant coverage is checked during admission and launch; revocation prevents a run even if its conditions match. Restoring the grant allows later events, but does not replay skipped events. Normal automation execution authorization also applies; a valid webhook or an **Actor** condition is not itself a repository grant.
 
@@ -57,9 +57,9 @@ For team-owned automatic reviews, use a GitHub Event automation. The integration
 
 The runtime default for `TEAMS_ENFORCEMENT` remains `shadow`, not `on`. These automation admission checks do not imply full team-read isolation for the resulting session.
 
-## One repository, one event type
+## Repositories and event type
 
-Under **Repository Configuration**, select exactly one repository. With none selected, the form says "Repository-scoped triggers require exactly one repository". Environments cannot be targeted ("Repository-scoped triggers cannot target environments"), and multi-repository fan-out is not available for event triggers.
+Under **Repository Configuration**, select one repository or switch to **Select Multiple** to choose up to 10 repositories. With none selected, the form rejects creation ("GitHub event triggers require at least one repository"). Environments cannot be targeted ("Repository-scoped triggers cannot target environments"). When an event arrives for any selected repository, the automation runs a single session on that event's repository; deduplication and concurrency scopes are kept per repository so identical PR or issue numbers in different repositories never collide.
 
 Under **Event Type**, choose one of:
 

@@ -583,8 +583,47 @@ describe("automation create route", () => {
 
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({
-        error: "Multi-target selections require a schedule trigger",
+        error: "Multi-repository selections require a schedule or GitHub event trigger",
       });
+    });
+
+    it("creates a github_event automation targeting multiple repositories", async () => {
+      vi.mocked(resolveRepoOrError).mockImplementation(async (_env, owner, name) => ({
+        repoId: name === "api" ? 67890 : 12345,
+        repoOwner: owner,
+        repoName: name,
+        defaultBranch: name === "api" ? "develop" : "main",
+      }));
+
+      mockStore.getById.mockResolvedValue({
+        ...sampleRow,
+        trigger_type: "github_event",
+        event_type: "pull_request.opened",
+        schedule_cron: null,
+      });
+
+      const res = await callRoute("POST", "/automations", {
+        body: {
+          name: "Multi-repo PR review",
+          instructions: "Review the PR.",
+          triggerType: "github_event",
+          eventType: "pull_request.opened",
+          repositories: [
+            { repoOwner: "acme", repoName: "web-app" },
+            { repoOwner: "acme", repoName: "api" },
+          ],
+        },
+      });
+
+      expect(res.status).toBe(201);
+      expect(mockStore.bindRepositoryInserts).toHaveBeenCalledWith(
+        "generated-id",
+        [
+          { repo_owner: "acme", repo_name: "web-app", repo_id: 12345, base_branch: "main" },
+          { repo_owner: "acme", repo_name: "api", repo_id: 67890, base_branch: "develop" },
+        ],
+        expect.any(Number)
+      );
     });
 
     it("creates an environment-targeted automation", async () => {
@@ -992,7 +1031,7 @@ describe("automation create route", () => {
 
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({
-        error: "Repository-scoped triggers require exactly one repository",
+        error: "GitHub event triggers require at least one repository",
       });
     });
 

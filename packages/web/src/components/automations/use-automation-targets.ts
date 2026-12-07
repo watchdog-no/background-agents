@@ -22,13 +22,13 @@ export interface UseAutomationTargetsOptions {
   initialRepositories: AutomationRepositoryInput[];
   initialEnvironmentIds: string[];
   /**
-   * Multi-target selections are schedule-only (the server rejects them for
-   * event triggers), so multi-select mode only exists there.
+   * Whether the trigger accepts multiple targets (`schedule` allows multiple
+   * repositories and environments; `github_event` allows multiple repositories).
    */
   multiRepoAllowed: boolean;
   /**
-   * Repo-scoped triggers stay bound to the webhook's repository: exactly one
-   * repository, no environments, no repo-less selection.
+   * Repo-scoped triggers require repositories and disallow environments and the
+   * repo-less ("No repository") workspace option.
    */
   repositoryRequired: boolean;
   repos: Array<{ fullName: string; defaultBranch: string }>;
@@ -104,7 +104,7 @@ export function useAutomationTargets(
     [repos, selectedTargets]
   );
 
-  // Multi-select mode is schedule-only; leaving schedule forces single-select.
+  // Leaving a trigger that supports multi-select forces single-select.
   useEffect(() => {
     if (!multiRepoAllowed && selectionMode === "multiple") {
       setSelectionMode("single");

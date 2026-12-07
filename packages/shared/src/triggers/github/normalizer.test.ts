@@ -42,8 +42,8 @@ describe("normalizeGitHubEvent", () => {
       expect(event!.targetBranch).toBe("main");
       expect(event!.labels).toEqual(["enhancement", "review-needed"]);
       expect(event!.actor).toBe("dev-user");
-      expect(event!.triggerKey).toBe("pr:42:opened:abc1234def5678");
-      expect(event!.concurrencyKey).toBe("pr:42");
+      expect(event!.triggerKey).toBe("repo:9001:pr:42:opened:abc1234def5678");
+      expect(event!.concurrencyKey).toBe("repo:9001:pr:42");
       expect(event!.contextBlock).toContain(
         '<user_context source="github_event_context" author="github">'
       );
@@ -68,8 +68,8 @@ describe("normalizeGitHubEvent", () => {
 
       expect(event).not.toBeNull();
       expect(event!.eventType).toBe("pull_request.synchronize");
-      expect(event!.triggerKey).toBe("pr:42:synchronize:deadbeef99");
-      expect(event!.concurrencyKey).toBe("pr:42");
+      expect(event!.triggerKey).toBe("repo:9001:pr:42:synchronize:deadbeef99");
+      expect(event!.concurrencyKey).toBe("repo:9001:pr:42");
       expect(event!.meta).toMatchObject({ sha: "deadbeef99", action: "synchronize" });
     });
   });
@@ -85,7 +85,7 @@ describe("normalizeGitHubEvent", () => {
 
       const first = ready("delivery-1");
 
-      expect(first!.triggerKey).toBe("pr:42:ready_for_review:abc1234def5678:delivery-1");
+      expect(first!.triggerKey).toBe("repo:9001:pr:42:ready_for_review:abc1234def5678:delivery-1");
       expect(ready("delivery-2")!.triggerKey).not.toBe(first!.triggerKey);
       expect(ready("delivery-1")!.triggerKey).toBe(first!.triggerKey);
     });
@@ -97,8 +97,8 @@ describe("normalizeGitHubEvent", () => {
 
       expect(event).not.toBeNull();
       expect(event!.eventType).toBe("pull_request.closed");
-      expect(event!.triggerKey).toMatch(/^pr:42:closed:/);
-      expect(event!.concurrencyKey).toBe("pr:42");
+      expect(event!.triggerKey).toMatch(/^repo:9001:pr:42:closed:/);
+      expect(event!.concurrencyKey).toBe("repo:9001:pr:42");
     });
   });
 
@@ -156,7 +156,7 @@ describe("normalizeGitHubEvent", () => {
       expect(event!.source).toBe("github");
       expect(event!.eventType).toBe("pull_request_review_comment.created");
       expect(event!.triggerKey).toBe("pr_review_comment:5555");
-      expect(event!.concurrencyKey).toBe("pr:42");
+      expect(event!.concurrencyKey).toBe("repo:9001:pr:42");
       expect(event!.branch).toBe("feature/my-feature");
       expect(event!.targetBranch).toBe("main");
       expect(event!.actor).toBe("dev-user");
@@ -264,8 +264,8 @@ describe("normalizeGitHubEvent", () => {
       expect(event).not.toBeNull();
       expect(event!.source).toBe("github");
       expect(event!.eventType).toBe("issues.opened");
-      expect(event!.triggerKey).toBe("issue:101:opened");
-      expect(event!.concurrencyKey).toBe("issue:101");
+      expect(event!.triggerKey).toBe("repo:9001:issue:101:opened");
+      expect(event!.concurrencyKey).toBe("repo:9001:issue:101");
       expect(event!.actor).toBe("dev-user");
       expect(event!.repoOwner).toBe("acme-org");
       expect(event!.repoName).toBe("my-app");
@@ -281,8 +281,39 @@ describe("normalizeGitHubEvent", () => {
       expect(event).not.toBeNull();
       expect(event!.eventType).toBe("issues.labeled");
       expect(event!.labels).toEqual(["bug", "priority:high"]);
-      expect(event!.triggerKey).toBe("issue:101:labeled");
-      expect(event!.concurrencyKey).toBe("issue:101");
+      expect(event!.triggerKey).toBe("repo:9001:issue:101:labeled");
+      expect(event!.concurrencyKey).toBe("repo:9001:issue:101");
+    });
+  });
+
+  describe("repository-scoped keys across repositories", () => {
+    it("distinguishes the same PR and issue numbers in different repositories", () => {
+      const otherRepo = { id: 9002, name: "other-app", owner: { login: "acme-org" } };
+
+      const prA = normalizeGitHubEvent("pull_request", pullRequestOpenedPayload)!;
+      const prB = normalizeGitHubEvent("pull_request", {
+        ...pullRequestOpenedPayload,
+        repository: otherRepo,
+      })!;
+      expect(prA.triggerKey).not.toBe(prB.triggerKey);
+      expect(prA.concurrencyKey).not.toBe(prB.concurrencyKey);
+
+      const reviewA = normalizeGitHubEvent("pull_request_review_comment", reviewCommentPayload)!;
+      const reviewB = normalizeGitHubEvent("pull_request_review_comment", {
+        ...reviewCommentPayload,
+        repository: otherRepo,
+      })!;
+      expect(reviewA.concurrencyKey).toBe(prA.concurrencyKey);
+      expect(reviewB.concurrencyKey).toBe(prB.concurrencyKey);
+      expect(reviewA.concurrencyKey).not.toBe(reviewB.concurrencyKey);
+
+      const issueA = normalizeGitHubEvent("issues", issuesOpenedPayload)!;
+      const issueB = normalizeGitHubEvent("issues", {
+        ...issuesOpenedPayload,
+        repository: otherRepo,
+      })!;
+      expect(issueA.triggerKey).not.toBe(issueB.triggerKey);
+      expect(issueA.concurrencyKey).not.toBe(issueB.concurrencyKey);
     });
   });
 

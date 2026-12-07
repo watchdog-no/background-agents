@@ -315,4 +315,44 @@ describe("GitHub event admission", () => {
       invocationIds: [expect.any(String)],
     });
   });
+
+  it("matches the event's repository within a multi-repository selection and fires only that repository", async () => {
+    mocks.repositories.mockResolvedValue([
+      { repo_owner: "acme", repo_name: "other-repo", repo_id: 202, base_branch: "develop" },
+      { repo_owner: "old-owner", repo_name: "old-name", repo_id: 101, base_branch: "release" },
+      { repo_owner: "acme", repo_name: "third-repo", repo_id: 303, base_branch: "main" },
+    ]);
+    const fire = vi.fn<() => Promise<StartInvocationResult>>().mockResolvedValue(started);
+
+    expect(await admitGitHubEvent(db, event, fire, log)).toEqual({
+      triggered: 1,
+      skipped: 0,
+      steered: 0,
+      invocationIds: [started.invocationId],
+    });
+    expect(fire).toHaveBeenCalledExactlyOnceWith(automation, [
+      {
+        repo_owner: event.repoOwner,
+        repo_name: event.repoName,
+        repo_id: 101,
+        base_branch: "release",
+      },
+    ]);
+  });
+
+  it("skips when the event's repository was removed from a multi-repository selection before admission", async () => {
+    mocks.repositories.mockResolvedValue([
+      { repo_owner: "acme", repo_name: "other-repo", repo_id: 202, base_branch: "develop" },
+      { repo_owner: "acme", repo_name: "third-repo", repo_id: 303, base_branch: "main" },
+    ]);
+    const fire = vi.fn<() => Promise<StartInvocationResult>>().mockResolvedValue(started);
+
+    expect(await admitGitHubEvent(db, event, fire, log)).toEqual({
+      triggered: 0,
+      skipped: 1,
+      steered: 0,
+      invocationIds: [],
+    });
+    expect(fire).not.toHaveBeenCalled();
+  });
 });

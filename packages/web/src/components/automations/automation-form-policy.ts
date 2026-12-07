@@ -307,6 +307,10 @@ export function requiresRepositoryContext(triggerType: AutomationTriggerType): b
   return triggerType === "github_event" || triggerType === "linear_event";
 }
 
+export function supportsMultipleTargets(triggerType: AutomationTriggerType): boolean {
+  return triggerType === "schedule" || triggerType === "github_event";
+}
+
 export function requiresEventType(triggerType: AutomationTriggerType): boolean {
   const source = triggerSources.find((candidate) => candidate.triggerType === triggerType);
   return Boolean(source?.supportsEventTypes && source.eventTypes.length > 0);

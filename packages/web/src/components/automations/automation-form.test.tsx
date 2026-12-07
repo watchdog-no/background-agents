@@ -1452,16 +1452,19 @@ describe("repository selection", () => {
     ]);
   });
 
-  it("requires exactly one repository for GitHub event automations", () => {
+  it("requires at least one repository, hides No repository, and supports multi-repo selection for GitHub event automations", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
     render(
       <AutomationForm
         mode="create"
         submitting={false}
-        onSubmit={vi.fn()}
+        onSubmit={onSubmit}
         initialValues={{
           name: "Review new PRs",
           model: TEST_MODELS.reasoning,
           instructions: "Review incoming PRs.",
+          eventType: "pull_request.opened",
         }}
       />
     );
@@ -1469,18 +1472,126 @@ describe("repository selection", () => {
     fireEvent.click(screen.getByRole("radio", { name: /GitHub Event/ }));
 
     expect(
-      screen.getByText("Repository-scoped triggers need exactly one repository.")
+      screen.getByText(
+        `Select one repository, or switch to Select Multiple to match events across up to ${MAX_AUTOMATION_REPOSITORIES} repositories.`
+      )
     ).toBeInTheDocument();
+    // Placeholder asks for a repository rather than offering "No repository".
+    expect(screen.getByRole("button", { name: "Repository Configuration" })).toHaveTextContent(
+      "Select repository"
+    );
+    expect(screen.queryByText("No repository")).not.toBeInTheDocument();
     // No selection yet, so the form can't be submitted.
     expect(screen.getByRole("button", { name: "Create Automation" })).toBeDisabled();
 
     openRepositoryPicker();
-    // Repo-less and multi-repo choices are unavailable for repo-scoped triggers.
-    expect(screen.getByRole("button", { name: "No repository" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Select Multiple" })).not.toBeInTheDocument();
+    // Non-repo workspace option is omitted; multi-repo selection is available.
+    expect(screen.queryByText("No repository")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Select Multiple" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "open-inspect/background-agents" }));
-    expect(screen.getByRole("button", { name: "Create Automation" })).toBeDisabled(); // still needs event type
+    fireEvent.click(screen.getByRole("button", { name: "Select Multiple" }));
+    expect(screen.getByRole("button", { name: "Repository Configuration" })).toHaveTextContent(
+      "Select repositories"
+    );
+    expect(screen.queryByText("No repository")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `Select up to ${MAX_AUTOMATION_REPOSITORIES} repositories. Matching events on any selected repository start a run for that repository.`
+      )
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText("open-inspect/background-agents"));
+    await user.click(screen.getByLabelText("open-inspect/control-plane"));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    expect(screen.getByRole("button", { name: "Repository Configuration" })).toHaveTextContent(
+      `2 repositories2/${MAX_AUTOMATION_REPOSITORIES}`
+    );
+
+    await user.click(screen.getByRole("button", { name: "Create Automation" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      triggerType: "github_event",
+      repositories: [
+        { repoOwner: "open-inspect", repoName: "background-agents" },
+        { repoOwner: "open-inspect", repoName: "control-plane" },
+      ],
+      environmentIds: [],
+    });
+  });
+
+  it("opens existing multi-repo GitHub event automations in multi-select mode and keeps stored branches", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(
+      <AutomationForm
+        mode="edit"
+        submitting={false}
+        onSubmit={onSubmit}
+        initialValues={{
+          name: "Review new PRs",
+          model: TEST_MODELS.reasoning,
+          instructions: "Review incoming PRs.",
+          triggerType: "github_event",
+          eventType: "pull_request.opened",
+          repositories: [
+            { repoOwner: "open-inspect", repoName: "background-agents", baseBranch: "release" },
+            { repoOwner: "open-inspect", repoName: "control-plane", baseBranch: "develop" },
+          ],
+        }}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "Repository Configuration" })).toHaveTextContent(
+      `2 repositories2/${MAX_AUTOMATION_REPOSITORIES}`
+    );
+
+    openRepositoryPicker();
+    expect(screen.getByRole("button", { name: "Select One" })).toBeInTheDocument();
+    expect(screen.queryByText("No repository")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("open-inspect/background-agents")).toBeChecked();
+    expect(screen.getByLabelText("open-inspect/control-plane")).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].repositories).toEqual([
+      { repoOwner: "open-inspect", repoName: "background-agents", baseBranch: "release" },
+      { repoOwner: "open-inspect", repoName: "control-plane", baseBranch: "develop" },
+    ]);
+  });
+
+  it("preserves multiple repositories while dropping environments when switching from schedule to GitHub event", () => {
+    environmentsValue = [
+      {
+        id: "env_1",
+        name: "Full stack",
+        repositories: [{ repoOwner: "open-inspect", repoName: "background-agents" }],
+        capabilities: { canUse: true },
+      },
+    ];
+    render(
+      <AutomationForm
+        mode="create"
+        submitting={false}
+        onSubmit={vi.fn()}
+        initialValues={scheduleBase}
+      />
+    );
+
+    openRepositoryPicker();
+    fireEvent.click(screen.getByRole("button", { name: "Select Multiple" }));
+    fireEvent.click(screen.getByLabelText("open-inspect/background-agents"));
+    fireEvent.click(screen.getByLabelText("open-inspect/control-plane"));
+    fireEvent.click(screen.getByLabelText(/Full stack/));
+    expect(screen.getByRole("button", { name: "Repository Configuration" })).toHaveTextContent(
+      "2 repositories + 1 environment"
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: /GitHub Event/ }));
+
+    expect(screen.getByRole("button", { name: "Repository Configuration" })).toHaveTextContent(
+      `2 repositories2/${MAX_AUTOMATION_REPOSITORIES}`
+    );
   });
 
   it("collapses a multi-selection back to one repository when multi-select is turned off", () => {

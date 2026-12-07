@@ -21,7 +21,7 @@ A scheduled automation can target several repositories at once; every firing the
 
 ## Scheduled automations only
 
-Multi-target selection is available only when **Trigger Type** is **Schedule** (and for **Trigger Now** on such an automation). Event triggers (GitHub, Sentry, Inbound Webhook, Slack) take zero or one repository; the form rejects a wider selection with "Multi-target selections require a schedule trigger." An event arrives scoped to one repository, and fanning it out to unrelated repositories has no defined meaning yet.
+Multi-target fan-out (including environments) is available only when **Trigger Type** is **Schedule**. **Trigger Now** on a **Schedule** or **GitHub Event** automation runs every selected target. **GitHub Event** triggers also accept up to 10 repositories (without environments), matching incoming events on any selected repository and running a single session for that event's repository. Other event triggers (Sentry, Inbound Webhook, Slack) take zero or one repository.
 
 ## How a firing fans out
 

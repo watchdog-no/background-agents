@@ -350,7 +350,7 @@ export function AutomationTriggerConfigurationFields({
             </SelectContent>
           </Select>
           <FieldDescription>
-            Only events of this type on the selected repository can start a run for this automation.
+            Only events of this type on a selected repository can start a run for this automation.
           </FieldDescription>
           {eventTypeError && <p className="mt-1 text-xs text-destructive">{eventTypeError}</p>}
         </div>

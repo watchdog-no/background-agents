@@ -357,6 +357,7 @@ export default function AutomationDetailPage({ params }: { params: Promise<{ id:
               invocations={invocations}
               total={totalInvocations}
               loading={loadingInvocations}
+              showRunRepository={automation.repositories.length > 1}
               hasMore={
                 invocations.length < totalInvocations &&
                 historyLimit < MAX_AUTOMATION_INVOCATION_LIST_LIMIT

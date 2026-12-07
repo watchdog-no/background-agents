@@ -405,7 +405,7 @@ describe("POST /webhooks/github", () => {
       .mocked(env.CONTROL_PLANE.fetch)
       .mock.calls.find(([url]) => url === "https://internal/internal/github-event");
     expect(JSON.parse(String(forwarded?.[1]?.body)).triggerKey).toBe(
-      "pr:42:ready_for_review:abc123:delivery-ready-1"
+      "repo:99:pr:42:ready_for_review:abc123:delivery-ready-1"
     );
   });
 

@@ -448,18 +448,37 @@ describe("automation request boundary contracts", () => {
 });
 
 describe("validateAutomationTargetCounts", () => {
-  it("keeps repository-scoped triggers bound to one repository", () => {
+  it("allows one or more repositories and no environments for GitHub events", () => {
     expect(validateAutomationTargetCounts("github_event", 0, 0)).toBe(
-      "Repository-scoped triggers require exactly one repository"
+      "GitHub event triggers require at least one repository"
     );
     expect(validateAutomationTargetCounts("github_event", 1, 1)).toBe(
       "Repository-scoped triggers cannot target environments"
     );
     expect(validateAutomationTargetCounts("github_event", 1, 0)).toBeNull();
+    expect(validateAutomationTargetCounts("github_event", 2, 0)).toBeNull();
+    expect(validateAutomationTargetCounts("github_event", 10, 0)).toBeNull();
+    expect(validateAutomationTargetCounts("github_event", 11, 0)).toBe("At most 10 repositories");
   });
 
-  it("allows fan-out only for schedules", () => {
+  it("keeps linear_event bound to exactly one repository", () => {
+    expect(validateAutomationTargetCounts("linear_event", 0, 0)).toBe(
+      "Repository-scoped triggers require exactly one repository"
+    );
+    expect(validateAutomationTargetCounts("linear_event", 1, 1)).toBe(
+      "Repository-scoped triggers cannot target environments"
+    );
+    expect(validateAutomationTargetCounts("linear_event", 2, 0)).toBe(
+      "Multi-repository selections require a schedule or GitHub event trigger"
+    );
+    expect(validateAutomationTargetCounts("linear_event", 1, 0)).toBeNull();
+  });
+
+  it("allows fan-out across repositories and environments only for schedules", () => {
     expect(validateAutomationTargetCounts("webhook", 2, 0)).toBe(
+      "Multi-repository selections require a schedule or GitHub event trigger"
+    );
+    expect(validateAutomationTargetCounts("webhook", 1, 1)).toBe(
       "Multi-target selections require a schedule trigger"
     );
     expect(validateAutomationTargetCounts("schedule", 2, 1)).toBeNull();

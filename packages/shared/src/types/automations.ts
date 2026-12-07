@@ -127,25 +127,39 @@ export const AUTOMATION_RUN_SUPERSEDED_SKIP_REASON = "superseded";
 
 /**
  * Validate target-count rules shared by automation clients and the API.
- * Repository-scoped triggers bind to exactly one repository and no
- * environments; fan-out is schedule-only; both target kinds share one cap.
+ * Repository-scoped triggers require repositories and cannot target
+ * environments: `github_event` accepts one or more repositories (matching
+ * incoming events on any selected repository), while `linear_event` binds to
+ * exactly one. Multi-target fan-out across repositories and environments is
+ * schedule-only; all target kinds share one cap.
  */
 export function validateAutomationTargetCounts(
   triggerType: AutomationTriggerType,
   repositoryCount: number,
   environmentCount: number
 ): string | null {
-  if ((triggerType === "github_event" || triggerType === "linear_event") && repositoryCount === 0) {
+  if (triggerType === "github_event" && repositoryCount === 0) {
+    return "GitHub event triggers require at least one repository";
+  }
+  if (triggerType === "linear_event" && repositoryCount === 0) {
     return "Repository-scoped triggers require exactly one repository";
   }
   if ((triggerType === "github_event" || triggerType === "linear_event") && environmentCount > 0) {
     return "Repository-scoped triggers cannot target environments";
   }
-  if (repositoryCount + environmentCount > 1 && triggerType !== "schedule") {
-    return "Multi-target selections require a schedule trigger";
+  if (
+    repositoryCount + environmentCount > 1 &&
+    triggerType !== "schedule" &&
+    triggerType !== "github_event"
+  ) {
+    return environmentCount > 0
+      ? "Multi-target selections require a schedule trigger"
+      : "Multi-repository selections require a schedule or GitHub event trigger";
   }
   if (repositoryCount + environmentCount > MAX_AUTOMATION_REPOSITORIES) {
-    return `At most ${MAX_AUTOMATION_REPOSITORIES} repositories and environments combined`;
+    return triggerType === "github_event"
+      ? `At most ${MAX_AUTOMATION_REPOSITORIES} repositories`
+      : `At most ${MAX_AUTOMATION_REPOSITORIES} repositories and environments combined`;
   }
   return null;
 }

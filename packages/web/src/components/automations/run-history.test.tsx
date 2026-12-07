@@ -413,4 +413,49 @@ describe("RunHistory", () => {
 
     expect(screen.getByRole("button", { name: "Load more (2 of 5)" })).toBeInTheDocument();
   });
+
+  it("shows the run repository on single-run rows when showRunRepository is enabled", () => {
+    const invocation = makeInvocation({
+      id: "inv-event",
+      source: "event",
+      runs: [makeRun({ repoOwner: "acme", repoName: "api", sessionTitle: "Review PR #7" })],
+    });
+
+    const { rerender } = render(
+      <RunHistory invocations={[invocation]} total={1} loading={false} hasMore={false} />
+    );
+    expect(screen.queryByText("acme/api")).not.toBeInTheDocument();
+
+    rerender(
+      <RunHistory
+        invocations={[invocation]}
+        total={1}
+        loading={false}
+        showRunRepository
+        hasMore={false}
+      />
+    );
+    expect(screen.getByText("acme/api")).toBeInTheDocument();
+    expect(screen.getByText("Review PR #7")).toBeInTheDocument();
+  });
+
+  it("keeps repository labels when history snapshots span several repositories", () => {
+    const invocations = [
+      makeInvocation({
+        id: "inv-a",
+        source: "event",
+        runs: [makeRun({ repoOwner: "acme", repoName: "web", sessionTitle: "Older run" })],
+      }),
+      makeInvocation({
+        id: "inv-b",
+        source: "event",
+        runs: [makeRun({ repoOwner: "acme", repoName: "api", sessionTitle: "Newer run" })],
+      }),
+    ];
+
+    render(<RunHistory invocations={invocations} total={2} loading={false} hasMore={false} />);
+
+    expect(screen.getByText("acme/web")).toBeInTheDocument();
+    expect(screen.getByText("acme/api")).toBeInTheDocument();
+  });
 });
