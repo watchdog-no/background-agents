@@ -2,6 +2,11 @@
 
 New features, integrations, and notable improvements to Open-Inspect — newest first.
 
+## December 7, 2026
+
+**Start a GitHub review from a comment.** Comment `/oi-review` on a pull request to ask the bot for
+a fresh review. See [GitHub integration](docs/integrations/GITHUB.md#supported-workflows).
+
 ## December 5, 2026
 
 **Google Vertex AI model provider.** Run Claude and Gemini models on OpenCode from your own Google
