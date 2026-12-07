@@ -158,7 +158,7 @@ def test_labels_are_attached_per_model_family_never_to_the_provider():
     assert set(entry["models"]) == set(VERTEX_MODEL_IDS)
     header = base64.b64encode(b'{"team":"x"}').decode()
     for model, extra in entry["models"].items():
-        if model.startswith("claude-"):
+        if model.startswith(vertex_provider.PARTNER_MODEL_PREFIXES):
             assert extra == {"headers": {"X-Vertex-AI-Labels": header}}
         else:
             assert extra == {"body": {"labels": {"team": "x"}}}

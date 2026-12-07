@@ -37,6 +37,12 @@ MAX_LABEL_ENTRIES: Final = 32
 LABEL_KEY_RE: Final = re.compile(r"[a-z][a-z0-9_-]{0,62}")
 LABEL_VALUE_RE: Final = re.compile(r"[a-z0-9_-]{0,63}")
 
+# Vertex accepts request labels on Google models and on Anthropic and Mistral partner
+# models only, and the two take them differently: Google models in the request body,
+# partner models in the X-Vertex-AI-Labels header. Any other partner model rejects labelled
+# requests, so none is shipped.
+PARTNER_MODEL_PREFIXES: Final = ("claude-", "mistral-", "codestral-")
+
 # Must match the ``google-vertex`` models of the shared model catalog. Every
 # one is labelled, not only the selected model: OpenCode names a session with
 # a different model (the Gemini Hydrogen one), and a Vertex model missing
@@ -45,10 +51,12 @@ VERTEX_MODEL_IDS: Final = (
     "claude-haiku-5-5@default",
     "claude-sonnet-5-5@default",
     "claude-opus-5-5@default",
+    "claude-fable-5-1@default",
     "claude-fable-5-2@default",
     "gemini-4-carbon",
     "gemini-4-neon",
     "gemini-4-hydrogen",
+    "gemini-3.8-flash",
 )
 
 
@@ -174,7 +182,7 @@ def vertex_provider_config(settings: VertexSettings) -> dict[str, Any]:
         entry["models"] = {
             model: (
                 {"headers": {LABELS_HEADER: header}}
-                if model.startswith("claude-")
+                if model.startswith(PARTNER_MODEL_PREFIXES)
                 else {"body": {"labels": dict(settings.labels)}}
             )
             for model in VERTEX_MODEL_IDS

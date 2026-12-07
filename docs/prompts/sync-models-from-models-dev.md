@@ -42,8 +42,8 @@ valid, a shipped model absent from it is broken today, not merely deprecated, an
 from it is not yet available, so skip it.
 
 The implemented providers are derived from the catalog's ID prefixes (`anthropic`, `openai`, `xai`,
-`opencode`, `opencode-go`, `kimi-code-plan-global`, `zai-coding-plan`, `deepseek` today). A model ID
-is `<provider>/<models.dev model id>`. The report's sections mean:
+`opencode`, `opencode-go`, `kimi-code-plan-global`, `zai-coding-plan`, `deepseek`, `google-vertex`
+today). A model ID is `<provider>/<models.dev model id>`. The report's sections mean:
 
 - **NEW**: in models.dev, not in the catalog, recent or newer than the shipped member of its family.
   Dated pins, `-latest` aliases, `-free`/`-contributor` tiers, deprecated, non-text, and
@@ -55,6 +55,10 @@ is `<provider>/<models.dev model id>`. The report's sections mean:
   retired or renamed; see rule 6 before removing.
 - **DEFAULT NEWER**: the `default: true` model has a newer model in the same family (rule 7).
 - **EFFORT DRIFT**: the catalog's reasoning efforts differ from models.dev's `effort` option.
+- **Upstream is authoritative for deprecation.** If the model's own vendor marks it deprecated on
+  any route in models.dev (for example Google on `google-vertex`), treat it as deprecated
+  everywhere, even where the gateway does not flag it (a Zen `opencode/*` copy of it). Do not add
+  it, and remove it if shipped.
 - **Providers we do not implement**: informational only.
 
 ## 2. Decide what to implement
@@ -68,7 +72,16 @@ before editing anything.
    `openai/*`, or `xai/*`). Zen is curated for third-party families (Kimi, GLM, Qwen, MiniMax,
    Gemini, DeepSeek). `opencode-go` mirrors the models Go serves, so a duplicate there is acceptable
    when it is on the live Go list above (`opencode-go/gpt-5.6-luna` and `opencode-go/grok-4.7` are
-   precedent).
+   precedent). `google-vertex` is exempt from rules 1 and 2 for what it supports: add every NEW
+   Gemini model and every NEW Anthropic or Mistral partner model, including beta releases and
+   duplicate routes, because Vertex bills the user's own Google Cloud project. Keep Claude's `@`
+   version suffix and use the plain model name, with no provider suffix. Skip every other partner
+   publisher (`xai/*`, `deepseek-ai/*`, and so on): Vertex accepts request labels only on Google,
+   Anthropic, and Mistral models, every Vertex request carries the user's labels, and any other
+   model rejects them. Also update `VERTEX_MODEL_IDS` in
+   `packages/sandbox-runtime/src/sandbox_runtime/vertex_provider.py` (a test compares it to the
+   catalog), `docs/AVAILABLE_MODELS.md`, `choosing-a-model.mdx`, and
+   `packages/docs/content/docs/models/google-vertex.mdx`.
 3. **First-party providers (`anthropic`, `openai`, `xai`) are always added** when the model is
    generally available. Pick the name and description in the voice of the neighbouring entries.
 4. **Reasoning efforts**
@@ -80,6 +93,10 @@ before editing anything.
      before implementing it: either leave `minimal` out or extend the type and every place that
      enumerates efforts. Do not omit `minimal` and continue on your own. Check this before adding
      any model that lists `minimal`; models without it follow the rules below.
+   - `google-vertex`: copy the models.dev `effort` values exactly (the sandbox passes each one to
+     OpenCode as the variant name). A toggle-only model gets no `reasoning` block. Set the default
+     effort to `high`, or `medium` for the cheapest tier of a family, matching the existing entries.
+     Treat EFFORT DRIFT here as advisory, like the first-party providers.
    - `anthropic`, `openai`, `xai`: use the sibling model's shape (same family, previous version) and
      confirm against models.dev. Efforts here are our own contract, so treat EFFORT DRIFT as
      advisory and ask before changing an existing model.
@@ -130,8 +147,9 @@ CI.
    or `opencode-go/*` model that has efforts, add its ID and effort list. A test compares the file
    to the catalog.
 5. `docs/AVAILABLE_MODELS.md` and `packages/docs/content/docs/models/choosing-a-model.mdx`: add a
-   row in catalog order to the provider table. For a Codex-capable OpenAI model, also add a row to
-   the Codex effort table in `choosing-a-model.mdx`. Keep prettier's column alignment.
+   row in catalog order to the provider table. For `google-vertex`, also add the model to the table
+   in `packages/docs/content/docs/models/google-vertex.mdx`. For a Codex-capable OpenAI model, also
+   add a row to the Codex effort table in `choosing-a-model.mdx`. Keep prettier's column alignment.
 6. `packages/sandbox-runtime/tests/fixtures/reasoning-models.json`: optional. It is a frozen subset
    of models.dev used by the price tests. Add the model's entry only when a test needs its price or
    shape.

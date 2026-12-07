@@ -341,6 +341,12 @@ export const MODEL_CATALOG = [
         reasoning: { efforts: ["low", "high", "max"], default: undefined },
       },
       {
+        id: "opencode/deepseek-v4.1-flash-ultra-fast",
+        name: "DeepSeek V4.1 Flash Ultra Fast",
+        description: "DeepSeek",
+        reasoning: { efforts: ["low", "high", "max"], default: undefined },
+      },
+      {
         id: "opencode/mistral-large-4",
         name: "Mistral Large 4",
         description: "Mistral AI",
@@ -443,6 +449,12 @@ export const MODEL_CATALOG = [
         reasoning: { efforts: ["low", "medium", "high"], default: "high" },
       },
       {
+        id: "opencode-go/glm-5.4",
+        name: "GLM 5.4",
+        description: "Z.ai",
+        reasoning: { efforts: ["low", "high", "max"], default: undefined },
+      },
+      {
         id: "opencode-go/glm-5.3-flash",
         name: "GLM 5.3 Flash",
         description: "Z.ai",
@@ -466,7 +478,6 @@ export const MODEL_CATALOG = [
         description: "Moonshot AI",
         reasoning: { efforts: ["max"], default: undefined },
       },
-      { id: "opencode-go/kimi-k2.7-code", name: "Kimi K2.7 Code", description: "Moonshot AI" },
       { id: "opencode-go/longcat-2.5", name: "LongCat 2.5", description: "Meituan" },
       {
         id: "opencode-go/deepseek-v4.1-flash",
@@ -482,6 +493,15 @@ export const MODEL_CATALOG = [
       },
       { id: "opencode-go/mimo-v2.6-pro", name: "MiMo V2.6 Pro", description: "Xiaomi" },
       { id: "opencode-go/mimo-v2.6-flash", name: "MiMo V2.6 Flash", description: "Xiaomi" },
+      {
+        id: "opencode-go/minimax-m4",
+        name: "MiniMax M4",
+        description: "MiniMax",
+        reasoning: {
+          efforts: ["low", "medium", "high", "xhigh", "max"],
+          default: undefined,
+        },
+      },
       {
         id: "opencode-go/minimax-m3.1-flash",
         name: "MiniMax M3.1 Flash",
@@ -538,17 +558,12 @@ export const MODEL_CATALOG = [
         reasoning: { efforts: ["none", "high"], default: undefined },
       },
       {
-        id: "opencode-go/hy4-preview",
-        name: "Hy4 Preview",
+        id: "opencode-go/hy4-flash",
+        name: "Hy4 Flash",
         description: "Tencent Hunyuan",
         reasoning: { efforts: ["none", "high"], default: undefined },
       },
-      {
-        id: "opencode-go/hy3",
-        name: "Hy3",
-        description: "Tencent Hunyuan",
-        reasoning: { efforts: ["none", "low", "high"], default: undefined },
-      },
+      { id: "opencode-go/step-5", name: "Step 5", description: "StepFun" },
     ],
   },
   {
@@ -640,7 +655,7 @@ export const MODEL_CATALOG = [
       // Claude on Vertex: ids carry the "@" version suffix Vertex requires.
       {
         id: "google-vertex/claude-haiku-5-5@default",
-        name: "Claude Haiku 5.5 (Vertex)",
+        name: "Claude Haiku 5.5",
         description: "Fast and efficient, on Google Vertex AI",
         reasoning: {
           efforts: ["none", "low", "medium", "high", "xhigh", "max"],
@@ -649,7 +664,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "google-vertex/claude-sonnet-5-5@default",
-        name: "Claude Sonnet 5.5 (Vertex)",
+        name: "Claude Sonnet 5.5",
         description: "Balanced and intelligent, on Google Vertex AI",
         reasoning: {
           efforts: ["low", "medium", "high", "xhigh", "max"],
@@ -658,7 +673,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "google-vertex/claude-opus-5-5@default",
-        name: "Claude Opus 5.5 (Vertex)",
+        name: "Claude Opus 5.5",
         description: "Long-running agentic coding, on Google Vertex AI",
         reasoning: {
           efforts: ["low", "medium", "high", "xhigh", "max"],
@@ -666,8 +681,17 @@ export const MODEL_CATALOG = [
         },
       },
       {
+        id: "google-vertex/claude-fable-5-1@default",
+        name: "Claude Fable 5.1",
+        description: "Demanding reasoning and long-horizon agentic work, on Google Vertex AI",
+        reasoning: {
+          efforts: ["low", "medium", "high", "xhigh", "max"],
+          default: "high",
+        },
+      },
+      {
         id: "google-vertex/claude-fable-5-2@default",
-        name: "Claude Fable 5.2 (Vertex)",
+        name: "Claude Fable 5.2",
         description: "Most capable Claude, on Google Vertex AI",
         reasoning: {
           efforts: ["low", "medium", "high", "xhigh", "max"],
@@ -691,6 +715,12 @@ export const MODEL_CATALOG = [
         name: "Gemini 4 Hydrogen",
         description: "Cheapest Gemini, on Google Vertex AI",
         reasoning: { efforts: ["low", "medium", "high", "xhigh"], default: "medium" },
+      },
+      {
+        id: "google-vertex/gemini-3.8-flash",
+        name: "Gemini 3.8 Flash",
+        description: "Previous-generation fast Gemini, on Google Vertex AI",
+        reasoning: { efforts: ["low", "medium", "high"], default: "high" },
       },
     ],
   },
@@ -890,6 +920,11 @@ const RETIRED_MODEL_REPLACEMENTS: Readonly<Record<string, ValidModel>> = {
   "opencode-go/longcat-2.0": "opencode-go/longcat-2.5",
   "opencode-go/mimo-v2.5-pro": "opencode-go/mimo-v2.6-pro",
   "opencode-go/minimax-m2.7": "opencode-go/minimax-m3",
+  "opencode-go/kimi-k2.7-code": "opencode-go/kimi-k3",
+  "opencode-go/hy4-preview": "opencode-go/hy4",
+  "opencode-go/hy3": "opencode-go/hy4",
+  // Kept for forks that already list this id: Vertex never shipped it here, but OpenCode did.
+  "google-vertex/gemini-4-argon": "google-vertex/gemini-4-carbon",
   "zai-coding-plan/glm-5.2": "zai-coding-plan/glm-5.4",
   "deepseek/deepseek-v4-flash": "deepseek/deepseek-flash",
 };

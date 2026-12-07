@@ -4,7 +4,7 @@ description: Enable models for your workspace, pick a model and effort in the co
 audience: team-owner
 owner: platform
 status: published
-lastReviewed: "2026-10-26"
+lastReviewed: "2026-12-07"
 relatedCode:
   - packages/shared/src/models.ts
   - packages/shared/src/harnesses.ts
@@ -15,6 +15,7 @@ relatedCode:
   - packages/web/src/components/model-reasoning-selector.tsx
   - packages/web/src/components/settings/models-settings.tsx
   - docs/AVAILABLE_MODELS.md
+  - docs/prompts/sync-models-from-models-dev.md
   - docs/SECRETS.md
 ---
 
@@ -132,26 +133,27 @@ Runs on OpenCode only. Opt-in group. Credential: an OpenCode API key connected u
 
 models.dev also lists a `minimal` effort for the Muse models. Open-Inspect has no `minimal` level, so the Muse entries offer the levels above it.
 
-| Model ID                       | Display name        | Reasoning efforts             | Default effort |
-| ------------------------------ | ------------------- | ----------------------------- | -------------- |
-| `opencode/kimi-k3`             | Kimi K3             | low, high, max                | Not set        |
-| `opencode/kimi-k3.1-pro`       | Kimi K3.1 Pro       | low, high, max                | Not set        |
-| `opencode/minimax-m2.5`        | MiniMax M2.5        | Not supported                 | N/A            |
-| `opencode/minimax-m3`          | MiniMax M3          | Not supported                 | N/A            |
-| `opencode/qwen3.8-max`         | Qwen3.8 Max         | low, medium, xhigh            | Not set        |
-| `opencode/qwen3.8-flash`       | Qwen3.8 Flash       | low, medium, xhigh            | Not set        |
-| `opencode/glm-5.3`             | GLM 5.3             | low, high, max                | Not set        |
-| `opencode/glm-5.3-flash`       | GLM 5.3 Flash       | low, high, max                | Not set        |
-| `opencode/deepseek-v4.1-flash` | DeepSeek V4.1 Flash | low, high, max                | Not set        |
-| `opencode/mistral-large-4`     | Mistral Large 4     | none, high                    | Not set        |
-| `opencode/muse-ember-1.0`      | Muse Ember 1.0      | low, medium, high, xhigh, max | Not set        |
-| `opencode/muse-wonder-1.0`     | Muse Wonder         | low, medium, high, xhigh, max | Not set        |
-| `opencode/muse-spark-1.3`      | Muse Spark 1.3      | low, medium, high, xhigh      | Not set        |
-| `opencode/gemini-4-neon`       | Gemini 4 Neon       | low, medium, high, xhigh      | high           |
-| `opencode/gemini-4-hydrogen`   | Gemini 4 Hydrogen   | low, medium, high, xhigh      | high           |
-| `opencode/gemini-4-carbon`     | Gemini 4 Carbon     | low, medium, high             | high           |
-| `opencode/gemini-4-argon`      | Gemini 4 Argon      | low, medium, high             | high           |
-| `opencode/gemini-3.8-flash`    | Gemini 3.8 Flash    | low, medium, high             | high           |
+| Model ID                                  | Display name                   | Reasoning efforts             | Default effort |
+| ----------------------------------------- | ------------------------------ | ----------------------------- | -------------- |
+| `opencode/kimi-k3`                        | Kimi K3                        | low, high, max                | Not set        |
+| `opencode/kimi-k3.1-pro`                  | Kimi K3.1 Pro                  | low, high, max                | Not set        |
+| `opencode/minimax-m2.5`                   | MiniMax M2.5                   | Not supported                 | N/A            |
+| `opencode/minimax-m3`                     | MiniMax M3                     | Not supported                 | N/A            |
+| `opencode/qwen3.8-max`                    | Qwen3.8 Max                    | low, medium, xhigh            | Not set        |
+| `opencode/qwen3.8-flash`                  | Qwen3.8 Flash                  | low, medium, xhigh            | Not set        |
+| `opencode/glm-5.3`                        | GLM 5.3                        | low, high, max                | Not set        |
+| `opencode/glm-5.3-flash`                  | GLM 5.3 Flash                  | low, high, max                | Not set        |
+| `opencode/deepseek-v4.1-flash`            | DeepSeek V4.1 Flash            | low, high, max                | Not set        |
+| `opencode/deepseek-v4.1-flash-ultra-fast` | DeepSeek V4.1 Flash Ultra Fast | low, high, max                | Not set        |
+| `opencode/mistral-large-4`                | Mistral Large 4                | none, high                    | Not set        |
+| `opencode/muse-ember-1.0`                 | Muse Ember 1.0                 | low, medium, high, xhigh, max | Not set        |
+| `opencode/muse-wonder-1.0`                | Muse Wonder                    | low, medium, high, xhigh, max | Not set        |
+| `opencode/muse-spark-1.3`                 | Muse Spark 1.3                 | low, medium, high, xhigh      | Not set        |
+| `opencode/gemini-4-neon`                  | Gemini 4 Neon                  | low, medium, high, xhigh      | high           |
+| `opencode/gemini-4-hydrogen`              | Gemini 4 Hydrogen              | low, medium, high, xhigh      | high           |
+| `opencode/gemini-4-carbon`                | Gemini 4 Carbon                | low, medium, high             | high           |
+| `opencode/gemini-4-argon`                 | Gemini 4 Argon                 | low, medium, high             | high           |
+| `opencode/gemini-3.8-flash`               | Gemini 3.8 Flash               | low, medium, high             | high           |
 
 ### OpenCode Go
 
@@ -171,16 +173,17 @@ Runs on OpenCode only. Opt-in group. Credential: the same OpenCode API key as Ze
 | `opencode-go/gpt-5.6-luna`               | GPT 5.6 Luna               | none, low, medium, high, xhigh, max | Not set        |
 | `opencode-go/claude-haiku-5-5`           | Claude Haiku 5.5           | low, medium, high, xhigh, max       | Not set        |
 | `opencode-go/gemini-4-argon`             | Gemini 4 Argon             | low, medium, high                   | high           |
+| `opencode-go/glm-5.4`                    | GLM 5.4                    | low, high, max                      | Not set        |
 | `opencode-go/glm-5.3-flash`              | GLM 5.3 Flash              | low, high, max                      | Not set        |
 | `opencode-go/glm-5.3`                    | GLM 5.3                    | low, high, max                      | Not set        |
 | `opencode-go/kimi-k3.1-pro`              | Kimi K3.1 Pro              | low, high, max                      | Not set        |
 | `opencode-go/kimi-k3`                    | Kimi K3                    | max                                 | Not set        |
-| `opencode-go/kimi-k2.7-code`             | Kimi K2.7 Code             | Not supported                       | N/A            |
 | `opencode-go/longcat-2.5`                | LongCat 2.5                | Not supported                       | N/A            |
 | `opencode-go/deepseek-v4.1-flash`        | DeepSeek V4.1 Flash        | low, high, max                      | Not set        |
 | `opencode-go/deepseek-v4-pro`            | DeepSeek V4 Pro            | high, max                           | Not set        |
 | `opencode-go/mimo-v2.6-pro`              | MiMo V2.6 Pro              | Not supported                       | N/A            |
 | `opencode-go/mimo-v2.6-flash`            | MiMo V2.6 Flash            | Not supported                       | N/A            |
+| `opencode-go/minimax-m4`                 | MiniMax M4                 | low, medium, high, xhigh, max       | Not set        |
 | `opencode-go/minimax-m3.1-flash`         | MiniMax M3.1 Flash         | low, medium, high, xhigh, max       | Not set        |
 | `opencode-go/minimax-m3`                 | MiniMax M3                 | Not supported                       | N/A            |
 | `opencode-go/muse-spark-1.3-contributor` | Muse Spark 1.3 Contributor | low, medium, high, xhigh            | Not set        |
@@ -190,8 +193,8 @@ Runs on OpenCode only. Opt-in group. Credential: the same OpenCode API key as Ze
 | `opencode-go/qwen3.8-flash`              | Qwen3.8 Flash              | low, medium, xhigh                  | Not set        |
 | `opencode-go/qwen3.7-plus`               | Qwen3.7 Plus               | high, max                           | Not set        |
 | `opencode-go/hy4`                        | Hy4                        | none, high                          | Not set        |
-| `opencode-go/hy4-preview`                | Hy4 Preview                | none, high                          | Not set        |
-| `opencode-go/hy3`                        | Hy3                        | none, low, high                     | Not set        |
+| `opencode-go/hy4-flash`                  | Hy4 Flash                  | none, high                          | Not set        |
+| `opencode-go/step-5`                     | Step 5                     | Not supported                       | N/A            |
 
 Go also publishes `minimax-m2.5`, but the pinned OpenCode release does not resolve it on the Go gateway, so it is left out of the catalog. Use `opencode/minimax-m2.5` on Zen instead.
 
@@ -231,19 +234,44 @@ Runs on OpenCode only. Opt-in group. Credential: a DeepSeek API key connected un
 
 Runs on OpenCode only. Opt-in group. Credential: a Google Vertex AI service account, or keyless access (application default credentials supplied by the sandbox), connected under Settings › Model Providers. See [Google Vertex AI](/models/google-vertex) for setup.
 
-| Model ID                                  | Display name               | Reasoning efforts                   | Default effort |
-| ----------------------------------------- | -------------------------- | ----------------------------------- | -------------- |
-| `google-vertex/claude-haiku-5-5@default`  | Claude Haiku 5.5 (Vertex)  | none, low, medium, high, xhigh, max | high           |
-| `google-vertex/claude-sonnet-5-5@default` | Claude Sonnet 5.5 (Vertex) | low, medium, high, xhigh, max       | high           |
-| `google-vertex/claude-opus-5-5@default`   | Claude Opus 5.5 (Vertex)   | low, medium, high, xhigh, max       | high           |
-| `google-vertex/claude-fable-5-2@default`  | Claude Fable 5.2 (Vertex)  | low, medium, high, xhigh, max       | high           |
-| `google-vertex/gemini-4-carbon`           | Gemini 4 Carbon            | low, medium, high                   | high           |
-| `google-vertex/gemini-4-neon`             | Gemini 4 Neon              | low, medium, high, xhigh            | high           |
-| `google-vertex/gemini-4-hydrogen`         | Gemini 4 Hydrogen          | low, medium, high, xhigh            | medium         |
+| Model ID                                  | Display name      | Reasoning efforts                   | Default effort |
+| ----------------------------------------- | ----------------- | ----------------------------------- | -------------- |
+| `google-vertex/claude-haiku-5-5@default`  | Claude Haiku 5.5  | none, low, medium, high, xhigh, max | high           |
+| `google-vertex/claude-sonnet-5-5@default` | Claude Sonnet 5.5 | low, medium, high, xhigh, max       | high           |
+| `google-vertex/claude-opus-5-5@default`   | Claude Opus 5.5   | low, medium, high, xhigh, max       | high           |
+| `google-vertex/claude-fable-5-1@default`  | Claude Fable 5.1  | low, medium, high, xhigh, max       | high           |
+| `google-vertex/claude-fable-5-2@default`  | Claude Fable 5.2  | low, medium, high, xhigh, max       | high           |
+| `google-vertex/gemini-4-carbon`           | Gemini 4 Carbon   | low, medium, high                   | high           |
+| `google-vertex/gemini-4-neon`             | Gemini 4 Neon     | low, medium, high, xhigh            | high           |
+| `google-vertex/gemini-4-hydrogen`         | Gemini 4 Hydrogen | low, medium, high, xhigh            | medium         |
+| `google-vertex/gemini-3.8-flash`          | Gemini 3.8 Flash  | low, medium, high                   | high           |
 
 ## The same model behind several gateways
 
 Some models appear more than once because they are reachable through more than one provider, each billed differently. `opencode-go/grok-4.6` and `xai/grok-4.6` are the same Grok model behind two gateways. The same goes for `opencode-go/grok-4.7` and `xai/grok-4.7`, `opencode-go/gpt-6-luna` and `openai/gpt-6-luna`, and `opencode-go/claude-haiku-5-5` and `anthropic/claude-haiku-5-5`. `opencode-go/glm-5.2`, `opencode/glm-5.2`, and `zai-coding-plan/glm-5.2` are the same GLM model behind three. `opencode/gemini-4-argon` and `opencode-go/gemini-4-argon` are the same Gemini model on Zen and Go: one `OPENCODE_API_KEY` serves both, billed per token on Zen and against the subscription allowance on Go. Pick the entry whose billing you want.
+
+## How models are added and removed
+
+The model catalog is synced periodically against [models.dev](https://models.dev). Because models.dev can lag behind gateway changes, OpenCode Zen and OpenCode Go entries are also verified against the live Zen and Go model lists.
+
+### What gets added
+
+Only text-output, tool-calling chat models from already-implemented providers are added; adding a new provider requires separate credential, authentication, and routing support.
+
+- **First-party providers (Anthropic, OpenAI, xAI):** Generally available releases are added as they ship. OpenAI models receive Codex harness support only once the pinned Codex CLI release supports them.
+- **OpenCode Zen:** Curated for third-party model families served on the live Zen gateway (such as Kimi, GLM, Qwen, MiniMax, Gemini, DeepSeek, Mistral, and Muse). Models already shipped directly under Anthropic, OpenAI, or xAI are skipped on Zen.
+- **OpenCode Go:** Mirrors the chat models served on the live Go gateway, including models that also appear under first-party providers so you can bill them against a Go subscription.
+- **Other providers:** Eligible generally available models for implemented providers are added within each group's existing opt-in setting. Adding models does not change whether a group is enabled by default.
+- **Skipped:** Dated snapshots, `-latest` aliases, aliases of models already shipped under another ID, `-free` and `-contributor` gateway tiers, previews without a stable release, specialized or gated variants (such as `-healthcare`), and non-text or non-tool-calling models.
+
+For OpenCode Zen and Go, reasoning effort levels match models.dev (excluding `minimal`, which Open-Inspect does not offer; models that only expose a thinking toggle or token budget have no Effort row). For first-party providers, reasoning efforts follow Open-Inspect's per-family configuration.
+
+### What gets removed
+
+- **Deprecated models:** Any model marked deprecated upstream in models.dev is removed from the catalog.
+- **Retired gateway models:** A model that merely disappears from models.dev is not removed on that signal alone, since models.dev can lag. For OpenCode Zen and OpenCode Go, a shipped model that is also absent from the live gateway list is removed because requests to it fail at runtime.
+- **Saved selections:** When a model is removed, saved preferences, automations, and integration settings automatically resolve to the newest remaining model in the same family, or fall back to the deployment default if no same-family replacement exists.
+- **Deployment default:** The deployment default model is never removed while it is the default. When a newer generally available release supersedes it in the same family, the default moves forward first (staying in a default-enabled group), while the previous default remains available until it is deprecated.
 
 ## Defaults for integrations and automations
 
