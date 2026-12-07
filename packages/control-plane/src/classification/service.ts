@@ -179,20 +179,20 @@ async function classifyUnlogged(
       log.error_type = e.kind;
       const name = getModelProvider(provider)?.displayName ?? provider;
       const credentialName = apiKeyCredentialName(provider);
+      if (e.upstreamStatus === 404 || e.kind === "model_unavailable") {
+        // The provider does not know the model, or the key has no access to it: retrying never
+        // helps, so an admin must pick another model. Fixed text; the body is never read.
+        return failure(
+          "classification_model_unavailable",
+          `${name} has no model "${model}" for this ${credentialName} (HTTP ${e.upstreamStatus ?? 404}). Choose another classification model in the integration's settings, or use a key with access to it.`,
+          provider
+        );
+      }
       if (e.upstreamStatus === 401 || e.upstreamStatus === 403) {
         // A revoked or invalid key is for an admin to fix, so it is a configuration error.
         return failure(
           "provider_auth_failed",
           `${name} rejected the ${credentialName} (HTTP ${e.upstreamStatus}). Replace it under Settings › Model Providers, or choose another key in this integration's Authentication settings.`,
-          provider
-        );
-      }
-      if (e.upstreamStatus === 404) {
-        // The provider does not know the model, or the key has no access to it: retrying never
-        // helps, so an admin must pick another model. Fixed text; the body is never read.
-        return failure(
-          "classification_model_unavailable",
-          `${name} has no model "${model}" for this ${credentialName} (HTTP 404). Choose another classification model in the integration's settings, or use a key with access to it.`,
           provider
         );
       }

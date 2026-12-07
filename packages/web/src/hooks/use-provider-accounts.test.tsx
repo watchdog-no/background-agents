@@ -156,6 +156,11 @@ describe("useProviderAccounts", () => {
         displayName: "Google Vertex AI",
         subscriptionName: "Google Vertex AI keyless access",
       },
+      {
+        provider: "amazon-bedrock",
+        displayName: "Amazon Bedrock",
+        subscriptionName: "AWS default credentials",
+      },
     ]);
     expect(browserApiFetch).toHaveBeenCalledTimes(2);
     expect(browserApiFetch).not.toHaveBeenCalledWith("/api/model-subscription-providers");

@@ -56,11 +56,16 @@ export interface ModelProviderDefinition {
   displayName: string;
   subscription?: {
     /**
-     * `application_default_credentials` is keyless: no OAuth and no tokens. The account stores only
-     * the non-secret `fields` (project, location, labels) and the sandbox supplies the credentials
-     * (Application Default Credentials, workload identity) itself.
+     * `application_default_credentials` (Google) and `aws_default_credentials` (AWS) are keyless:
+     * no OAuth and no tokens. The account stores only the non-secret `fields` (project and
+     * location, or region) and the sandbox supplies the credentials (Application Default
+     * Credentials, the AWS default credential chain, workload identity) itself.
      */
-    kind: "device_authorization" | "authorization_code" | "application_default_credentials";
+    kind:
+      | "device_authorization"
+      | "authorization_code"
+      | "application_default_credentials"
+      | "aws_default_credentials";
     /** Where the user manages the subscription on the provider's own site. */
     manageUrl?: string;
     /** The non-secret configuration a keyless subscription stores; none for OAuth kinds. */
@@ -139,6 +144,55 @@ const VERTEX_CONFIG_FIELDS: CredentialField[] = [
     envVar: "GOOGLE_VERTEX_LABELS_JSON",
   },
 ];
+
+/** The region Bedrock requests use when none is chosen. */
+export const BEDROCK_DEFAULT_REGION = "us-east-1";
+
+/**
+ * Regions with a Bedrock runtime endpoint, from
+ * https://docs.aws.amazon.com/general/latest/gr/bedrock.html. Update the options below when AWS
+ * adds regions.
+ *
+ * The non-secret Bedrock configuration, shared by the API key and the keyless (AWS default
+ * credentials) connection. The runtime puts the region in the OpenCode provider settings; it is
+ * never exported as the generic `AWS_REGION`, which repositories use for their own AWS work.
+ */
+const BEDROCK_REGION_FIELD: CredentialField = {
+  name: "region",
+  label: "AWS region",
+  type: "select",
+  options: [
+    // US (GovCloud shares the bedrock-runtime.<region>.amazonaws.com host format)
+    BEDROCK_DEFAULT_REGION,
+    "us-east-2",
+    "us-west-2",
+    "us-gov-east-1",
+    "us-gov-west-1",
+    // Canada
+    "ca-central-1",
+    // South America
+    "sa-east-1",
+    // Europe
+    "eu-central-1",
+    "eu-central-2",
+    "eu-north-1",
+    "eu-south-1",
+    "eu-south-2",
+    "eu-west-1",
+    "eu-west-2",
+    "eu-west-3",
+    // Asia Pacific
+    "ap-northeast-1",
+    "ap-northeast-2",
+    "ap-northeast-3",
+    "ap-south-1",
+    "ap-south-2",
+    "ap-southeast-1",
+    "ap-southeast-2",
+  ],
+  default: BEDROCK_DEFAULT_REGION,
+  envVar: "AWS_BEDROCK_REGION",
+};
 
 /**
  * TODO(release): every `manageUrl` and `consoleUrl` below is unverified and
@@ -231,6 +285,30 @@ export const MODEL_PROVIDERS = [
     modelIdPrefixes: ["google-vertex"],
   },
   {
+    id: "amazon-bedrock",
+    displayName: "Amazon Bedrock",
+    // Keyless: the sandbox environment provides AWS credentials through the default chain.
+    subscription: {
+      kind: "aws_default_credentials",
+      fields: [{ ...BEDROCK_REGION_FIELD }],
+    },
+    apiKey: {
+      credentialName: "API key",
+      consoleUrl: "https://console.aws.amazon.com/bedrock/home#/api-keys",
+      fields: [
+        {
+          name: "apiKey",
+          label: "Bedrock API key",
+          type: "secret",
+          envVar: "AWS_BEARER_TOKEN_BEDROCK",
+          help: "An Amazon Bedrock API key, long-term or short-term.",
+        },
+        { ...BEDROCK_REGION_FIELD },
+      ],
+    },
+    modelIdPrefixes: ["amazon-bedrock"],
+  },
+  {
     id: "noop",
     displayName: "Noop (test)",
     // One field of every type, so the Connect API key dialog can be built and tested against them.
@@ -275,6 +353,11 @@ export function getProviderForModelId(modelId: string): ModelProviderDefinition 
   return MODEL_PROVIDERS.find((provider) =>
     (provider.modelIdPrefixes as readonly string[]).includes(prefix)
   );
+}
+
+/** Whether a subscription kind is keyless: configured with fields, no OAuth and no token. */
+export function isKeylessSubscriptionKind(kind: string | undefined): boolean {
+  return kind === "application_default_credentials" || kind === "aws_default_credentials";
 }
 
 /** What an API-key credential is called when the provider does not say otherwise. */
@@ -616,6 +699,100 @@ export function parseProviderConnections(value: unknown): ProviderConnection[] |
   });
 }
 
+interface BedrockNovaAvailability {
+  /** Regions that serve the base id directly. */
+  inRegion: ReadonlySet<string>;
+  /** Geo inference profile prefix to the source regions that can call it. */
+  profiles: ReadonlyArray<readonly [string, ReadonlySet<string>]>;
+}
+
+const BEDROCK_EU_SOURCE_REGIONS = new Set([
+  "eu-central-1",
+  "eu-north-1",
+  "eu-south-1",
+  "eu-south-2",
+  "eu-west-1",
+  "eu-west-3",
+  "il-central-1",
+]);
+
+/**
+ * Per-model availability of the in-region Amazon ids, from the AWS model cards ("Regional
+ * availability" and "Geo inference details"):
+ * https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-pro.html
+ * https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-micro.html
+ * The sandbox runtime mirrors this table.
+ */
+const BEDROCK_NOVA_AVAILABILITY: Readonly<Record<string, BedrockNovaAvailability>> = {
+  "amazon.nova-pro-v1:0": {
+    inRegion: new Set([
+      "us-east-1",
+      "us-gov-west-1",
+      "eu-west-2",
+      "ap-southeast-2",
+      "ap-southeast-3",
+      "me-central-1",
+    ]),
+    profiles: [
+      ["us.", new Set(["us-east-1", "us-east-2", "us-west-1", "us-west-2"])],
+      ["eu.", BEDROCK_EU_SOURCE_REGIONS],
+      [
+        "apac.",
+        new Set([
+          "ap-east-2",
+          "ap-northeast-1",
+          "ap-northeast-2",
+          "ap-south-1",
+          "ap-southeast-1",
+          "ap-southeast-2",
+          "ap-southeast-3",
+          "ap-southeast-4",
+          "ap-southeast-5",
+          "ap-southeast-7",
+          "me-central-1",
+        ]),
+      ],
+    ],
+  },
+  // Nova Micro has no apac. profile.
+  "amazon.nova-micro-v1:0": {
+    inRegion: new Set(["us-east-1", "us-gov-west-1", "eu-west-2", "ap-southeast-2"]),
+    profiles: [
+      ["us.", new Set(["us-east-1", "us-east-2", "us-west-2"])],
+      ["eu.", BEDROCK_EU_SOURCE_REGIONS],
+    ],
+  },
+};
+
+/**
+ * The model id to send Bedrock for a catalog model id (without the `amazon-bedrock/` prefix) in a
+ * region. For Nova Pro and Nova Micro: the base id when the model is served in the region itself;
+ * else the geo inference profile (`us.`, `eu.`, `apac.`) whose source regions include it; else the
+ * base id, and Bedrock's own error reports the model as unavailable. Every other id (`global.`
+ * profiles) is unchanged. The catalog id never changes; only the id on the wire does. The sandbox
+ * runtime implements the same rule.
+ */
+export function bedrockInferenceModelId(modelId: string, region: string): string {
+  const availability = BEDROCK_NOVA_AVAILABILITY[modelId];
+  if (!availability || availability.inRegion.has(region)) return modelId;
+  const profile = availability.profiles.find(([, sources]) => sources.has(region));
+  return profile ? `${profile[0]}${modelId}` : modelId;
+}
+
+/** AWS region as a hostname-safe label ("us-east-1"); also the save-time rule for the field. */
+export const BEDROCK_REGION_PATTERN = /^[a-z]{2}(-[a-z]+)+-\d$/;
+
+/**
+ * Bedrock console API-keys page, in the key's region when it is a valid one. Short-term keys work
+ * only in the region that issued them, so the link opens that region.
+ */
+export function bedrockConsoleUrl(region?: ApiKeyFieldStatus): string {
+  const base = "https://console.aws.amazon.com/bedrock/home";
+  const value = region?.kind === "value" && typeof region.value === "string" ? region.value : "";
+  const resolved = value || BEDROCK_DEFAULT_REGION;
+  return `${base}?region=${BEDROCK_REGION_PATTERN.test(resolved) ? resolved : BEDROCK_DEFAULT_REGION}#/api-keys`;
+}
+
 /**
  * The provider console link for one stored key: the provider's `consoleUrl`, scoped with
  * `?project=` when a secret of the key reports the project that owns it. Undefined without a
@@ -627,6 +804,7 @@ export function apiKeyConsoleUrl(
 ): string | undefined {
   const base = provider.apiKey?.consoleUrl;
   if (!base) return undefined;
+  if (provider.id === "amazon-bedrock") return bedrockConsoleUrl(fields.region);
   for (const field of provider.apiKey?.fields ?? []) {
     const status = fields[field.name];
     if (status?.kind === "secret" && status.projectId) {

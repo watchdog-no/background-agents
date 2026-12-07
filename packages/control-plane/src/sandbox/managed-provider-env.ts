@@ -20,18 +20,22 @@ const CONTROL_PLANE_OAUTH_KEYS = new Set([
   "ANTHROPIC_OAUTH_MANAGED",
   "CLAUDE_CODE_OAUTH_TOKEN",
   "GOOGLE_VERTEX_ADC_MANAGED",
+  "AWS_BEDROCK_DEFAULT_CREDENTIALS_MANAGED",
 ]);
 
 /**
- * Env names the Vertex credential owns. Only the provider store may set them: a legacy scoped
- * secret of the same name never reaches the sandbox, or it would switch on Vertex configuration
- * for sessions with no Vertex connection.
+ * Env names the Vertex and Bedrock credentials own. Only the provider store may set them: a legacy
+ * scoped secret of the same name never reaches the sandbox, or it would switch on that provider's
+ * configuration for sessions with no connection. Only the provider-specific names are reserved,
+ * never generic `AWS_*` ones: repositories use those for their own AWS work.
  */
-const VERTEX_RESERVED_ENV_NAMES: ReadonlySet<string> = new Set(
-  (
-    (getModelProvider("google-vertex") as { apiKey?: { fields: readonly { envVar?: string }[] } })
-      ?.apiKey?.fields ?? []
-  ).flatMap((field) => (field.envVar ? [field.envVar.toUpperCase()] : []))
+const PROVIDER_OWNED_ENV_NAMES: ReadonlySet<string> = new Set(
+  ["google-vertex", "amazon-bedrock"].flatMap(
+    (id) =>
+      (
+        getModelProvider(id) as { apiKey?: { fields: readonly { envVar?: string }[] } } | undefined
+      )?.apiKey?.fields.flatMap((field) => (field.envVar ? [field.envVar.toUpperCase()] : [])) ?? []
+  )
 );
 
 interface ManagedProviderEnvOptions {
@@ -96,6 +100,11 @@ const PROVIDER_ENV_LOCAL = {
     legacyRefreshToken: null,
     strip: [],
   },
+  "amazon-bedrock": {
+    marker: "AWS_BEDROCK_DEFAULT_CREDENTIALS_MANAGED",
+    legacyRefreshToken: null,
+    strip: [],
+  },
 } as const satisfies Record<SubscriptionProviderId, ProviderEnvConfig>;
 
 const PROVIDER_ENV = Object.fromEntries(
@@ -115,6 +124,8 @@ const PROVIDER_AUTH_ERROR = {
     "No Anthropic authentication is configured for this session. Select a connected Claude account, configure an Anthropic default, or connect an Anthropic API key under Settings > Model Providers, then create a new session.",
   "google-vertex":
     "No Google Vertex AI authentication is configured for this session. Add a Google Vertex AI service account or keyless configuration under Settings > Model Providers, select it or make it the default, then create a new session.",
+  "amazon-bedrock":
+    "No Amazon Bedrock authentication is configured for this session. Add an Amazon Bedrock API key or AWS default credentials under Settings > Model Providers, select it or make it the default, then create a new session.",
 } as const satisfies Record<SubscriptionProviderId, string>;
 
 function isSubscriptionProvider(provider: string): provider is SubscriptionProviderId {
@@ -152,7 +163,7 @@ export function prepareManagedProviderEnv({
     Object.entries(exposedSecrets).filter(
       ([key]) =>
         !CONTROL_PLANE_OAUTH_KEYS.has(key) &&
-        !VERTEX_RESERVED_ENV_NAMES.has(key.toUpperCase()) &&
+        !PROVIDER_OWNED_ENV_NAMES.has(key.toUpperCase()) &&
         (harness !== "codex" ||
           (!key.startsWith("CODEX_") &&
             !key.startsWith("OTEL_") &&

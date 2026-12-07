@@ -6,6 +6,7 @@ const API_KEY_MODES = {
   xai: "api_key",
   anthropic: "api_key",
   "google-vertex": "api_key",
+  "amazon-bedrock": "api_key",
 } as const;
 
 describe("prepareManagedProviderEnv", () => {
@@ -31,6 +32,7 @@ describe("prepareManagedProviderEnv", () => {
           xai: "api_key",
           anthropic: "api_key",
           "google-vertex": "api_key",
+          "amazon-bedrock": "api_key",
         },
       });
       expect(result).toEqual(
@@ -52,6 +54,7 @@ describe("prepareManagedProviderEnv", () => {
           xai: "provider_account",
           anthropic: "api_key",
           "google-vertex": "api_key",
+          "amazon-bedrock": "api_key",
         },
         providerApiKeyEnv: {
           anthropic: { ANTHROPIC_API_KEY: "anthropic-key" },
@@ -107,6 +110,7 @@ describe("prepareManagedProviderEnv", () => {
           xai: "provider_account",
           anthropic: "provider_account",
           "google-vertex": "api_key",
+          "amazon-bedrock": "api_key",
         },
       })
     ).toEqual({
@@ -203,5 +207,77 @@ describe("google-vertex managed env", () => {
     expect(issue("api_key", { GOOGLE_VERTEX_ADC_MANAGED: "1" })).not.toBeNull();
     expect(issue("provider_account", { GOOGLE_VERTEX_ADC_MANAGED: "1" })).toBeNull();
     expect(issue("provider_account", { GOOGLE_VERTEX_CREDENTIALS_JSON: "{}" })).not.toBeNull();
+  });
+});
+
+describe("amazon-bedrock managed env", () => {
+  const modes = (bedrock: "api_key" | "provider_account" | "legacy_scoped_oauth") =>
+    ({ ...API_KEY_MODES, "amazon-bedrock": bedrock }) as const;
+  const KEYLESS_ENV = { AWS_BEDROCK_REGION: "eu-west-1" };
+
+  it("strips only the Bedrock names from user secrets, keeping generic AWS names", () => {
+    const env = prepareManagedProviderEnv({
+      exposedSecrets: {
+        AWS_BEARER_TOKEN_BEDROCK: "leaked",
+        aws_bedrock_region: "leaked",
+        AWS_BEDROCK_DEFAULT_CREDENTIALS_MANAGED: "1",
+        AWS_REGION: "mine",
+        AWS_ACCESS_KEY_ID: "mine",
+        AWS_PROFILE: "mine",
+      },
+      brokerSecrets: {},
+      providerAuthModes: modes("api_key"),
+    });
+    expect(env).toEqual({ AWS_REGION: "mine", AWS_ACCESS_KEY_ID: "mine", AWS_PROFILE: "mine" });
+  });
+
+  it("folds the region and the marker in provider_account mode, never a key", () => {
+    expect(
+      prepareManagedProviderEnv({
+        exposedSecrets: { AWS_REGION: "mine" },
+        brokerSecrets: {},
+        providerAuthModes: modes("provider_account"),
+        providerAccountEnv: { "amazon-bedrock": KEYLESS_ENV },
+        providerApiKeyEnv: { "amazon-bedrock": { AWS_BEARER_TOKEN_BEDROCK: "ABSK" } },
+      })
+    ).toEqual({
+      AWS_REGION: "mine",
+      ...KEYLESS_ENV,
+      AWS_BEDROCK_DEFAULT_CREDENTIALS_MANAGED: "1",
+    });
+  });
+
+  it("injects the key and region in api_key mode, with no marker", () => {
+    expect(
+      prepareManagedProviderEnv({
+        exposedSecrets: {},
+        brokerSecrets: {},
+        providerAuthModes: modes("api_key"),
+        providerAccountEnv: { "amazon-bedrock": KEYLESS_ENV },
+        providerApiKeyEnv: {
+          "amazon-bedrock": { AWS_BEARER_TOKEN_BEDROCK: "ABSK", AWS_BEDROCK_REGION: "us-west-2" },
+        },
+      })
+    ).toEqual({ AWS_BEARER_TOKEN_BEDROCK: "ABSK", AWS_BEDROCK_REGION: "us-west-2" });
+  });
+
+  it("is not managed in provider_account mode without a configuration", () => {
+    expect(
+      prepareManagedProviderEnv({
+        exposedSecrets: {},
+        brokerSecrets: {},
+        providerAuthModes: modes("provider_account"),
+      })
+    ).toEqual({});
+  });
+
+  it("requires the marker in provider_account mode and the key in api_key mode", () => {
+    const issue = (mode: "api_key" | "provider_account", env: Record<string, string>) =>
+      getProviderAuthenticationError("amazon-bedrock/amazon.nova-pro-v1:0", env, modes(mode));
+    expect(issue("api_key", {})?.provider).toBe("amazon-bedrock");
+    expect(issue("api_key", { AWS_BEARER_TOKEN_BEDROCK: "ABSK" })).toBeNull();
+    expect(issue("api_key", { AWS_BEDROCK_DEFAULT_CREDENTIALS_MANAGED: "1" })).not.toBeNull();
+    expect(issue("provider_account", { AWS_BEDROCK_DEFAULT_CREDENTIALS_MANAGED: "1" })).toBeNull();
+    expect(issue("provider_account", { AWS_BEARER_TOKEN_BEDROCK: "ABSK" })).not.toBeNull();
   });
 });

@@ -725,6 +725,36 @@ export const MODEL_CATALOG = [
     ],
   },
   {
+    category: "Amazon Bedrock",
+    enabledByDefault: false,
+    models: [
+      // Ergo always reasons, so it has no "none" effort. Ids carry the ":" version suffix Bedrock
+      // uses; Nova Pro and Nova Micro have no global inference profile, so they use in-region ids.
+      {
+        id: "amazon-bedrock/global.amazon.ergo-1.0",
+        name: "Amazon Ergo 1.0",
+        description: "Amazon's reasoning model, on Amazon Bedrock",
+        reasoning: { efforts: ["low", "medium", "high", "xhigh", "max"], default: "high" },
+      },
+      {
+        id: "amazon-bedrock/global.amazon.nova-2-lite-v1:0",
+        name: "Amazon Nova 2 Lite",
+        description: "Fast and affordable, on Amazon Bedrock",
+        reasoning: { efforts: ["none", "low", "medium", "high"], default: "medium" },
+      },
+      {
+        id: "amazon-bedrock/amazon.nova-pro-v1:0",
+        name: "Amazon Nova Pro",
+        description: "Balanced multimodal model, on Amazon Bedrock",
+      },
+      {
+        id: "amazon-bedrock/amazon.nova-micro-v1:0",
+        name: "Amazon Nova Micro",
+        description: "Lowest latency and cost, on Amazon Bedrock",
+      },
+    ],
+  },
+  {
     category: "Test",
     enabledByDefault: false,
     hidden: true,

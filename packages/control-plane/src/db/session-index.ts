@@ -232,7 +232,7 @@ function toProviderAuth(row: SessionModelProviderAuthRow): SessionModelProviderA
 }
 
 /**
- * Eager providers must all be present; lazy providers (google-vertex) may be
+ * Eager providers must all be present; lazy providers (google-vertex, amazon-bedrock) may be
  * absent, which means no explicit selection.
  */
 function isCompleteProviderAuth(providerAuth: readonly SessionModelProviderAuthInput[]): boolean {

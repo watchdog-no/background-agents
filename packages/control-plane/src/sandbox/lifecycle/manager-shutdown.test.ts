@@ -54,7 +54,11 @@ describe("final graceful shutdown lifecycle integration", () => {
     return { manager, shutdown, storage, provider, sockets, broadcaster };
   }
 
-  function withSavedState(f: ReturnType<typeof fixture>, kind: "snapshot" | "retained") {
+  function withSavedState(
+    f: ReturnType<typeof fixture>,
+    kind: "snapshot" | "retained",
+    runtimeVersion = COMPATIBLE_RUNTIME_VERSION
+  ) {
     const row = f.storage.getSandbox()!;
     let state: ShutdownRecord = {
       phase: "saved",
@@ -69,7 +73,7 @@ describe("final graceful shutdown lifecycle integration", () => {
         kind,
         provider: f.provider.name,
         artifactId: kind === "snapshot" ? "saved-image" : row.modal_object_id!,
-        runtimeVersion: COMPATIBLE_RUNTIME_VERSION,
+        runtimeVersion,
         savedAtMs: Date.now(),
       },
     };
@@ -316,6 +320,76 @@ describe("final graceful shutdown lifecycle integration", () => {
     expect(f.provider.restoreFromSnapshot).toHaveBeenCalledOnce();
     expect(saved.read()).toMatchObject({ phase: "running", sourceRetired: false });
     expect(f.provider.createSandbox).not.toHaveBeenCalled();
+  });
+
+  describe("restore floor from provider credentials", () => {
+    const bedrockEnv = {
+      AWS_BEARER_TOKEN_BEDROCK: "token",
+      AWS_BEDROCK_REGION: "us-west-2",
+      ANTHROPIC_API_KEY: "k",
+    };
+    const vertexEnv = {
+      GOOGLE_VERTEX_CREDENTIALS_JSON: "{}",
+      GOOGLE_VERTEX_PROJECT: "p",
+      ANTHROPIC_API_KEY: "k",
+    };
+    const BEDROCK_MODEL = "amazon-bedrock/global.amazon.nova-2-lite-v1:0";
+    const VERTEX_MODEL = "google-vertex/claude-sonnet-5-5@default";
+
+    function restored(f: ReturnType<typeof fixture>) {
+      return vi.mocked(f.provider.restoreFromSnapshot!).mock.calls[0][0].userEnvVars;
+    }
+
+    it.each([
+      ["v82-test-runtime", bedrockEnv, ["AWS_BEARER_TOKEN_BEDROCK", "AWS_BEDROCK_REGION"]],
+      ["v81-test-runtime", vertexEnv, ["GOOGLE_VERTEX_CREDENTIALS_JSON", "GOOGLE_VERTEX_PROJECT"]],
+    ])(
+      "restores an anthropic session on %s without the newer provider's env",
+      async (runtime, env, omitted) => {
+        const f = fixture();
+        withSavedState(f, "snapshot", runtime);
+        vi.mocked(f.storage.getUserEnvVars).mockResolvedValue(env);
+
+        await f.manager.spawnSandbox();
+
+        expect(f.provider.restoreFromSnapshot).toHaveBeenCalledOnce();
+        const sent = restored(f);
+        for (const name of omitted) expect(sent).not.toHaveProperty(name);
+        expect(sent).toHaveProperty("ANTHROPIC_API_KEY", "k");
+      }
+    );
+
+    it.each([
+      ["v82-test-runtime", BEDROCK_MODEL, bedrockEnv],
+      ["v81-test-runtime", VERTEX_MODEL, vertexEnv],
+    ])("holds a %s snapshot for a session on %s", async (runtime, model, env) => {
+      const f = fixture(
+        createMockProvider(),
+        createMockSandbox({ status: "stopped" }),
+        createMockSession({ model })
+      );
+      const saved = withSavedState(f, "snapshot", runtime);
+      vi.mocked(f.storage.getUserEnvVars).mockResolvedValue(env);
+
+      await f.manager.spawnSandbox();
+
+      expect(f.provider.restoreFromSnapshot).not.toHaveBeenCalled();
+      expect(f.provider.createSandbox).not.toHaveBeenCalled();
+      expect(saved.read().phase).not.toBe("running");
+    });
+
+    it.each([
+      ["v83-test-runtime", bedrockEnv],
+      ["v82-test-runtime", vertexEnv],
+    ])("keeps the credentials for a %s snapshot", async (runtime, env) => {
+      const f = fixture();
+      withSavedState(f, "snapshot", runtime);
+      vi.mocked(f.storage.getUserEnvVars).mockResolvedValue(env);
+
+      await f.manager.spawnSandbox();
+
+      expect(restored(f)).toEqual(env);
+    });
   });
 
   it("retires an ambiguously resumed retained object before explicitly retrying it", async () => {

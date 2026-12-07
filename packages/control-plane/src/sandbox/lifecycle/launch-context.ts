@@ -143,12 +143,19 @@ export class SandboxLaunchContext {
     scope: ImageBuildScope,
     repositories: SessionRepositoryInfo[],
     harness: HarnessId,
-    modelProvider?: string
+    modelProvider?: string,
+    injectedProviders: Iterable<string> = []
   ): Promise<SelectedImageBuild | null> {
     if (!this.imageBuildLookup || repositories.length === 0) return null;
     try {
       const image = await this.imageBuildLookup.getLatestReady(scope);
-      const result = await evaluateImageBuildForSpawn(image, repositories, harness, modelProvider);
+      const result = await evaluateImageBuildForSpawn(
+        image,
+        repositories,
+        harness,
+        modelProvider,
+        injectedProviders
+      );
       if (result.outcome === "selected") {
         this.getLogger().info("Using prebuilt image", {
           event: "image_build.spawn_selected",

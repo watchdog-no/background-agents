@@ -72,6 +72,8 @@ export const HARNESS_CATALOG = {
       xai: ["api_key", "provider_account"],
       // provider_account is the keyless (Application Default Credentials) configuration.
       "google-vertex": ["api_key", "provider_account"],
+      // provider_account is the keyless (AWS default credential chain) configuration.
+      "amazon-bedrock": ["api_key", "provider_account"],
     },
     resume: "session_id",
     personalMcp: true,

@@ -1299,4 +1299,71 @@ describe("ProviderAccountsSettings", () => {
       });
     });
   });
+
+  describe("Amazon Bedrock", () => {
+    const bedrockAccount = {
+      ...account,
+      id: "e".repeat(32),
+      provider: "amazon-bedrock" as const,
+      displayName: "AWS default credentials",
+      externalAccountId: null,
+      config: { region: "eu-west-1" },
+    };
+
+    function withBedrock(connected: boolean) {
+      providers.push({
+        provider: "amazon-bedrock" as never,
+        displayName: "Amazon Bedrock",
+        subscriptionName: "AWS default credentials",
+      });
+      modelProvidersResult = [
+        ...modelProvidersResult,
+        {
+          id: "amazon-bedrock",
+          subscription: { connected, accounts: connected ? 1 : 0 },
+          apiKey: { configured: false },
+        },
+      ];
+      accountsResult = connected ? [account, bedrockAccount] : [account];
+    }
+    afterEach(() => {
+      const index = providers.findIndex((item) => item.provider === ("amazon-bedrock" as never));
+      if (index >= 0) providers.splice(index, 1);
+    });
+
+    it("offers an API key and the keyless option", () => {
+      withBedrock(false);
+      render(<ProviderAccountsSettings />);
+
+      const card = within(screen.getByRole("region", { name: "Amazon Bedrock" }));
+      expect(card.getByRole("button", { name: "Add Amazon Bedrock API key" })).toBeInTheDocument();
+      expect(card.getByRole("button", { name: "Use AWS default credentials" })).toBeInTheDocument();
+    });
+
+    it("shows a connected keyless account without warnings and edits its region", async () => {
+      withBedrock(true);
+      render(<ProviderAccountsSettings />);
+
+      const card = within(screen.getByRole("region", { name: "Amazon Bedrock" }));
+      expect(card.getByText("AWS default credentials")).toBeInTheDocument();
+      expect(card.queryByText(/cannot be verified|not verifiable|managed outside/i)).toBeNull();
+      expect(card.queryByRole("alert")).toBeNull();
+
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "More actions for AWS default credentials" }),
+        { button: 0, ctrlKey: false }
+      );
+      expect(screen.queryByRole("menuitem", { name: "Verify" })).toBeNull();
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.getByRole("combobox", { name: "AWS region" })).toHaveTextContent("eu-west-1");
+      fireEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => expect(reconnectAccount).toHaveBeenCalled());
+      expect(reconnectAccount).toHaveBeenCalledWith(bedrockAccount.id, {
+        provider: "amazon-bedrock",
+        fields: { region: "eu-west-1" },
+      });
+    });
+  });
 });

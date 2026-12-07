@@ -13,6 +13,13 @@ from urllib.parse import quote
 
 import httpx
 
+from .bedrock_provider import (
+    BEDROCK_PROVIDER_ID,
+    SMALL_MODEL,
+    bedrock_provider_config,
+    bedrock_settings,
+    opencode_model_id,
+)
 from .constants import NOOP_LLM_PORT, OPENCODE_PORT, REPO_MANIFEST_FILE_PATH
 from .git_excludes import install_runtime_git_excludes
 from .harness.tools import OI_TOOL_SERVER_NAME as OI_MCP_SERVER_NAME
@@ -363,7 +370,7 @@ class OpenCodeServer:
 
     def build_config(self, mcp_config: Mapping[str, Any]) -> dict[str, Any]:
         config: dict[str, Any] = {
-            "model": f"{self.provider}/{self.model}",
+            "model": f"{self.provider}/{opencode_model_id(self.provider, self.model)}",
             "permissions": [dict(rule) for rule in PERMISSIONS],
             "mcp": {**mcp_config, OI_MCP_SERVER_NAME: self._oi_mcp_server()},
             # The catalog gives these models no reasoning variants; the
@@ -388,6 +395,13 @@ class OpenCodeServer:
         if vertex:
             # v2 form beside the legacy ``provider``; see ``vertex_provider_config``.
             config["providers"] = {VERTEX_PROVIDER_ID: vertex_provider_config(vertex)}
+        bedrock = bedrock_settings()
+        if bedrock:
+            config.setdefault("providers", {})[BEDROCK_PROVIDER_ID] = bedrock_provider_config(
+                bedrock
+            )
+            if self.provider == BEDROCK_PROVIDER_ID:
+                config["small_model"] = SMALL_MODEL
         memory_file = memory_path(resolve_opencode_global_config_dir())
         if memory_file.is_file() and memory_file.stat().st_size:
             config["instructions"] = [str(memory_file)]

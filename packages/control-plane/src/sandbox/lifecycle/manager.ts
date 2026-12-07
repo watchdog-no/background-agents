@@ -4,6 +4,7 @@ import {
   resolveRuntimeMcpServers,
   type PersonalMcpWithheldCode,
 } from "../../mcp/runtime-config";
+import { floorProvidersInEnv, omitProviderEnv } from "../../image-builds/model";
 import { SANDBOX_RUNTIME_VERSION } from "../runtime-manifest";
 import type { HarnessId } from "@open-inspect/shared/harnesses";
 import type {
@@ -873,7 +874,8 @@ export class SandboxLifecycleManager
             imageScope,
             repositories,
             agent.harness,
-            agent.provider
+            agent.provider,
+            floorProvidersInEnv(userEnvVars)
           )
         : null;
 
@@ -1217,8 +1219,27 @@ export class SandboxLifecycleManager
 
       await this.stopPriorProviderSandbox();
 
-      const userEnvVars = await this.launchContext.getUserEnvVars();
+      const launchEnvVars = await this.launchContext.getUserEnvVars();
       const agent = this.launchContext.resolveAgent(session);
+      // The snapshot's runtime is fixed. A provider newer than it cannot work: for the session's
+      // own model provider, hold (keeping the snapshot); for any other, leave its credentials out
+      // of the env so the old runtime does not hand them to repo hooks.
+      const tooNew = floorProvidersInEnv(launchEnvVars).filter(
+        (provider) => !isSnapshotRuntimeCompatible(snapshotRuntimeVersion, [provider])
+      );
+      if (tooNew.includes(agent.provider)) {
+        throw new Error(
+          `Saved sandbox runtime ${snapshotRuntimeVersion} is too old for ${agent.provider}`
+        );
+      }
+      const userEnvVars = omitProviderEnv(launchEnvVars, tooNew);
+      if (tooNew.length > 0) {
+        this.log.info("Omitted provider credentials the snapshot runtime cannot use", {
+          event: "sandbox.restore_provider_env_omitted",
+          providers: tooNew,
+          snapshot_runtime_version: snapshotRuntimeVersion,
+        });
+      }
 
       const { repositories, fields: repositoryFields } =
         this.launchContext.resolveRepositories(session);

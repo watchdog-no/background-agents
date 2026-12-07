@@ -40,6 +40,8 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
     visibility?: "team" | "workspace" | "private";
     /** Give the parent an explicit google-vertex snapshot row (lazy provider). */
     vertexAuth?: boolean;
+    /** Give the parent an explicit amazon-bedrock snapshot row (lazy provider). */
+    bedrockAuth?: boolean;
   }) {
     const parentName = `parent-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const store = new SessionIndexStore(env.DB);
@@ -66,6 +68,15 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
         { provider: "openai", authMode: "legacy_scoped_oauth", selectionSource: "legacy_fallback" },
         { provider: "xai", authMode: "legacy_scoped_oauth", selectionSource: "legacy_fallback" },
         { provider: "anthropic", authMode: "api_key", selectionSource: "api_key_fallback" },
+        ...(opts?.bedrockAuth
+          ? [
+              {
+                provider: "amazon-bedrock" as const,
+                authMode: "api_key" as const,
+                selectionSource: "explicit",
+              },
+            ]
+          : []),
         ...(opts?.vertexAuth
           ? [
               {
@@ -584,6 +595,36 @@ describe("POST /sessions/:parentId/children — spawn child", () => {
       expect(res.status).toBe(201);
       const { sessionId } = await res.json<{ sessionId: string }>();
       const row = await store.getProviderAuthForProvider(sessionId, "google-vertex");
+      if (expected === null) {
+        expect(row).toBeNull();
+      } else {
+        expect(row).toMatchObject({ ...expected, inheritedFromSessionId: parentName });
+      }
+      // The eager providers are always inherited.
+      await expect(store.getCompleteProviderAuth(sessionId)).resolves.toHaveLength(
+        expected === null ? 3 : 4
+      );
+    }
+  );
+
+  it.each([
+    { bedrockAuth: false, expected: null },
+    {
+      bedrockAuth: true,
+      expected: { authMode: "api_key", selectionSource: "explicit" },
+    },
+  ])(
+    "inherits a lazy amazon-bedrock row only when the parent has one (bedrockAuth=$bedrockAuth)",
+    async ({ bedrockAuth, expected }) => {
+      const { parentName, sandboxToken, store } = await setupParent({ bedrockAuth });
+      const res = await SELF.fetch(`https://test.local/sessions/${parentName}/children`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sandboxToken}` },
+        body: JSON.stringify({ title: "Child", prompt: "Inherit provider auth" }),
+      });
+      expect(res.status).toBe(201);
+      const { sessionId } = await res.json<{ sessionId: string }>();
+      const row = await store.getProviderAuthForProvider(sessionId, "amazon-bedrock");
       if (expected === null) {
         expect(row).toBeNull();
       } else {

@@ -1,5 +1,5 @@
 import type { SubscriptionProviderId } from "@open-inspect/shared/types/provider-accounts";
-import { AnthropicIcon, GoogleIcon, GrokIcon, OpenAIIcon } from "@/components/ui/icons";
+import { AnthropicIcon, AwsIcon, GoogleIcon, GrokIcon, OpenAIIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 
 const SUBSCRIPTION_PROVIDER_ICONS = {
@@ -7,6 +7,7 @@ const SUBSCRIPTION_PROVIDER_ICONS = {
   xai: GrokIcon,
   anthropic: AnthropicIcon,
   "google-vertex": GoogleIcon,
+  "amazon-bedrock": AwsIcon,
 } as const satisfies Record<SubscriptionProviderId, unknown>;
 
 export function SubscriptionProviderIcon({

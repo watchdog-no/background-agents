@@ -19,6 +19,20 @@ describe("parseInlinePromptFlags", () => {
     });
   });
 
+  it("keeps ':' and '.' inside Bedrock model ids in both flag forms", () => {
+    const id = "amazon-bedrock/global.amazon.nova-2-lite-v1:0";
+    expect(parseInlinePromptFlags(`!model:${id} !reasoning:none fix it`)).toEqual({
+      ok: true,
+      text: "fix it",
+      options: { model: id, reasoningEffort: "none" },
+    });
+    expect(parseInlinePromptFlags(`!model ${id} fix it`)).toEqual({
+      ok: true,
+      text: "fix it",
+      options: { model: id },
+    });
+  });
+
   it("only treats a contiguous leading prefix as flags", () => {
     expect(parseInlinePromptFlags("fix docs mentioning !model openai/gpt-5.6-sol")).toEqual({
       ok: true,

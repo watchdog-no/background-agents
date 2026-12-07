@@ -451,3 +451,71 @@ describe("classificationModel in integration settings", () => {
     expect(await response.json()).toHaveProperty("status.configured", false);
   });
 });
+
+describe("Amazon Bedrock classification model", () => {
+  beforeEach(cleanD1Tables);
+
+  const MODEL = "amazon-bedrock/global.amazon.nova-2-lite-v1:0";
+  const KEY = "ABSKQmVkcm9ja0FQSUtleS1zZWNyZXQ=";
+
+  it("refuses a Bedrock model while the provider is not connected", async () => {
+    const response = await putSettings("slack", { defaults: { classificationModel: MODEL } });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: "provider_not_connected",
+      error: expect.stringContaining("needs an API key for Amazon Bedrock"),
+    });
+  });
+
+  it("refuses keyless AWS default credentials alone", async () => {
+    await new ModelProviderAccountStore(env.DB).create({
+      id: SUBSCRIPTION_ID,
+      provider: "amazon-bedrock",
+      displayName: "AWS default",
+      now: 10,
+    });
+    const response = await putSettings("linear", { defaults: { classificationModel: MODEL } });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: expect.stringContaining("keyless access can't be used for classification"),
+      code: "provider_not_connected",
+    });
+  });
+
+  it("saves and reads back a model id containing ':' once a key is connected", async () => {
+    await connectProviderApiKey("amazon-bedrock", { apiKey: KEY, region: "eu-west-1" });
+    for (const integration of ["slack", "linear"] as const) {
+      expect(
+        (await putSettings(integration, { defaults: { classificationModel: MODEL } })).status
+      ).toBe(200);
+      const settings = (await getSettings(integration)) as {
+        settings: { defaults: { classificationModel: string } };
+      };
+      expect(settings.settings.defaults.classificationModel).toBe(MODEL);
+    }
+  });
+
+  it("refuses an unknown Bedrock model id", async () => {
+    await connectProviderApiKey("amazon-bedrock", { apiKey: KEY, region: "us-east-1" });
+    const response = await putSettings("slack", {
+      defaults: { classificationModel: "amazon-bedrock/amazon.nova-pro-v9:0" },
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "classification_model_unsupported" });
+  });
+
+  it("reports a stored Bedrock model whose key was removed as not connected on classify", async () => {
+    await connectProviderApiKey("amazon-bedrock", { apiKey: KEY, region: "us-east-1" });
+    await putSettings("slack", { defaults: { classificationModel: MODEL } });
+    await cleanD1TablesWithoutProviders();
+    await new IntegrationSettingsStore(env.DB).setGlobal("slack", {
+      defaults: { classificationModel: MODEL },
+    });
+    const response = await classify("slack", { prompt: "p" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "provider_not_connected",
+      provider: "amazon-bedrock",
+    });
+  });
+});

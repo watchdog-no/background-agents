@@ -36,7 +36,14 @@ function clientsReturning(output: unknown) {
   const openai = vi.fn<ClassifierClient>(async () => output);
   const noop = vi.fn<ClassifierClient>(async () => output);
   const googleVertex = vi.fn<ClassifierClient>(async () => output);
-  return { anthropic, openai, noop, "google-vertex": googleVertex };
+  const amazonBedrock = vi.fn<ClassifierClient>(async () => output);
+  return {
+    anthropic,
+    openai,
+    noop,
+    "google-vertex": googleVertex,
+    "amazon-bedrock": amazonBedrock,
+  };
 }
 
 function deps(clients = clientsReturning(OUTPUT)): ClassifyDeps & {
@@ -418,6 +425,95 @@ describe("classifyForIntegration", () => {
       expect(await classifyForIntegration(deps(), "slack", "p")).toMatchObject({
         code: "provider_selection_unavailable",
         error: expect.stringContaining("Google Vertex AI service account this integration"),
+      });
+    });
+  });
+  describe("amazon-bedrock", () => {
+    const MODEL = "amazon-bedrock/global.amazon.nova-2-lite-v1:0";
+    const CONNECTED = [{ id: "amazon-bedrock", apiKey: true, subscription: false }];
+
+    function storeBedrockKey(
+      fields: Record<string, unknown> = { apiKey: "ABSKx", region: "eu-west-1" }
+    ) {
+      mocks.readProviderApiKey.mockResolvedValue({
+        id: "bedrock-key",
+        displayName: "API key",
+        fields,
+        provider: "amazon-bedrock",
+      });
+    }
+
+    it("hands the client the stored fields and the model id with its ':'", async () => {
+      settings({ classificationModel: MODEL });
+      mocks.getProviderConnections.mockResolvedValue(CONNECTED);
+      storeBedrockKey();
+      const d = deps();
+      const result = await classifyForIntegration(d, "linear", "prompt");
+      expect(result).toMatchObject({ ok: true, provider: "amazon-bedrock" });
+      expect(d.clients["amazon-bedrock"]).toHaveBeenCalledWith({
+        integration: "linear",
+        model: "global.amazon.nova-2-lite-v1:0",
+        credential: { fields: { apiKey: "ABSKx", region: "eu-west-1" } },
+        prompt: "prompt",
+        tool: expect.objectContaining({ name: "classify_repository" }),
+      });
+    });
+
+    it("rejects a stored key without a region, which the schema requires", async () => {
+      settings({ classificationModel: MODEL });
+      mocks.getProviderConnections.mockResolvedValue(CONNECTED);
+      storeBedrockKey({ apiKey: "ABSKx" });
+      expect(await classifyForIntegration(deps(), "linear", "p")).toMatchObject({
+        ok: false,
+        status: 503,
+      });
+    });
+
+    it("never classifies with keyless-only Bedrock", async () => {
+      settings({ classificationModel: MODEL });
+      mocks.getProviderConnections.mockResolvedValue([
+        { id: "amazon-bedrock", apiKey: false, subscription: true },
+      ]);
+      const d = deps();
+      expect(await classifyForIntegration(d, "slack", "prompt")).toMatchObject({
+        ok: false,
+        status: 409,
+        code: "provider_not_connected",
+        provider: "amazon-bedrock",
+        error: expect.stringContaining("keyless access can't be used for classification"),
+      });
+      expect(d.clients["amazon-bedrock"]).not.toHaveBeenCalled();
+    });
+
+    it("words provider rejection and a missing or invalid model", async () => {
+      settings({ classificationModel: MODEL });
+      mocks.getProviderConnections.mockResolvedValue(CONNECTED);
+      storeBedrockKey();
+      const rejected = deps();
+      rejected.clients["amazon-bedrock"].mockRejectedValue(
+        new ClassificationUpstreamError("x", "http_status", 403)
+      );
+      expect(await classifyForIntegration(rejected, "slack", "p")).toMatchObject({
+        code: "provider_auth_failed",
+        error: expect.stringContaining("Amazon Bedrock rejected the API key (HTTP 403)"),
+      });
+      for (const error of [
+        new ClassificationUpstreamError("x", "http_status", 404),
+        new ClassificationUpstreamError("x", "model_unavailable", 400),
+        new ClassificationUpstreamError("x", "model_unavailable", 403),
+      ]) {
+        const missing = deps();
+        missing.clients["amazon-bedrock"].mockRejectedValue(error);
+        expect(await classifyForIntegration(missing, "slack", "p")).toMatchObject({
+          code: "classification_model_unavailable",
+        });
+      }
+      const throttled = deps();
+      throttled.clients["amazon-bedrock"].mockRejectedValue(
+        new ClassificationUpstreamError("x", "http_status", 429)
+      );
+      expect(await classifyForIntegration(throttled, "slack", "p")).toMatchObject({
+        code: "classification_failed",
       });
     });
   });

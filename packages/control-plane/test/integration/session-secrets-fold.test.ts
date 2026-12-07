@@ -27,11 +27,15 @@ async function storeProviderKeys(keys: Partial<Record<"openai" | "xai", string>>
 
 async function initSessionWithProviderAuth(
   overrides: Parameters<typeof initNamedSession>[1] = {},
-  modes: Record<"openai" | "xai" | "anthropic" | "google-vertex", SessionProviderAuthMode> = {
+  modes: Record<
+    "openai" | "xai" | "anthropic" | "google-vertex" | "amazon-bedrock",
+    SessionProviderAuthMode
+  > = {
     openai: "legacy_scoped_oauth",
     xai: "legacy_scoped_oauth",
     anthropic: "api_key",
     "google-vertex": "api_key",
+    "amazon-bedrock": "api_key",
   }
 ) {
   const sessionName = `provider-auth-env-${Date.now()}-${crypto.randomUUID()}`;
@@ -40,6 +44,7 @@ async function initSessionWithProviderAuth(
     xai: "2".repeat(32),
     anthropic: "3".repeat(32),
     "google-vertex": "4".repeat(32),
+    "amazon-bedrock": "5".repeat(32),
   } as const;
   const accounts = new ModelProviderAccountStore(env.DB);
   for (const provider of ["openai", "xai", "anthropic"] as const) {
@@ -51,7 +56,9 @@ async function initSessionWithProviderAuth(
       });
     }
   }
-  const providerAuth = (["openai", "xai", "anthropic", "google-vertex"] as const).map((provider) =>
+  const providerAuth = (
+    ["openai", "xai", "anthropic", "google-vertex", "amazon-bedrock"] as const
+  ).map((provider) =>
     modes[provider] === "provider_account"
       ? {
           provider,
@@ -123,6 +130,7 @@ describe("getUserEnvVars session-target fold", () => {
       xai: "provider_account",
       anthropic: "api_key",
       "google-vertex": "api_key",
+      "amazon-bedrock": "api_key",
     });
 
     await expect(getUserEnvVars(stub)).resolves.toEqual({
@@ -138,6 +146,7 @@ describe("getUserEnvVars session-target fold", () => {
         xai: "api_key",
         anthropic: "api_key",
         "google-vertex": "api_key",
+        "amazon-bedrock": "api_key",
       } as const,
       expected: {
         OPENAI_OAUTH_MANAGED: "1",
@@ -150,6 +159,7 @@ describe("getUserEnvVars session-target fold", () => {
         xai: "provider_account",
         anthropic: "api_key",
         "google-vertex": "api_key",
+        "amazon-bedrock": "api_key",
       } as const,
       expected: {
         OPENAI_API_KEY: "openai-key",
@@ -226,6 +236,78 @@ describe("getUserEnvVars session-target fold", () => {
       const { stub } = await sessionBoundTo(second);
       await deleteProviderApiKey(db, cfEnv, "openai", second);
       expect((await getUserEnvVars(stub)) ?? {}).toEqual({});
+    });
+  });
+
+  describe("amazon-bedrock credentials", () => {
+    const KEY_VALUE = "ABSKQmVkcm9ja0FQSUtleS1zZWNyZXQ=";
+
+    function bedrockSession(withRow: boolean) {
+      return initNamedSession(`bedrock-${crypto.randomUUID()}`, {
+        providerAuth: [
+          { provider: "anthropic", authMode: "api_key", selectionSource: "explicit" },
+          { provider: "openai", authMode: "api_key", selectionSource: "explicit" },
+          { provider: "xai", authMode: "api_key", selectionSource: "explicit" },
+          ...(withRow
+            ? [
+                {
+                  provider: "amazon-bedrock" as const,
+                  authMode: "api_key" as const,
+                  selectionSource: "explicit",
+                },
+              ]
+            : []),
+        ],
+      });
+    }
+
+    async function storeBedrockKey(fields: Record<string, string>) {
+      await createProviderApiKey(
+        sqlDatabase(env.DB),
+        createCloudflareEnv(env),
+        "amazon-bedrock",
+        fields,
+        { userId: null }
+      );
+    }
+
+    it.each([true, false])(
+      "injects the bearer key and the app-owned region (explicit row: %s)",
+      async (withRow) => {
+        await storeBedrockKey({ apiKey: KEY_VALUE, region: "eu-west-1" });
+        const { stub } = await bedrockSession(withRow);
+        await expect(getUserEnvVars(stub)).resolves.toEqual({
+          AWS_BEARER_TOKEN_BEDROCK: KEY_VALUE,
+          AWS_BEDROCK_REGION: "eu-west-1",
+        });
+      }
+    );
+
+    it("injects the stored region, and nothing without a stored key", async () => {
+      const { stub } = await bedrockSession(false);
+      expect((await getUserEnvVars(stub)) ?? {}).toEqual({});
+      await storeBedrockKey({ apiKey: KEY_VALUE, region: "us-east-1" });
+      await expect(getUserEnvVars(stub)).resolves.toEqual({
+        AWS_BEARER_TOKEN_BEDROCK: KEY_VALUE,
+        AWS_BEDROCK_REGION: "us-east-1",
+      });
+    });
+
+    it("keeps generic AWS_* secrets for the repository and never lets a secret shadow Bedrock", async () => {
+      await new GlobalSecretsStore(env.DB, KEY()).setSecrets({
+        AWS_REGION: "mine",
+        AWS_ACCESS_KEY_ID: "mine",
+        AWS_PROFILE: "mine",
+      });
+      await storeBedrockKey({ apiKey: KEY_VALUE, region: "us-west-2" });
+      const { stub } = await bedrockSession(false);
+      await expect(getUserEnvVars(stub)).resolves.toEqual({
+        AWS_REGION: "mine",
+        AWS_ACCESS_KEY_ID: "mine",
+        AWS_PROFILE: "mine",
+        AWS_BEARER_TOKEN_BEDROCK: KEY_VALUE,
+        AWS_BEDROCK_REGION: "us-west-2",
+      });
     });
   });
 

@@ -615,3 +615,126 @@ describe("keyless Google Vertex AI account (application default credentials)", (
     expect(set.status).toBe(200);
   });
 });
+
+describe("keyless Amazon Bedrock account (AWS default credentials)", () => {
+  beforeEach(cleanD1TablesWithoutProviders);
+  afterEach(cleanD1TablesWithoutProviders);
+
+  async function connect(fields: Record<string, unknown> = { region: "eu-west-1" }) {
+    return managementFetch("/model-provider-accounts", {
+      method: "POST",
+      body: { provider: "amazon-bedrock", displayName: "AWS default", fields },
+    });
+  }
+
+  it("saves the region directly, with no OAuth, and returns it for editing", async () => {
+    const created = await connect();
+    expect(created.status).toBe(201);
+    expectPrivateNoStore(created);
+    const body = await created.json<{ account: { id: string; config: unknown } }>();
+    expect(body.account).toMatchObject({
+      provider: "amazon-bedrock",
+      status: "active",
+      config: { region: "eu-west-1" },
+    });
+    const list = await managementFetch("/model-provider-accounts?provider=amazon-bedrock");
+    await expect(list.json()).resolves.toMatchObject({
+      accounts: [{ id: body.account.id, config: { region: "eu-west-1" } }],
+    });
+    await expect(
+      managementFetch("/model-provider-account-defaults").then((r) => r.json())
+    ).resolves.toMatchObject({
+      defaults: [{ provider: "amazon-bedrock", providerAccountId: body.account.id }],
+    });
+  });
+
+  it("rejects a connection with no region", async () => {
+    expect((await connect({})).status).toBe(400);
+  });
+
+  it("rejects a region outside the supported list", async () => {
+    expect((await connect({ region: "xx-fake-1" })).status).toBe(400);
+  });
+
+  it("counts as a connected subscription, not as an API key", async () => {
+    await connect();
+    const statuses = await managementFetch("/model-providers").then((r) =>
+      r.json<{ providers: Array<{ id: string; subscription: unknown; apiKey: unknown }> }>()
+    );
+    const bedrock = statuses.providers.find((p) => p.id === "amazon-bedrock");
+    expect(bedrock?.subscription).toEqual({ connected: true, accounts: 1 });
+    expect(bedrock?.apiKey).toMatchObject({ configured: false });
+  });
+
+  it("stores the region encrypted, and nothing secret", async () => {
+    const { account } = await (await connect()).json<{ account: { id: string } }>();
+    const row = await env.DB.prepare(
+      "SELECT encrypted_payload FROM model_provider_account_credentials WHERE provider_account_id = ?"
+    )
+      .bind(account.id)
+      .first<{ encrypted_payload: string }>();
+    expect(row?.encrypted_payload).not.toContain("eu-west-1");
+    const state = await new ProviderCredentialStore(
+      env.DB,
+      env.PROVIDER_ACCOUNTS_ENCRYPTION_KEY!
+    ).readCredentialState(account.id, "amazon-bedrock");
+    expect(state?.payload).toEqual({
+      kind: "aws_default_credentials",
+      fields: { region: "eu-west-1" },
+    });
+    expect(state?.accessTokenExpiresAt).toBeNull();
+  });
+
+  it("replaces the region on reconnect and rejects verification", async () => {
+    const { account } = await (await connect()).json<{ account: { id: string } }>();
+    const edited = await managementFetch(`/model-provider-accounts/${account.id}/reconnect`, {
+      method: "POST",
+      body: { provider: "amazon-bedrock", fields: { region: "us-west-2" } },
+    });
+    expect(edited.status).toBe(200);
+    await expect(edited.json()).resolves.toMatchObject({
+      account: { config: { region: "us-west-2" } },
+    });
+    const verify = await managementFetch(`/model-provider-accounts/${account.id}/verify`, {
+      method: "POST",
+    });
+    expect(verify.status).toBe(409);
+  });
+
+  it("rejects a secret field, an unknown field and an unsafe region", async () => {
+    expect((await connect({ apiKey: "ABSKx" })).status).toBe(400);
+    expect((await connect({ region: "us-east-1", profile: "x" })).status).toBe(400);
+    expect((await connect({ region: "evil.com/x" })).status).toBe(400);
+  });
+
+  it("delivers no credential to the sandbox on either runtime route", async () => {
+    const { account } = await (await connect()).json<{ account: { id: string } }>();
+    const sessionName = `keyless-bedrock-${Date.now()}`;
+    const { stub } = await initNamedSession(sessionName, {
+      providerAuth: [
+        { provider: "openai", authMode: "api_key", selectionSource: "explicit" },
+        { provider: "xai", authMode: "api_key", selectionSource: "explicit" },
+        { provider: "anthropic", authMode: "api_key", selectionSource: "explicit" },
+        {
+          provider: "amazon-bedrock",
+          authMode: "provider_account",
+          providerAccountId: account.id,
+          selectionSource: "explicit",
+        },
+      ],
+    });
+    await seedSandboxAuth(stub, { authToken: "keyless-token", sandboxId: "sandbox-keyless" });
+    for (const route of ["access-token", "runtime-credential"]) {
+      const response = await SELF.fetch(
+        `https://test.local/sessions/${sessionName}/provider-auth/amazon-bedrock/${route}`,
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer keyless-token", "X-Sandbox-ID": "sandbox-keyless" },
+        }
+      );
+      expect(response.status).toBe(409);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(await response.text()).toContain("keyless");
+    }
+  });
+});

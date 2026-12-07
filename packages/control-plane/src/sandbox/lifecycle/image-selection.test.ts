@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { floorProvidersInEnv } from "../../image-builds/model";
 import { evaluateImageBuildForSpawn, type ImageBuildSpawnRow } from "./image-selection";
 import { computeRepositoriesFingerprint } from "../../image-builds/fingerprint";
 import { COMPATIBLE_RUNTIME_VERSION } from "../../image-builds/test-helpers";
@@ -83,5 +84,76 @@ describe("evaluateImageBuildForSpawn", () => {
         await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "google-vertex")
       ).toMatchObject({ outcome: "selected" });
     });
+  });
+});
+
+describe("amazon-bedrock floor", () => {
+  it("misses a generation-82 image for an amazon-bedrock session only", async () => {
+    const image = await readyImage({ runtime_version: "v82-google-vertex" });
+    expect(
+      await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "amazon-bedrock")
+    ).toEqual({ outcome: "miss", reason: "runtime_below_floor", imageBuildId: "imgb-1" });
+    expect(
+      await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "google-vertex")
+    ).toMatchObject({ outcome: "selected" });
+  });
+
+  it("accepts a generation-83 image", async () => {
+    const image = await readyImage({ runtime_version: "v83-amazon-bedrock" });
+    expect(
+      await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "amazon-bedrock")
+    ).toMatchObject({ outcome: "selected" });
+  });
+});
+
+describe("floor from injected provider credentials", () => {
+  const bedrockEnv = { AWS_BEARER_TOKEN_BEDROCK: "token" };
+  const vertexEnv = { GOOGLE_VERTEX_CREDENTIALS_JSON: "{}" };
+
+  it("derives providers from the catalog env names", () => {
+    expect(floorProvidersInEnv(bedrockEnv)).toEqual(["amazon-bedrock"]);
+    expect(floorProvidersInEnv(vertexEnv)).toEqual(["google-vertex"]);
+    expect(floorProvidersInEnv({ GOOGLE_VERTEX_PROJECT: "p" })).toEqual(["google-vertex"]);
+    expect(floorProvidersInEnv({ ANTHROPIC_API_KEY: "k" })).toEqual([]);
+    expect(floorProvidersInEnv(undefined)).toEqual([]);
+  });
+
+  it("falls back for an anthropic session holding a Bedrock key on a gen-82 image", async () => {
+    const image = await readyImage({ runtime_version: "v82-google-vertex" });
+    expect(
+      await evaluateImageBuildForSpawn(
+        image,
+        SESSION_REPOSITORIES,
+        "opencode",
+        "anthropic",
+        floorProvidersInEnv(bedrockEnv)
+      )
+    ).toEqual({ outcome: "miss", reason: "runtime_below_floor", imageBuildId: "imgb-1" });
+  });
+
+  it("keeps the gen-82 image without Bedrock credentials", async () => {
+    const image = await readyImage({ runtime_version: "v82-google-vertex" });
+    expect(
+      await evaluateImageBuildForSpawn(
+        image,
+        SESSION_REPOSITORIES,
+        "opencode",
+        "anthropic",
+        floorProvidersInEnv({ ANTHROPIC_API_KEY: "k" })
+      )
+    ).toMatchObject({ outcome: "selected" });
+  });
+
+  it("falls back for a Vertex credential on a gen-81 image", async () => {
+    const image = await readyImage({ runtime_version: "v81-pre-vertex" });
+    expect(
+      await evaluateImageBuildForSpawn(
+        image,
+        SESSION_REPOSITORIES,
+        "opencode",
+        "anthropic",
+        floorProvidersInEnv(vertexEnv)
+      )
+    ).toEqual({ outcome: "miss", reason: "runtime_below_floor", imageBuildId: "imgb-1" });
   });
 });

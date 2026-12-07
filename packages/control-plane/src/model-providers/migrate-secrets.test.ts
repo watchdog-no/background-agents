@@ -147,3 +147,43 @@ describe("google-vertex migration", () => {
     ]);
   });
 });
+
+describe("amazon-bedrock migration", () => {
+  it("migrates a well-formed key with its region", () => {
+    const plan = planProviderSecretMigration([
+      g("AWS_BEARER_TOKEN_BEDROCK", "ABSKabc123"),
+      g("AWS_BEDROCK_REGION", "eu-west-1"),
+    ]);
+    expect(plan.skipped).toEqual([]);
+    expect(plan.migrate).toHaveLength(1);
+    expect(plan.migrate[0].provider).toBe("amazon-bedrock");
+    expect(plan.migrate[0].fields).toEqual({ apiKey: "ABSKabc123", region: "eu-west-1" });
+  });
+
+  it("skips a key without a region, which is required", () => {
+    const plan = planProviderSecretMigration([
+      g("AWS_BEARER_TOKEN_BEDROCK", "bedrock-api-key-abc"),
+    ]);
+    expect(plan.migrate).toEqual([]);
+    expect(plan.skipped).toEqual([{ provider: "amazon-bedrock", reason: "incomplete" }]);
+  });
+
+  it("skips a key with whitespace or a bad region and leaves the secrets untouched", () => {
+    for (const secrets of [
+      [g("AWS_BEARER_TOKEN_BEDROCK", "not a key"), g("AWS_BEDROCK_REGION", "us-east-1")],
+      [g("AWS_BEARER_TOKEN_BEDROCK", "ABSK\u200bkey"), g("AWS_BEDROCK_REGION", "us-east-1")],
+      [g("AWS_BEARER_TOKEN_BEDROCK", "ABSKabc"), g("AWS_BEDROCK_REGION", "evil.com/x")],
+      [g("AWS_BEARER_TOKEN_BEDROCK", "ABSKabc"), g("AWS_BEDROCK_REGION", "mars-north-1")],
+    ]) {
+      const plan = planProviderSecretMigration(secrets);
+      expect(plan.migrate).toEqual([]);
+      expect(plan.skipped).toEqual([{ provider: "amazon-bedrock", reason: "invalid" }]);
+      expect(selectDeletions(plan, new Set(["amazon-bedrock"])).deletions).toEqual([]);
+    }
+  });
+
+  it("is incomplete without a key", () => {
+    const plan = planProviderSecretMigration([g("AWS_BEDROCK_REGION", "us-east-1")]);
+    expect(plan.skipped).toEqual([{ provider: "amazon-bedrock", reason: "incomplete" }]);
+  });
+});

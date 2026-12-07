@@ -54,6 +54,16 @@ describe("classificationModelOptions", () => {
     ).toEqual([]);
   });
 
+  it("offers Bedrock models only when an API key is stored, never for default credentials", () => {
+    const withKey = modelIds(
+      classificationModelOptions([{ id: "amazon-bedrock", apiKey: true, subscription: false }])
+    );
+    expect(withKey).toContain("amazon-bedrock/global.amazon.nova-2-lite-v1:0");
+    expect(
+      classificationModelOptions([{ id: "amazon-bedrock", apiKey: false, subscription: true }])
+    ).toEqual([]);
+  });
+
   it("offers only providers connected by API key, noop included when listed", () => {
     const ids = modelIds(
       classificationModelOptions([

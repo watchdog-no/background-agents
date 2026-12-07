@@ -1,9 +1,9 @@
 {
-  "runtimeVersion": "v82-google-vertex",
-  "generation": 82,
+  "runtimeVersion": "v83-amazon-bedrock",
+  "generation": 83,
   "minimumCompatibleGeneration": 62,
   "minimumPreservationGeneration": 71,
-  "minimumRebuildGeneration": 82,
+  "minimumRebuildGeneration": 83,
   "harnessMinimumGeneration": {
     "claude": 76,
     "opencode": 76,

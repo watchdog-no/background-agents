@@ -33,6 +33,25 @@ describe("applyInlineModelOverrides", () => {
     });
   });
 
+  it("accepts a Bedrock model id containing ':' and '.' from the inline flag", () => {
+    const parsed = parseInlinePromptFlags("!model:amazon-bedrock/amazon.nova-pro-v1:0 review this");
+    expect(parsed).toMatchObject({
+      ok: true,
+      options: { model: "amazon-bedrock/amazon.nova-pro-v1:0" },
+    });
+    expect(
+      applyInlineModelOverrides(
+        { model: "amazon-bedrock/amazon.nova-pro-v1:0" },
+        defaults,
+        ["amazon-bedrock/amazon.nova-pro-v1:0"],
+        harness
+      )
+    ).toEqual({
+      ok: true,
+      selection: { model: "amazon-bedrock/amazon.nova-pro-v1:0", reasoningEffort: null },
+    });
+  });
+
   it("normalizes bare model ids and keeps a compatible configured effort", () => {
     expect(
       applyInlineModelOverrides({ model: "gpt-5.6-sol" }, defaults, enabledModels, harness)

@@ -13,6 +13,7 @@ import type { SandboxStatus, SpawnSource } from "@open-inspect/shared/types/sess
 import {
   MIN_COMPATIBLE_RUNTIME_VERSION,
   parseRuntimeVersionNumber,
+  providerRuntimeFloor,
 } from "../../image-builds/model";
 
 // ==================== Dead-Sandbox Policy ====================
@@ -271,11 +272,20 @@ export const DEFAULT_SPAWN_CONFIG: SpawnConfig = {
  * never recorded (taken before this column existed) or does not parse is
  * treated as below the floor. Incompatibility blocks execution, not retention:
  * keep the snapshot for operator recovery instead of substituting a clean tree.
+ *
+ * `injectedProviders` (see floorProvidersInEnv) raise the floor to theirs: an older runtime would
+ * leave that provider's credentials in the environment of repo hooks.
  */
-export function isSnapshotRuntimeCompatible(snapshotRuntimeVersion: string | null): boolean {
+export function isSnapshotRuntimeCompatible(
+  snapshotRuntimeVersion: string | null,
+  injectedProviders: Iterable<string> = []
+): boolean {
   if (!snapshotRuntimeVersion) return false;
   const version = parseRuntimeVersionNumber(snapshotRuntimeVersion);
-  return version !== null && version >= MIN_COMPATIBLE_RUNTIME_VERSION;
+  return (
+    version !== null &&
+    version >= Math.max(MIN_COMPATIBLE_RUNTIME_VERSION, providerRuntimeFloor(injectedProviders))
+  );
 }
 
 /**

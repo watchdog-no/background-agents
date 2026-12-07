@@ -52,3 +52,31 @@ describe("credentialFieldsToEnv", () => {
     });
   });
 });
+
+describe("credentialFieldsToEnv: Amazon Bedrock", () => {
+  const bedrock = getModelProvider("amazon-bedrock")!;
+
+  it("injects the bearer key and the app-owned region name, nothing generic", () => {
+    const env = credentialFieldsToEnv(bedrock.apiKey!.fields, {
+      apiKey: "ABSKxyz",
+      region: "eu-west-1",
+    });
+    expect(env).toEqual({ AWS_BEARER_TOKEN_BEDROCK: "ABSKxyz", AWS_BEDROCK_REGION: "eu-west-1" });
+    expect(
+      Object.keys(env).filter((name) => /^AWS_(REGION|ACCESS|SECRET|SESSION|PROFILE)/.test(name))
+    ).toEqual([]);
+  });
+
+  it("defaults an unset region and gives keyless mode the region only", () => {
+    expect(credentialFieldsToEnv(bedrock.apiKey!.fields, { apiKey: "ABSKxyz" })).toEqual({
+      AWS_BEARER_TOKEN_BEDROCK: "ABSKxyz",
+      AWS_BEDROCK_REGION: "us-east-1",
+    });
+    expect(credentialFieldsToEnv(bedrock.subscription!.fields!, {})).toEqual({
+      AWS_BEDROCK_REGION: "us-east-1",
+    });
+    expect(credentialFieldsToEnv(bedrock.subscription!.fields!, { region: "us-west-2" })).toEqual({
+      AWS_BEDROCK_REGION: "us-west-2",
+    });
+  });
+});

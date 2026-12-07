@@ -98,6 +98,19 @@ describe("ProviderApiKeyDialog", () => {
     expect(screen.queryByText(/API key/)).toBeNull();
   });
 
+  it("renders the Amazon Bedrock API key form with the region select", () => {
+    const bedrock = getModelProvider("amazon-bedrock") as ModelProviderDefinition;
+    render(
+      <ProviderApiKeyDialog provider={bedrock} status={null} onClose={onClose} onSaved={onSaved} />
+    );
+
+    expect(
+      screen.getByRole("dialog", { name: "Connect Amazon Bedrock API key" })
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Bedrock API key")).toHaveAttribute("type", "password");
+    expect(screen.getByRole("combobox", { name: "AWS region" })).toHaveTextContent("us-east-1");
+  });
+
   it("still reads API key for other providers", () => {
     renderDialog();
     expect(screen.getByRole("dialog", { name: "Connect Noop (test) API key" })).toBeInTheDocument();

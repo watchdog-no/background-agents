@@ -1,5 +1,11 @@
 {
   "title": "Models and agent harnesses",
   "defaultOpen": false,
-  "pages": ["choosing-a-model", "agent-harnesses", "provider-accounts", "google-vertex"]
+  "pages": [
+    "choosing-a-model",
+    "agent-harnesses",
+    "provider-accounts",
+    "google-vertex",
+    "amazon-bedrock"
+  ]
 }

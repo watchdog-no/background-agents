@@ -321,3 +321,48 @@ describe("legacy OAuth secrets in the provider secret migration", () => {
     });
   });
 });
+
+describe("amazon-bedrock secret migration", () => {
+  beforeEach(cleanD1TablesWithoutProviders);
+
+  const KEY = "ABSKQmVkcm9ja0FQSUtleS1zZWNyZXQ=";
+
+  it("moves the bearer key and region into the provider store and removes the originals", async () => {
+    await seedGlobalSecret("AWS_BEARER_TOKEN_BEDROCK", KEY);
+    await seedGlobalSecret("AWS_BEDROCK_REGION", "eu-west-1");
+    await seedGlobalSecret("AWS_REGION", "us-east-1");
+
+    const response = await serviceFetch(URL_, { method: "POST" });
+    const text = await response.text();
+    expect(response.status).toBe(200);
+    expect(text).not.toContain(KEY);
+    expect(await globalKeys()).toEqual(["AWS_REGION"]);
+    expect(
+      await readProviderApiKey(sqlDatabase(env.DB), createCloudflareEnv(env), "amazon-bedrock")
+    ).toMatchObject({ fields: { apiKey: KEY, region: "eu-west-1" }, displayName: "API key" });
+  });
+
+  it("leaves a key containing whitespace in place and reports it as invalid", async () => {
+    await seedGlobalSecret("AWS_BEARER_TOKEN_BEDROCK", "not a key");
+    await seedGlobalSecret("AWS_BEDROCK_REGION", "us-east-1");
+
+    const response = await serviceFetch(URL_, { method: "POST" });
+    expect(response.status).toBe(200);
+    const body = await response.json<{
+      migrated: unknown[];
+      skipped: Array<{ provider: string; reason: string }>;
+    }>();
+    expect(body.migrated).toEqual([]);
+    expect(body.skipped).toContainEqual({ provider: "amazon-bedrock", reason: "invalid" });
+    expect(await globalKeys()).toEqual(["AWS_BEARER_TOKEN_BEDROCK", "AWS_BEDROCK_REGION"]);
+  });
+
+  it("leaves a key without a region in place and reports it as incomplete", async () => {
+    await seedGlobalSecret("AWS_BEARER_TOKEN_BEDROCK", KEY);
+
+    const response = await serviceFetch(URL_, { method: "POST" });
+    const body = await response.json<{ skipped: Array<{ provider: string; reason: string }> }>();
+    expect(body.skipped).toContainEqual({ provider: "amazon-bedrock", reason: "incomplete" });
+    expect(await globalKeys()).toEqual(["AWS_BEARER_TOKEN_BEDROCK"]);
+  });
+});

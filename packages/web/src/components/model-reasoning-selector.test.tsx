@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as matchers from "@testing-library/jest-dom/matchers";
-import type { ModelCategory } from "@open-inspect/shared/models";
+import type { ModelCategory, ValidModel } from "@open-inspect/shared/models";
 import { ModelReasoningSelector } from "./model-reasoning-selector";
 
 const mocks = vi.hoisted(() => ({ isMobile: false }));
@@ -296,4 +296,51 @@ it("offers Codex in the mobile agent picker", async () => {
   fireEvent.click(await screen.findByRole("menuitem", { name: /^agent/i }));
   fireEvent.click(await screen.findByRole("menuitemradio", { name: "Codex" }));
   expect(change).toHaveBeenCalledWith("codex");
+});
+
+describe("ModelReasoningSelector for Amazon Bedrock", () => {
+  it.each([
+    ["amazon-bedrock/amazon.nova-pro-v1:0", "Amazon Nova Pro"],
+    ["amazon-bedrock/amazon.nova-micro-v1:0", "Amazon Nova Micro"],
+  ] as const)("offers no effort picker for %s, which has no reasoning efforts", (model, name) => {
+    render(
+      <ModelReasoningSelector
+        selectedModel={model}
+        reasoningEffort={undefined}
+        items={[{ category: "Amazon Bedrock", models: [{ id: model, name, description: "" }] }]}
+        onModelChange={vi.fn()}
+        onReasoningEffortChange={vi.fn()}
+        harness="opencode"
+      />
+    );
+
+    expect(screen.getByRole("button", { name: /Nova (Pro|Micro)|nova (pro|micro)/i })).toBeTruthy();
+    fireEvent.pointerDown(screen.getByRole("button"), { button: 0, ctrlKey: false });
+    expect(screen.queryByRole("menuitem", { name: /Effort/ })).toBeNull();
+  });
+
+  it("offers Ergo's efforts without none and Nova 2 Lite's with it", async () => {
+    const efforts = async (model: ValidModel) => {
+      cleanup();
+      render(
+        <ModelReasoningSelector
+          selectedModel={model}
+          reasoningEffort={undefined}
+          items={[
+            { category: "Amazon Bedrock", models: [{ id: model, name: "M", description: "" }] },
+          ]}
+          onModelChange={vi.fn()}
+          onReasoningEffortChange={vi.fn()}
+          harness="opencode"
+        />
+      );
+      fireEvent.pointerDown(screen.getByRole("button"), { button: 0, ctrlKey: false });
+      const trigger = await screen.findByRole("menuitem", { name: /Effort/ });
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key: "ArrowRight" });
+      return (await screen.findAllByRole("menuitemradio")).map((item) => item.textContent);
+    };
+    expect(await efforts("amazon-bedrock/global.amazon.ergo-1.0")).not.toContain("None");
+    expect(await efforts("amazon-bedrock/global.amazon.nova-2-lite-v1:0")).toContain("None");
+  });
 });

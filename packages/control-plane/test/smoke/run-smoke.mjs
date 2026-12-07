@@ -16,6 +16,7 @@
  * The Owner also stores a generated Google Vertex service account (a locally
  * generated RSA key, never a real credential; the save-time check is offline, so
  * no Google call is made) and configures then removes a keyless Vertex account.
+ * It does the same for Amazon Bedrock with a fake API key (no AWS call is made).
  *
  * Reads CONTROL_PLANE_URL, FAKE_MODAL_URL, SERVICE_AUTH_SECRET_SLACK_BOT,
  * SERVICE_AUTH_SECRET_WEB, and SMOKE_OWNER_COOKIE (the Owner's login, from
@@ -262,6 +263,65 @@ async function exerciseKeylessVertex() {
   pass("keyless Vertex removed; the service account is untouched");
 }
 
+async function bedrockStatus() {
+  const { status, body } = await ownerFetch("/model-providers");
+  if (status !== 200) fail(`GET /model-providers returned ${status}`, body);
+  const bedrock = body?.providers?.find((provider) => provider.id === "amazon-bedrock");
+  if (!bedrock) fail("amazon-bedrock is missing from the provider status", body);
+  return bedrock;
+}
+
+/**
+ * Store a fake Bedrock API key and read the status back. Only the offline
+ * structural check runs on save; verify is a separate route the smoke never
+ * calls, so nothing here reaches AWS.
+ */
+async function connectBedrockApiKey() {
+  const fakeKey = "ABSKcomposesmokenotarealkey";
+  const { status, body } = await ownerFetch("/model-providers/amazon-bedrock/api-keys", {
+    method: "POST",
+    body: { fields: { apiKey: fakeKey, region: "us-east-1" } },
+  });
+  if (status !== 201) fail(`storing the Bedrock API key returned ${status}`, body);
+  if (!body?.keyId) fail("storing the Bedrock API key returned no keyId", body);
+  const bedrock = await bedrockStatus();
+  if (!bedrock.apiKey?.configured) fail("Bedrock does not show a configured API key", bedrock);
+  if (JSON.stringify(bedrock).includes(fakeKey)) fail("the status leaks the Bedrock API key");
+  pass(`Bedrock API key stored and configured: key ${body.keyId}`);
+}
+
+/** Configure the keyless Bedrock account, see it in the status, then remove it. */
+async function exerciseKeylessBedrock() {
+  const created = await ownerFetch("/model-provider-accounts", {
+    method: "POST",
+    body: {
+      provider: "amazon-bedrock",
+      displayName: "Compose smoke keyless",
+      fields: { region: "us-east-1" },
+    },
+  });
+  if (created.status !== 201)
+    fail(`configuring keyless Bedrock returned ${created.status}`, created.body);
+  const accountId = created.body?.account?.id;
+  if (!accountId) fail("configuring keyless Bedrock returned no account id", created.body);
+  if (created.body.account.config?.region !== "us-east-1") {
+    fail("the keyless account does not echo its region", created.body);
+  }
+  const connected = await bedrockStatus();
+  if (!connected.subscription?.connected)
+    fail("keyless Bedrock is not shown as connected", connected);
+  pass(`keyless Bedrock configured: account ${accountId}`);
+
+  const removed = await ownerFetch(`/model-provider-accounts/${accountId}`, { method: "DELETE" });
+  if (removed.status !== 204)
+    fail(`removing keyless Bedrock returned ${removed.status}`, removed.body);
+  const after = await bedrockStatus();
+  if (after.subscription?.connected)
+    fail("keyless Bedrock is still connected after removal", after);
+  if (!after.apiKey?.configured) fail("removing keyless Bedrock dropped the API key", after);
+  pass("keyless Bedrock removed; the API key is untouched");
+}
+
 async function createSession() {
   // No repository target: the session needs no SCM call, which keeps the smoke
   // off the network. Repository resolution has its own coverage.
@@ -430,6 +490,8 @@ async function main() {
   await connectNoopProvider();
   await connectVertexServiceAccount();
   await exerciseKeylessVertex();
+  await connectBedrockApiKey();
+  await exerciseKeylessBedrock();
   const sessionId = await createSession();
   await attachmentRoundTrip(sessionId);
   const token = await mintWsToken(sessionId);

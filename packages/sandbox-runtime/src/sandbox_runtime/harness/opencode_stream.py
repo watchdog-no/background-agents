@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import httpx
 
+from ..bedrock_provider import opencode_model_id
 from .opencode_client import (
     SSEConnectionError,
     SSEInactivityTimeoutError,
@@ -47,7 +48,16 @@ _PATH_ARG_TOOLS: Final = frozenset({"read", "edit", "write"})
 # variant. OpenCode Zen and Go route each model to its own SDK, but OpenCode
 # derives the variants from the catalog either way.
 VARIANT_REASONING_PROVIDERS: Final = frozenset(
-    {"anthropic", "openai", "xai", "google-vertex", "opencode", "opencode-go", "noop"}
+    {
+        "anthropic",
+        "openai",
+        "xai",
+        "google-vertex",
+        "amazon-bedrock",
+        "opencode",
+        "opencode-go",
+        "noop",
+    }
 )
 # OpenCode names a session after its first execution ends. A short first
 # turn finishes before the name exists, so the stream waits this long for it.
@@ -339,6 +349,8 @@ class OpenCodePromptStream:
         if not model:
             return
         provider_id, model_id = model.split("/", 1) if "/" in model else ("anthropic", model)
+        # Bedrock's in-region Nova ids become the region's inference profile.
+        model_id = opencode_model_id(provider_id, model_id)
         selection = {"providerID": provider_id, "id": model_id}
         if reasoning_effort and provider_id in VARIANT_REASONING_PROVIDERS:
             # An effort the model has no variant for would fail the whole

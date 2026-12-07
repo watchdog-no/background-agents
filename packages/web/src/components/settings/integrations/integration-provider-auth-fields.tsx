@@ -50,7 +50,7 @@ export function integrationAuthProviders(
 
 /**
  * The classification model's provider when it needs its own pin: a classification provider that
- * accepts a pin here (anthropic, openai or google-vertex) and that `harness` does not run, so the
+ * accepts a pin here (from the catalog, such as anthropic, openai, google-vertex or amazon-bedrock) and that `harness` does not run, so the
  * session pickers don't list it. Classification uses the integration's `api_key` pin for that
  * provider and ignores subscription pins, so only a stored-credential pin (API key or service
  * account) is offered and saved for it.

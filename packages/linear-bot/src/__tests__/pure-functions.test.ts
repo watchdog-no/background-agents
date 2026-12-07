@@ -90,6 +90,15 @@ describe("extractModelFromLabels", () => {
     expect(extractModelFromLabels([{ name: `model:${alias}` }])).toBe(expected);
   });
 
+  it.each([
+    "amazon-bedrock/global.amazon.nova-2-lite-v1:0",
+    "amazon-bedrock/amazon.nova-pro-v1:0",
+    "amazon-bedrock/global.amazon.ergo-1.0",
+  ])("returns the Bedrock model for a model:%s label despite its ':' and '.'", (model) => {
+    expect(extractModelFromLabels([{ name: `model:${model}` }])).toBe(model);
+    expect(extractModelFromLabels([{ name: `Model:${model.toUpperCase()}` }])).toBe(model);
+  });
+
   it("returns model for case-insensitive label", () => {
     expect(extractModelFromLabels([{ name: "Model:Sonnet" }])).toBe("anthropic/claude-sonnet-5-5");
   });

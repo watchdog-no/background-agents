@@ -246,6 +246,17 @@ Runs on OpenCode only. Opt-in group. Credential: a Google Vertex AI service acco
 | `google-vertex/gemini-4-hydrogen`         | Gemini 4 Hydrogen | low, medium, high, xhigh            | medium         |
 | `google-vertex/gemini-3.8-flash`          | Gemini 3.8 Flash  | low, medium, high                   | high           |
 
+### Amazon Bedrock
+
+Runs on OpenCode only. Opt-in group. Credential: an Amazon Bedrock API key, or keyless access (AWS default credentials supplied by the sandbox), connected under Settings › Model Providers. See [Amazon Bedrock](/models/amazon-bedrock) for setup.
+
+| Model ID                                        | Display name       | Reasoning efforts             | Default effort |
+| ----------------------------------------------- | ------------------ | ----------------------------- | -------------- |
+| `amazon-bedrock/global.amazon.ergo-1.0`         | Amazon Ergo 1.0    | low, medium, high, xhigh, max | high           |
+| `amazon-bedrock/global.amazon.nova-2-lite-v1:0` | Amazon Nova 2 Lite | none, low, medium, high       | medium         |
+| `amazon-bedrock/amazon.nova-pro-v1:0`           | Amazon Nova Pro    | Not supported                 | N/A            |
+| `amazon-bedrock/amazon.nova-micro-v1:0`         | Amazon Nova Micro  | Not supported                 | N/A            |
+
 ## The same model behind several gateways
 
 Some models appear more than once because they are reachable through more than one provider, each billed differently. `opencode-go/grok-4.6` and `xai/grok-4.6` are the same Grok model behind two gateways. The same goes for `opencode-go/grok-4.7` and `xai/grok-4.7`, `opencode-go/gpt-6-luna` and `openai/gpt-6-luna`, and `opencode-go/claude-haiku-5-5` and `anthropic/claude-haiku-5-5`. `opencode-go/glm-5.2`, `opencode/glm-5.2`, and `zai-coding-plan/glm-5.2` are the same GLM model behind three. `opencode/gemini-4-argon` and `opencode-go/gemini-4-argon` are the same Gemini model on Zen and Go: one `OPENCODE_API_KEY` serves both, billed per token on Zen and against the subscription allowance on Go. Pick the entry whose billing you want.

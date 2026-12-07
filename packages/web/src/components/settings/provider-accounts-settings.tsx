@@ -39,12 +39,11 @@ import {
   verifyProviderApiKey,
 } from "@/hooks/use-model-providers";
 import { ProviderApiKeyDialog } from "@/components/settings/provider-api-key-dialog";
-import { ProviderConfigureDialog } from "@/components/settings/provider-configure-dialog";
 import {
-  capitalized,
-  KEYLESS_DEFAULT_ACCOUNT_NAME,
-  subscriptionLabel,
-} from "@/lib/credential-copy";
+  ProviderConfigureDialog,
+  type KeylessSubscriptionProviderId,
+} from "@/components/settings/provider-configure-dialog";
+import { capitalized, keylessAccountName, subscriptionLabel } from "@/lib/credential-copy";
 import {
   ProviderDeviceAuthorizationDialog,
   type ProviderDeviceAuthorizationTarget,
@@ -86,7 +85,11 @@ type Connection =
   | { kind: "device"; target: ProviderDeviceAuthorizationTarget }
   | { kind: "authorization-code"; target: ProviderAuthorizationCodeTarget }
   | { kind: "legacy-xai"; account: ModelProviderAccount }
-  | { kind: "configure"; provider: "google-vertex"; account: ModelProviderAccount | null };
+  | {
+      kind: "configure";
+      provider: KeylessSubscriptionProviderId;
+      account: ModelProviderAccount | null;
+    };
 
 type ConnectionStrategy = {
   add: () => Connection;
@@ -97,6 +100,10 @@ const CONNECTION_STRATEGIES: Record<SubscriptionProviderId, ConnectionStrategy> 
   "google-vertex": {
     add: () => ({ kind: "configure", provider: "google-vertex", account: null }),
     reconnect: (account) => ({ kind: "configure", provider: "google-vertex", account }),
+  },
+  "amazon-bedrock": {
+    add: () => ({ kind: "configure", provider: "amazon-bedrock", account: null }),
+    reconnect: (account) => ({ kind: "configure", provider: "amazon-bedrock", account }),
   },
   openai: {
     add: () => ({ kind: "device", target: { provider: "openai", operation: "create" } }),
@@ -797,7 +804,7 @@ export function ProviderAccountsSettings() {
     const harnessLines = [
       status.subscription && {
         label: isKeylessSubscriptionProvider(status.id as SubscriptionProviderId)
-          ? KEYLESS_DEFAULT_ACCOUNT_NAME
+          ? keylessAccountName(status.id)
           : "Subscription",
         harnesses: getHarnessesForProviderAuth(status.id, "provider_account"),
       },

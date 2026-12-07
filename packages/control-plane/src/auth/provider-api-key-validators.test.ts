@@ -163,3 +163,107 @@ describe("validateProviderFieldsStructure", () => {
     expect(validateProviderFieldsStructure("anthropic", { ANTHROPIC_API_KEY: "x" })).toBeNull();
   });
 });
+
+describe("amazon-bedrock validateApiKey", () => {
+  const KEY = "ABSKabc123";
+  const validate = (fetchImpl: typeof fetch, fields: Record<string, string> = { apiKey: KEY }) =>
+    createApiKeyValidators(fetchImpl)["amazon-bedrock"]!(fields);
+  const calls = (fetchImpl: typeof fetch) =>
+    (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls;
+
+  it("lists foundation models on the key's regional host with the bearer token", async () => {
+    const fetchImpl = respond({
+      "https://bedrock.eu-west-1.amazonaws.com/foundation-models": () =>
+        new Response("{}", { status: 200 }),
+    });
+    expect(await validate(fetchImpl, { apiKey: KEY, region: "eu-west-1" })).toEqual({ ok: true });
+    expect(calls(fetchImpl)[0][0]).toBe(
+      "https://bedrock.eu-west-1.amazonaws.com/foundation-models"
+    );
+    expect(calls(fetchImpl)[0][1].headers.authorization).toBe(`Bearer ${KEY}`);
+  });
+
+  it("defaults the region and makes a fresh request every time", async () => {
+    const fetchImpl = respond({
+      "https://bedrock.us-east-1.amazonaws.com/": () => new Response("{}", { status: 200 }),
+    });
+    await validate(fetchImpl);
+    await validate(fetchImpl);
+    expect(calls(fetchImpl)).toHaveLength(2);
+  });
+
+  it.each([401, 403])("reports HTTP %i as rejected, never echoing the body", async (status) => {
+    const fetchImpl = respond({
+      "https://bedrock.": () => new Response(`bad ${KEY}`, { status }),
+    });
+    const result = await validate(fetchImpl);
+    expect(result).toMatchObject({ ok: false });
+    expect(JSON.stringify(result)).not.toContain(KEY);
+    expect(JSON.stringify(result)).toContain("rejected");
+  });
+
+  it("reports other statuses and network failures as could-not-verify", async () => {
+    const server = respond({ "https://bedrock.": () => new Response("", { status: 503 }) });
+    expect(await validate(server)).toEqual({
+      ok: false,
+      error: "Amazon Bedrock returned HTTP 503 while verifying",
+    });
+    const down = vi.fn(async () => {
+      throw new Error("offline");
+    }) as unknown as typeof fetch;
+    expect(await validate(down)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("Could not reach"),
+    });
+  });
+
+  it("treats a 403 AccessDeniedException as could-not-verify, not rejected", async () => {
+    for (const response of [
+      () =>
+        new Response("{}", {
+          status: 403,
+          headers: { "x-amzn-ErrorType": "AccessDeniedException:" },
+        }),
+      () =>
+        new Response(
+          JSON.stringify({
+            message: "User is not authorized to perform: bedrock:ListFoundationModels",
+          }),
+          { status: 403 }
+        ),
+    ]) {
+      const result = await validate(respond({ "https://bedrock.": response }));
+      expect(result).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("Could not verify"),
+      });
+      expect(JSON.stringify(result)).toContain("ListFoundationModels");
+      expect(JSON.stringify(result)).not.toContain(KEY);
+    }
+  });
+
+  it("rejects a non-ASCII key at save time, offline", () => {
+    expect(validateProviderFieldsStructure("amazon-bedrock", { apiKey: "ABSK\u200bx" })).toMatch(
+      /plain ASCII/
+    );
+  });
+
+  it("never fetches for a missing key or an unsafe region", async () => {
+    const fetchImpl = respond({});
+    expect(await validate(fetchImpl, {})).toMatchObject({ ok: false });
+    expect(await validate(fetchImpl, { apiKey: KEY, region: "evil.com/x" })).toMatchObject({
+      ok: false,
+    });
+    expect(calls(fetchImpl)).toHaveLength(0);
+  });
+
+  it("checks fields structurally at save time", () => {
+    expect(validateProviderFieldsStructure("amazon-bedrock", { apiKey: KEY })).toBeNull();
+    expect(validateProviderFieldsStructure("amazon-bedrock", { apiKey: "has space" })).toMatch(
+      /spaces/
+    );
+    expect(
+      validateProviderFieldsStructure("amazon-bedrock", { apiKey: KEY, region: "x/y" })
+    ).toMatch(/Region/);
+  });
+});

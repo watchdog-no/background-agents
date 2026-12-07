@@ -37,6 +37,7 @@ const routing = (
   xai,
   anthropic: { mode: "legacy_scoped_oauth" },
   "google-vertex": { mode: "legacy_scoped_oauth" },
+  "amazon-bedrock": { mode: "legacy_scoped_oauth" },
 });
 
 describe("useWarmDraftSession", () => {

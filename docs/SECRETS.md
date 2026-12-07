@@ -75,9 +75,11 @@ not substitute for that grant. Repository secrets remain workspace resources, no
 Use global secrets for keys that every session needs regardless of which repository it runs against.
 
 > **Model provider keys are not secrets.** `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`,
-> `OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, `KIMI_API_KEY`, and the Google Vertex AI
+> `OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, `KIMI_API_KEY`, the Google Vertex AI
 > names `GOOGLE_VERTEX_PROJECT`, `GOOGLE_VERTEX_LOCATION`, `GOOGLE_VERTEX_CREDENTIALS_JSON`, and
-> `GOOGLE_VERTEX_LABELS_JSON` are reserved. Connect providers under **Settings > Model Providers**
+> `GOOGLE_VERTEX_LABELS_JSON`, and the Amazon Bedrock names `AWS_BEARER_TOKEN_BEDROCK` and
+> `AWS_BEDROCK_REGION` are reserved. Generic `AWS_*` secrets (`AWS_REGION`, `AWS_ACCESS_KEY_ID`, and
+> so on) are not reserved and keep working. Connect providers under **Settings > Model Providers**
 > instead; their keys are installation-wide and stored encrypted in the provider store. Saving a
 > scoped secret with one of these names is rejected, and existing ones are ignored. See
 > [Model provider keys](#model-provider-keys-are-reserved).
@@ -186,8 +188,9 @@ Provider API keys are global only; a provider may hold several. They are stored 
 four characters) is shown after saving, and managing them needs the `provider_accounts.manage`
 permission. The reserved names are `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`,
 `OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, `KIMI_API_KEY`, `GOOGLE_VERTEX_PROJECT`,
-`GOOGLE_VERTEX_LOCATION`, `GOOGLE_VERTEX_CREDENTIALS_JSON`, and `GOOGLE_VERTEX_LABELS_JSON`. Global,
-team, repository, and environment secrets can no longer use them: saves are rejected and
+`GOOGLE_VERTEX_LOCATION`, `GOOGLE_VERTEX_CREDENTIALS_JSON`, `GOOGLE_VERTEX_LABELS_JSON`,
+`AWS_BEARER_TOKEN_BEDROCK`, and `AWS_BEDROCK_REGION`. Generic `AWS_*` names are not reserved.
+Global, team, repository, and environment secrets can no longer use them: saves are rejected and
 pre-existing values are ignored.
 
 To move existing values, an administrator can run the one-time migration from **Settings >

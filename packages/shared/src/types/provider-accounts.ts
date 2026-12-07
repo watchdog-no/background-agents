@@ -35,6 +35,7 @@ export const SUBSCRIPTION_PROVIDER_IDS = MODEL_PROVIDERS.filter(
  */
 export const LAZY_SUBSCRIPTION_PROVIDER_IDS = [
   "google-vertex",
+  "amazon-bedrock",
 ] as const satisfies readonly SubscriptionCatalogProviderId[];
 
 export type LazySubscriptionProviderId = (typeof LAZY_SUBSCRIPTION_PROVIDER_IDS)[number];
@@ -61,6 +62,10 @@ export const SUBSCRIPTION_PROVIDER_DISPLAY_METADATA = {
     displayName: "Google Vertex AI",
     subscriptionName: "Google Vertex AI keyless access",
   },
+  "amazon-bedrock": {
+    displayName: "Amazon Bedrock",
+    subscriptionName: "AWS default credentials",
+  },
 } as const satisfies Readonly<
   Record<SubscriptionProviderId, { displayName: string; subscriptionName: string }>
 >;
@@ -82,6 +87,7 @@ export const MODEL_PROVIDER_ACCOUNT_CONNECTION_METHOD = {
   xai: "device_authorization",
   anthropic: "authorization_code",
   "google-vertex": "configure",
+  "amazon-bedrock": "configure",
 } as const satisfies Readonly<Record<SubscriptionProviderId, ModelProviderAccountConnectionMethod>>;
 
 export function modelProviderAccountConnectionMethod(
@@ -99,6 +105,7 @@ export function modelProviderAccountConnectionMethod(
 export const STATIC_CREDENTIAL_PROVIDER_IDS: readonly SubscriptionProviderId[] = [
   "anthropic",
   "google-vertex",
+  "amazon-bedrock",
 ];
 
 /** The non-secret fields a keyless subscription provider stores, from the catalog. */
@@ -145,6 +152,7 @@ export const modelProviderSelectionsSchema = z.strictObject({
   xai: providerAuthSelectionSchema.optional(),
   anthropic: providerAuthSelectionSchema.optional(),
   "google-vertex": providerAuthSelectionSchema.optional(),
+  "amazon-bedrock": providerAuthSelectionSchema.optional(),
 });
 export type ModelProviderSelections = z.infer<typeof modelProviderSelectionsSchema>;
 
@@ -335,11 +343,17 @@ export const connectGoogleVertexModelProviderAccountRequestSchema = z.strictObje
   displayName: modelProviderAccountDisplayNameSchema,
   fields: credentialFieldsSchema(keylessSubscriptionFields("google-vertex"), "replace"),
 });
+export const connectAmazonBedrockModelProviderAccountRequestSchema = z.strictObject({
+  provider: z.literal("amazon-bedrock"),
+  displayName: modelProviderAccountDisplayNameSchema,
+  fields: credentialFieldsSchema(keylessSubscriptionFields("amazon-bedrock"), "replace"),
+});
 export const connectModelProviderAccountRequestSchema = z.discriminatedUnion("provider", [
   connectOpenAIModelProviderAccountRequestSchema,
   connectXaiModelProviderAccountRequestSchema,
   connectAnthropicModelProviderAccountRequestSchema,
   connectGoogleVertexModelProviderAccountRequestSchema,
+  connectAmazonBedrockModelProviderAccountRequestSchema,
 ]);
 export type ConnectModelProviderAccountRequest = z.infer<
   typeof connectModelProviderAccountRequestSchema
@@ -363,11 +377,16 @@ export const reconnectGoogleVertexModelProviderAccountRequestSchema = z.strictOb
   provider: z.literal("google-vertex"),
   fields: credentialFieldsSchema(keylessSubscriptionFields("google-vertex"), "replace"),
 });
+export const reconnectAmazonBedrockModelProviderAccountRequestSchema = z.strictObject({
+  provider: z.literal("amazon-bedrock"),
+  fields: credentialFieldsSchema(keylessSubscriptionFields("amazon-bedrock"), "replace"),
+});
 export const reconnectModelProviderAccountRequestSchema = z.discriminatedUnion("provider", [
   reconnectOpenAIModelProviderAccountRequestSchema,
   reconnectXaiModelProviderAccountRequestSchema,
   reconnectAnthropicModelProviderAccountRequestSchema,
   reconnectGoogleVertexModelProviderAccountRequestSchema,
+  reconnectAmazonBedrockModelProviderAccountRequestSchema,
 ]);
 export type ReconnectModelProviderAccountRequest = z.infer<
   typeof reconnectModelProviderAccountRequestSchema

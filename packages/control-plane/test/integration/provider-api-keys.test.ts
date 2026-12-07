@@ -674,3 +674,105 @@ describe("google-vertex service account routes", () => {
     expect(await unsaved.json()).toMatchObject({ ok: false });
   });
 });
+
+describe("amazon-bedrock API key routes", () => {
+  beforeEach(cleanD1TablesWithoutProviders);
+
+  const path = "/model-providers/amazon-bedrock/api-keys";
+  const KEY = "ABSKQmVkcm9ja0FQSUtleS1zZWNyZXQ=";
+
+  type Listed = {
+    keyId: string;
+    provider: {
+      apiKey: {
+        consoleUrl?: string;
+        keys: Array<{
+          id: string;
+          displayName: string;
+          fields: Record<string, Record<string, unknown>>;
+        }>;
+      };
+    };
+  };
+
+  it("stores the key and region, and never returns the secret", async () => {
+    const post = await api(path, "POST", { fields: { apiKey: KEY, region: "eu-west-1" } });
+    expect(post.status).toBe(201);
+    const text = await post.text();
+    expect(text).not.toContain(KEY);
+    const created = JSON.parse(text) as Listed;
+    const [key] = created.provider.apiKey.keys;
+    expect(key.displayName).toBe("API key");
+    expect(key.fields.apiKey).toMatchObject({ kind: "secret", set: true, last4: KEY.slice(-4) });
+    expect(key.fields.apiKey).not.toHaveProperty("keyId");
+    expect(key.fields.region).toEqual({ kind: "value", value: "eu-west-1" });
+    expect((await readProviderApiKey(db(), env, "amazon-bedrock", created.keyId))?.fields).toEqual({
+      apiKey: KEY,
+      region: "eu-west-1",
+    });
+    expect(await (await api("/model-providers", "GET")).text()).not.toContain(KEY);
+  });
+
+  it("rejects a key without a region", async () => {
+    const post = await api(path, "POST", { fields: { apiKey: KEY } });
+    expect(post.status).toBe(400);
+    expect(await listProviderApiKeys(db(), env, "amazon-bedrock")).toEqual([]);
+  });
+
+  it("rejects a well-formed region that is not in the list", async () => {
+    const post = await api(path, "POST", { fields: { apiKey: KEY, region: "xx-fake-1" } });
+    expect(post.status).toBe(400);
+    expect(await listProviderApiKeys(db(), env, "amazon-bedrock")).toEqual([]);
+  });
+
+  it.each([
+    ["an over-long key", { apiKey: "a".repeat(5000) }],
+    ["a key with a space", { apiKey: "ABSK abc" }],
+    ["a key with a newline", { apiKey: "ABSKabc\ndef" }],
+    ["an unsafe region", { apiKey: KEY, region: "evil.com/x" }],
+    ["an uppercase region", { apiKey: KEY, region: "US-EAST-1" }],
+  ])("refuses %s at save time without storing anything", async (_name, fields) => {
+    const post = await api(path, "POST", { fields });
+    expect(post.status).toBe(400);
+    expect(await listProviderApiKeys(db(), env, "amazon-bedrock")).toEqual([]);
+  });
+
+  it("checks a PATCH as sent: a bad region is refused, a region edit keeps the secret", async () => {
+    const created = await api(path, "POST", { fields: { apiKey: KEY, region: "us-east-1" } });
+    const { keyId } = await created.json<{ keyId: string }>();
+    expect(
+      (await api(`${path}/${keyId}`, "PATCH", { fields: { region: "evil.com/x" } })).status
+    ).toBe(400);
+    expect(
+      (await api(`${path}/${keyId}`, "PATCH", { fields: { apiKey: "has space" } })).status
+    ).toBe(400);
+    const patched = await api(`${path}/${keyId}`, "PATCH", { fields: { region: "us-west-2" } });
+    expect(patched.status).toBe(200);
+    const stored = await readProviderApiKey(db(), env, "amazon-bedrock", keyId);
+    expect(stored?.fields).toEqual({ apiKey: KEY, region: "us-west-2" });
+  });
+
+  it("de-duplicates the generic name for a second key", async () => {
+    await api(path, "POST", { fields: { apiKey: KEY, region: "us-east-1" } });
+    await tick();
+    const second = await api(path, "POST", {
+      fields: { apiKey: `${KEY}2`, region: "us-east-1" },
+    });
+    expect((await second.json<Listed>()).provider.apiKey.keys.map((k) => k.displayName)).toEqual([
+      "API key",
+      "API key 2",
+    ]);
+  });
+
+  it("reports a structural problem on verify as a failed check, not a server error", async () => {
+    const unsaved = await api(`${path}/verify`, "POST", {
+      fields: { apiKey: "has space", region: "us-east-1" },
+    });
+    expect(unsaved.status).toBe(200);
+    expect(await unsaved.json()).toMatchObject({ ok: false });
+    const badRegion = await api(`${path}/verify`, "POST", {
+      fields: { apiKey: KEY, region: "evil.com/x" },
+    });
+    expect(badRegion.status).toBe(400);
+  });
+});

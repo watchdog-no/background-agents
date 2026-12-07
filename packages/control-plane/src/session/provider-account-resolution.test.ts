@@ -307,3 +307,62 @@ describe("lazy google-vertex snapshot rows", () => {
     ]);
   });
 });
+
+describe("lazy amazon-bedrock snapshot rows", () => {
+  const bedrock = (resolved: Array<{ provider: string }>) =>
+    resolved.filter((item) => item.provider === "amazon-bedrock");
+  const ACCOUNT_ID = "7".repeat(32);
+
+  it("writes no amazon-bedrock row by default, nor for an unpinned api_key selection", async () => {
+    const none = await resolveProviderAccountSelections(
+      { harness: "opencode", unattended: false },
+      stores()
+    );
+    expect(bedrock(none)).toEqual([]);
+    const unpinned = await resolveProviderAccountSelections(
+      {
+        harness: "opencode",
+        unattended: false,
+        explicit: { "amazon-bedrock": { mode: "api_key" } },
+      },
+      stores({ defaults: [providerDefault("amazon-bedrock", KEY_ID, KEY_ID)], apiKeyIds: [KEY_ID] })
+    );
+    expect(bedrock(unpinned)).toEqual([]);
+    expect(unpinned.map((item) => item.provider).sort()).toEqual(["anthropic", "openai", "xai"]);
+  });
+
+  it("writes rows for a keyless pin and a pinned key", async () => {
+    const keyless = await resolveProviderAccountSelections(
+      {
+        harness: "opencode",
+        unattended: false,
+        explicit: { "amazon-bedrock": { mode: "provider_account", accountId: ACCOUNT_ID } },
+      },
+      stores({ accounts: [account(ACCOUNT_ID, "amazon-bedrock")] })
+    );
+    expect(bedrock(keyless)).toEqual([
+      {
+        provider: "amazon-bedrock",
+        authMode: "provider_account",
+        providerAccountId: ACCOUNT_ID,
+        selectionSource: "explicit",
+      },
+    ]);
+    const pinned = await resolveProviderAccountSelections(
+      {
+        harness: "opencode",
+        unattended: false,
+        explicit: { "amazon-bedrock": { mode: "api_key", accountId: KEY_ID } },
+      },
+      stores({ apiKeyIds: [KEY_ID] })
+    );
+    expect(bedrock(pinned)).toEqual([
+      {
+        provider: "amazon-bedrock",
+        authMode: "api_key",
+        apiKeyAccountId: KEY_ID,
+        selectionSource: "explicit",
+      },
+    ]);
+  });
+});

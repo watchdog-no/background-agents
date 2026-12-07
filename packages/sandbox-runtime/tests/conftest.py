@@ -43,6 +43,16 @@ def isolate_sandbox_credentials(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolate_bedrock_state():
+    """The Bedrock credentials live in module state after boot; start each test without."""
+    from sandbox_runtime import bedrock_provider
+
+    bedrock_provider.reset_for_tests()
+    yield
+    bedrock_provider.reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
 def isolate_runtime_file_paths(tmp_path, monkeypatch):
     """Redirect the runtime's fixed file paths to per-test locations.
 

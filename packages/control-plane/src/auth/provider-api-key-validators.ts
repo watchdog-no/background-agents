@@ -11,6 +11,13 @@ import {
   vertexTarget,
 } from "./google-vertex";
 
+import {
+  bedrockControlUrl,
+  bedrockRegion,
+  checkBedrockApiKeyFields,
+  readCappedText,
+} from "./amazon-bedrock";
+
 export type ApiKeyValidationResult = { ok: true } | { ok: false; error: string };
 
 export const PROVIDER_API_KEY_VALIDATION_TIMEOUT_MS = 10_000;
@@ -121,6 +128,62 @@ function vertexValidator(fetchImpl: typeof fetch): ApiKeyValidator {
   };
 }
 
+const BEDROCK_ERROR_BODY_MAX_BYTES = 2_048;
+
+/** Whether a 403 is Bedrock's `AccessDeniedException` (authenticated, not permitted). Never echoed. */
+async function isAccessDenied(response: Response): Promise<boolean> {
+  const type = response.headers.get("x-amzn-errortype") ?? "";
+  if (/^AccessDeniedException/i.test(type)) {
+    await response.body?.cancel().catch(() => undefined);
+    return true;
+  }
+  const text = await readCappedText(response, BEDROCK_ERROR_BODY_MAX_BYTES);
+  return /AccessDeniedException|is not authorized to perform/i.test(text);
+}
+
+/**
+ * Bedrock: `ListFoundationModels` on the control-plane endpoint of the key's region accepts the
+ * bearer token and costs nothing. 401/403 mean the key (or its permissions) is wrong; anything
+ * else says only that it could not be checked. Always a fresh request; the body is never read.
+ */
+function bedrockValidator(fetchImpl: typeof fetch): ApiKeyValidator {
+  return async (fields) => {
+    const key = secret(fields, "apiKey");
+    if (!key) return { ok: false, error: "Bedrock API key is required" };
+    const region = bedrockRegion(fields);
+    const url = region && bedrockControlUrl(region, "/foundation-models");
+    if (!url) return { ok: false, error: "A valid AWS region is required" };
+    let response: Response;
+    try {
+      response = await fetchImpl(url, {
+        headers: { authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(PROVIDER_API_KEY_VALIDATION_TIMEOUT_MS),
+      });
+    } catch {
+      return { ok: false, error: "Could not reach Amazon Bedrock to verify the API key" };
+    }
+    if (response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return { ok: true };
+    }
+    // An authenticated key without list permission is not a rejected key: it may still invoke.
+    if (response.status === 403 && (await isAccessDenied(response))) {
+      return {
+        ok: false,
+        error: `Could not verify: this key is valid but lacks bedrock:ListFoundationModels in ${region}. It may still work for invoking models`,
+      };
+    }
+    await response.body?.cancel().catch(() => undefined);
+    if (response.status === 401 || response.status === 403) {
+      return {
+        ok: false,
+        error: `Amazon Bedrock rejected this API key in ${region}. Check that it is active, belongs to this region (short-term keys do), and can call bedrock:ListFoundationModels`,
+      };
+    }
+    return { ok: false, error: `Amazon Bedrock returned HTTP ${response.status} while verifying` };
+  };
+}
+
 export function createApiKeyValidators(
   fetchImpl: typeof fetch = fetch
 ): Partial<Record<ModelProviderId, ApiKeyValidator>> {
@@ -140,6 +203,7 @@ export function createApiKeyValidators(
     ),
     xai: bearerValidator("XAI_API_KEY", "https://api.x.ai/v1/models", bearer, fetchImpl),
     "google-vertex": vertexValidator(fetchImpl),
+    "amazon-bedrock": bedrockValidator(fetchImpl),
     noop: async () => ({ ok: true }),
   };
 }
@@ -153,6 +217,7 @@ type StructuralValidator = (fields: Fields) => string | null;
  */
 const structuralValidators: Partial<Record<ModelProviderId, StructuralValidator>> = {
   "google-vertex": checkVertexServiceAccountFields,
+  "amazon-bedrock": checkBedrockApiKeyFields,
 };
 
 /** An error message for fields that are structurally invalid for the provider, else null. */

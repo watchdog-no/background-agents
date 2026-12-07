@@ -10,6 +10,7 @@ import signal
 from typing import TYPE_CHECKING, Any
 
 from .agent_bridge_process import AgentBridgeProcess
+from .bedrock_provider import consume_environment as consume_bedrock_environment
 from .boot_events import BootEventLog
 from .browser_desktop import BrowserDesktop
 from .claude_stager import ClaudeStager, isolated_claude_config_dir, resolve_claude_config_dir
@@ -152,6 +153,8 @@ def build_supervisor(shutdown_event: asyncio.Event) -> SandboxSupervisor:
     # Every child the supervisor spawns copies this environment, so the
     # service-account key leaves it here, once, for every harness.
     prepare_credentials(os.environ, resolve_opencode_global_config_dir(), log=log)
+    # Same for the Bedrock key: OpenCode gets it through its config only.
+    consume_bedrock_environment(os.environ, log)
     warnings = BootEventLog(log)
     repository_boot = RepositoryBoot(
         config.repository_config(),

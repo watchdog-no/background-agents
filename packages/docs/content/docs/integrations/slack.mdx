@@ -283,11 +283,10 @@ A repository's first Claude Agent sessions can start without its prebuilt image 
 
 The **Classification model** is the model the classifier uses to pick a target from your message. It is separate from the **Default model** for sessions and does not need to be enabled under Settings › Models.
 
-- The list offers Anthropic, OpenAI, and Google Vertex AI models whose provider has an **API key** connected under [Model providers](/models/provider-accounts). For Google Vertex AI the credential is a service account, and Claude and Gemini models are offered. A Claude or ChatGPT subscription does not count, and neither does the keyless Google Vertex AI connection, because classification calls the provider's API directly.
+- The list offers Anthropic, OpenAI, Google Vertex AI, and Amazon Bedrock models whose provider has an **API key** connected under [Model providers](/models/provider-accounts). For Google Vertex AI the credential is a service account, and Claude and Gemini models are offered; for Amazon Bedrock it is a Bedrock API key. A Claude or ChatGPT subscription does not count, and neither do the keyless Google Vertex AI and Amazon Bedrock connections, because classification calls the provider's API directly.
 - Saving the Slack settings requires a classification model. **Save routing rules** also needs a saved classification model first. **Reset** puts the Defaults back and keeps both the routing rules and the classification model.
 - Until one is picked, or while its provider has no API key, the settings page marks Slack as not configured, the bot asks the requester to pick a target, and the thread gets a notice asking an administrator to finish the setup.
 - "Not configured" does not cover a key the provider rejects or a model the key cannot access, because the settings page cannot know about those until a classification runs. They show up as the admin notice on the next message the bot classifies, and the bot asks the requester to pick a target.
-- Classification through Amazon Bedrock is not available yet.
 
 ### Team channel bindings
 

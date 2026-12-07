@@ -267,7 +267,7 @@ describe("eager and lazy subscription providers", () => {
       LAZY_SUBSCRIPTION_PROVIDER_IDS,
       SUBSCRIPTION_PROVIDER_IDS,
     } = await import("./types/provider-accounts");
-    expect([...LAZY_SUBSCRIPTION_PROVIDER_IDS]).toEqual(["google-vertex"]);
+    expect([...LAZY_SUBSCRIPTION_PROVIDER_IDS]).toEqual(["google-vertex", "amazon-bedrock"]);
     expect([...EAGER_SUBSCRIPTION_PROVIDER_IDS].sort()).toEqual(["anthropic", "openai", "xai"]);
     expect([...EAGER_SUBSCRIPTION_PROVIDER_IDS, ...LAZY_SUBSCRIPTION_PROVIDER_IDS].sort()).toEqual(
       [...SUBSCRIPTION_PROVIDER_IDS].sort()

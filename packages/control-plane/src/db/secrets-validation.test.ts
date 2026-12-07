@@ -302,3 +302,25 @@ describe("validateKey: Google Vertex AI names", () => {
     expect(() => validateKey("GOOGLE_APPLICATION_CREDENTIALS")).not.toThrow();
   });
 });
+
+describe("validateKey: Amazon Bedrock names", () => {
+  it.each(["AWS_BEARER_TOKEN_BEDROCK", "AWS_BEDROCK_REGION", "aws_bedrock_region"])(
+    "reserves %s for the provider store",
+    (key) => {
+      expect(() => validateKey(key)).toThrow(/model provider credential/);
+    }
+  );
+
+  it.each([
+    "AWS_REGION",
+    "AWS_DEFAULT_REGION",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AWS_PROFILE",
+    "AWS_ROLE_ARN",
+    "AWS_WEB_IDENTITY_TOKEN_FILE",
+  ])("leaves the generic %s to the repository", (key) => {
+    expect(() => validateKey(key)).not.toThrow();
+  });
+});

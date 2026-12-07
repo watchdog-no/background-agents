@@ -12,6 +12,7 @@ import {
 } from "@open-inspect/shared/classification";
 import type { ApiKeyFieldValue } from "@open-inspect/shared/model-providers";
 import { z } from "zod";
+import { bedrockConverseUrl, bedrockRegion, readCappedText } from "../auth/amazon-bedrock";
 import {
   GOOGLE_TOKEN_REQUEST_TIMEOUT_MS,
   GoogleTokenError,
@@ -46,6 +47,13 @@ export const OPENAI_CLASSIFICATION_MAX_COMPLETION_TOKENS = 16_000;
  */
 export const GEMINI_CLASSIFICATION_MAX_OUTPUT_TOKENS = 8_000;
 
+/**
+ * Output-token budget for a Bedrock Converse classification call. Amazon Ergo rejects a limit
+ * under this and always reasons, so reasoning tokens count against it; one budget serves every
+ * Bedrock model.
+ */
+export const BEDROCK_CLASSIFICATION_MAX_TOKENS = 8_192;
+
 export const ANTHROPIC_API_BASE_URL = "https://api.anthropic.com";
 export const OPENAI_API_BASE_URL = "https://api.openai.com";
 export const ANTHROPIC_API_VERSION = "2023-06-01";
@@ -76,7 +84,8 @@ export type ClassificationUpstreamErrorKind =
   | "no_tool_call"
   | "refusal"
   | "empty_content"
-  | "output_truncated";
+  | "output_truncated"
+  | "model_unavailable";
 
 /**
  * A provider call that failed: a non-2xx status, a timeout, a refusal, or a malformed reply. The
@@ -101,7 +110,9 @@ async function post(
   headers: Record<string, string>,
   body: unknown,
   providerLabel: string,
-  timeoutMs: number = CLASSIFICATION_REQUEST_TIMEOUT_MS
+  timeoutMs: number = CLASSIFICATION_REQUEST_TIMEOUT_MS,
+  /** Lets a provider refine a failed response (it may read the body; it must not echo it). */
+  refineHttpError?: (response: Response) => Promise<ClassificationUpstreamError | undefined>
 ): Promise<unknown> {
   let response: Response;
   try {
@@ -117,7 +128,9 @@ async function post(
       : new ClassificationUpstreamError(`Could not reach ${providerLabel}`, "network");
   }
   if (!response.ok) {
+    const refined = await refineHttpError?.(response);
     await response.body?.cancel().catch(() => undefined);
+    if (refined) throw refined;
     throw new ClassificationUpstreamError(
       `${providerLabel} returned HTTP ${response.status}`,
       "http_status",
@@ -515,6 +528,133 @@ function vertexClient(fetchImpl: typeof fetch): ClassifierClient {
   };
 }
 
+const BEDROCK_LABEL = "Amazon Bedrock";
+
+const bedrockEnvelopeSchema = z.object({
+  stopReason: z.string().nullable().optional(),
+  output: z
+    .object({
+      message: z
+        .object({
+          content: z
+            .array(
+              z.object({
+                toolUse: z
+                  .object({ name: z.string().optional(), input: z.unknown().optional() })
+                  .optional(),
+              })
+            )
+            .optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
+/** Stop reasons that mean the model or a guardrail declined rather than answered. */
+const BEDROCK_REFUSAL_STOP_REASONS = new Set(["content_filtered", "guardrail_intervened"]);
+
+/**
+ * Narrow phrases of a 400 `ValidationException` that are about the model itself (an unknown id,
+ * or one that needs an inference profile). Any other 400, such as a toolConfig problem, stays an
+ * ordinary failure so a request-shape bug is not blamed on the model. Matched, never copied.
+ */
+const BEDROCK_MODEL_VALIDATION =
+  /provided model identifier is invalid|invalid model identifier|inference profile|on-demand throughput isn.t supported/i;
+/** A 403 `AccessDeniedException` about the model rather than the key. */
+const BEDROCK_MODEL_ACCESS = /access to the model|model access/i;
+const BEDROCK_ERROR_BODY_MAX_BYTES = 2_048;
+
+async function refineBedrockError(
+  response: Response
+): Promise<ClassificationUpstreamError | undefined> {
+  if (response.status !== 400 && response.status !== 403) return undefined;
+  const text = await readCappedText(response, BEDROCK_ERROR_BODY_MAX_BYTES);
+  const pattern = response.status === 400 ? BEDROCK_MODEL_VALIDATION : BEDROCK_MODEL_ACCESS;
+  if (!pattern.test(text)) return undefined;
+  return new ClassificationUpstreamError(
+    `${BEDROCK_LABEL} rejected the model id`,
+    "model_unavailable",
+    response.status
+  );
+}
+
+/**
+ * Amazon Bedrock Converse with a Bedrock API key as the bearer token. One tool, forced by
+ * `toolChoice`, and the answer is the tool call's input. No effort is sent: Ergo rejects effort
+ * `none` and the models' own default applies. A single deadline covers the call.
+ */
+function bedrockClient(fetchImpl: typeof fetch): ClassifierClient {
+  return async ({ model, credential, prompt, tool }) => {
+    const { fields } = credential;
+    const apiKey = requiredSecret(fields, "apiKey", BEDROCK_LABEL);
+    const region = bedrockRegion(fields);
+    const url = region && bedrockConverseUrl(region, model);
+    if (!url) {
+      throw new ClassificationUpstreamError(
+        `The stored ${BEDROCK_LABEL} credential is incomplete`,
+        "malformed_response"
+      );
+    }
+    const body = await post(
+      fetchImpl,
+      url,
+      { Authorization: `Bearer ${apiKey}` },
+      {
+        system: [
+          {
+            text: `Answer by calling the ${tool.name} tool exactly once. Do not reply in plain text.`,
+          },
+        ],
+        messages: [{ role: "user", content: [{ text: prompt }] }],
+        toolConfig: {
+          tools: [
+            {
+              toolSpec: {
+                name: tool.name,
+                description: tool.description,
+                inputSchema: { json: tool.inputSchema },
+              },
+            },
+          ],
+          toolChoice: { tool: { name: tool.name } },
+        },
+        inferenceConfig: { maxTokens: BEDROCK_CLASSIFICATION_MAX_TOKENS },
+      },
+      BEDROCK_LABEL,
+      CLASSIFICATION_REQUEST_TIMEOUT_MS,
+      refineBedrockError
+    );
+    const envelope = bedrockEnvelopeSchema.safeParse(body);
+    if (!envelope.success) {
+      throw new ClassificationUpstreamError(
+        `Malformed ${BEDROCK_LABEL} response`,
+        "malformed_response"
+      );
+    }
+    const call = envelope.data.output?.message?.content?.find(
+      (block) => block.toolUse?.name === tool.name
+    )?.toolUse;
+    if (!call) {
+      const stop = envelope.data.stopReason;
+      if (stop === "max_tokens") {
+        throw new ClassificationUpstreamError(
+          `${BEDROCK_LABEL} reached the output cap before calling the tool`,
+          "output_truncated"
+        );
+      }
+      if (stop && BEDROCK_REFUSAL_STOP_REASONS.has(stop)) {
+        throw new ClassificationUpstreamError(`${BEDROCK_LABEL} declined to classify`, "refusal");
+      }
+      throw new ClassificationUpstreamError(
+        `${BEDROCK_LABEL} replied without calling the tool`,
+        "no_tool_call"
+      );
+    }
+    return call.input;
+  };
+}
+
 /** The noop test provider: no network; see `noopClassificationOutput`. */
 const noopClient: ClassifierClient = async ({ integration, prompt }) =>
   noopClassificationOutput(integration, prompt);
@@ -528,6 +668,7 @@ export function createClassificationClients(
     anthropic: anthropicClient(fetchImpl, options.anthropicBaseUrl ?? ANTHROPIC_API_BASE_URL),
     openai: openAiClient(fetchImpl, options.openAiBaseUrl ?? OPENAI_API_BASE_URL),
     "google-vertex": vertexClient(fetchImpl),
+    "amazon-bedrock": bedrockClient(fetchImpl),
     noop: noopClient,
   };
 }

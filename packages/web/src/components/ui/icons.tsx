@@ -469,6 +469,27 @@ export function GoogleIcon({ className }: IconProps) {
   );
 }
 
+/** A neutral cloud glyph for Amazon Bedrock; inherits the theme color. */
+export function AwsIcon({ className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      data-testid="aws-icon"
+      fill="none"
+      stroke="currentColor"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2}
+        d="M7 18a4 4 0 01-.6-7.96A5.5 5.5 0 0117 8.5a4.75 4.75 0 01.5 9.5H7z"
+      />
+    </svg>
+  );
+}
+
 export function GitPrIcon({ className }: IconProps) {
   return (
     <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">

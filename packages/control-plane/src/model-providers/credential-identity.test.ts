@@ -51,3 +51,15 @@ describe("describeApiKeyFields", () => {
     });
   });
 });
+
+describe("describeApiKeyFields: Amazon Bedrock", () => {
+  it("derives no name or key id: the key format is not documented as exposing one", () => {
+    const bedrock = getModelProvider("amazon-bedrock")!;
+    expect(
+      describeApiKeyFields(bedrock, { apiKey: "ABSKQmVkcm9ja0FQSUtleS1hYmM=", region: "us-east-1" })
+    ).toEqual({
+      keyIds: {},
+      projectIds: {},
+    });
+  });
+});

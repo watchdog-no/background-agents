@@ -199,14 +199,17 @@ function providerAuthRows(modes: {
   xai: SessionProviderAuthMode;
   anthropic?: SessionProviderAuthMode;
   "google-vertex"?: SessionProviderAuthMode;
+  "amazon-bedrock"?: SessionProviderAuthMode;
 }): D1Row[] {
-  return (["openai", "xai", "anthropic", "google-vertex"] as const).map((provider) => ({
-    provider,
-    auth_mode: modes[provider] ?? "api_key",
-    provider_account_id: modes[provider] === "provider_account" ? "1".repeat(32) : null,
-    selection_source: "explicit",
-    inherited_from_session_id: null,
-  }));
+  return (["openai", "xai", "anthropic", "google-vertex", "amazon-bedrock"] as const).map(
+    (provider) => ({
+      provider,
+      auth_mode: modes[provider] ?? "api_key",
+      provider_account_id: modes[provider] === "provider_account" ? "1".repeat(32) : null,
+      selection_source: "explicit",
+      inherited_from_session_id: null,
+    })
+  );
 }
 
 const API_KEY_MODES = { openai: "api_key", xai: "api_key", anthropic: "api_key" } as const;
@@ -966,6 +969,135 @@ describe("UserEnvResolver", () => {
       h.db.accountRow = accountRow("disabled", { provider: "google-vertex" });
       expect(await h.resolver.getProviderAuthenticationError(VERTEX_MODEL)).toContain(
         "Google Vertex AI keyless access"
+      );
+    });
+  });
+  describe("amazon-bedrock credentials", () => {
+    const BEDROCK_ACCOUNT_ID = "1".repeat(32);
+    const BEDROCK_MODEL = "amazon-bedrock/global.amazon.nova-2-lite-v1:0";
+
+    function bedrockModes(mode: SessionProviderAuthMode) {
+      return { ...API_KEY_MODES, "amazon-bedrock": mode } as const;
+    }
+
+    function storeKey(fields: Record<string, string> = {}) {
+      storedProviderKeys.set("amazon-bedrock", {
+        fields: { apiKey: "ABSKsecret", region: "eu-west-1", ...fields },
+      });
+    }
+
+    function storeKeylessAccount(fields: Record<string, unknown>) {
+      storedAccountCredentials.set(BEDROCK_ACCOUNT_ID, {
+        payload: { kind: "aws_default_credentials", fields },
+        credentialSchemaVersion: 1,
+      });
+    }
+
+    it("api key: injects the bearer key and the app-owned region, no generic AWS names", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(bedrockModes("api_key"));
+      storeKey();
+
+      const env = await h.resolver.getUserEnvVars();
+      expect(env).toEqual({
+        AWS_BEARER_TOKEN_BEDROCK: "ABSKsecret",
+        AWS_BEDROCK_REGION: "eu-west-1",
+      });
+      expect(await h.resolver.getProviderAuthenticationError(BEDROCK_MODEL)).toBeNull();
+    });
+
+    it("api key: defaults the region, and resolves the default key with no snapshot row", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(API_KEY_MODES).filter(
+        (row) => row.provider !== "amazon-bedrock"
+      );
+      storedProviderKeys.set("amazon-bedrock", { fields: { apiKey: "ABSKsecret" } });
+
+      await expect(h.resolver.getUserEnvVars()).resolves.toEqual({
+        AWS_BEARER_TOKEN_BEDROCK: "ABSKsecret",
+        AWS_BEDROCK_REGION: "us-east-1",
+      });
+    });
+
+    it("never lets scoped secrets define the Bedrock names, but keeps generic AWS names", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(bedrockModes("api_key"));
+      h.db.globalSecretRows = await secretRows({
+        AWS_BEARER_TOKEN_BEDROCK: "scoped",
+        AWS_BEDROCK_REGION: "scoped",
+        AWS_BEDROCK_DEFAULT_CREDENTIALS_MANAGED: "1",
+        AWS_REGION: "mine",
+        AWS_ACCESS_KEY_ID: "mine",
+      });
+
+      await expect(h.resolver.getUserEnvVars()).resolves.toEqual({
+        AWS_REGION: "mine",
+        AWS_ACCESS_KEY_ID: "mine",
+      });
+    });
+
+    it("reports an auth error for a Bedrock model without a key", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(bedrockModes("api_key"));
+      expect(await h.resolver.getProviderAuthenticationError(BEDROCK_MODEL)).toContain(
+        "Amazon Bedrock"
+      );
+    });
+
+    it("keyless: injects only the region plus the managed marker, never a key", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(bedrockModes("provider_account"));
+      h.db.accountRow = accountRow("active", { provider: "amazon-bedrock" });
+      storeKeylessAccount({ region: "us-west-2" });
+      storeKey();
+
+      const env = await h.resolver.getUserEnvVars();
+      expect(env).toEqual({
+        AWS_BEDROCK_REGION: "us-west-2",
+        AWS_BEDROCK_DEFAULT_CREDENTIALS_MANAGED: "1",
+      });
+      expect(env).not.toHaveProperty("AWS_BEARER_TOKEN_BEDROCK");
+      expect(
+        Object.keys(env ?? {}).filter((name) =>
+          /^AWS_(ACCESS|SECRET|SESSION|PROFILE|ROLE|WEB|REGION)/.test(name)
+        )
+      ).toEqual([]);
+      expect(await h.resolver.getProviderAuthenticationError(BEDROCK_MODEL)).toBeNull();
+    });
+
+    it("keyless: a stored configuration without a region is unreadable", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(bedrockModes("provider_account"));
+      h.db.accountRow = accountRow("active", { provider: "amazon-bedrock" });
+      storeKeylessAccount({});
+
+      await expect(h.resolver.getUserEnvVars()).resolves.toBeUndefined();
+    });
+
+    it("a session pinned to the key ignores a configured keyless account", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(bedrockModes("api_key"));
+      storeKeylessAccount({ region: "us-west-2" });
+      storeKey();
+
+      const env = await h.resolver.getUserEnvVars();
+      expect(env?.AWS_BEDROCK_REGION).toBe("eu-west-1");
+      expect(env?.AWS_BEARER_TOKEN_BEDROCK).toBe("ABSKsecret");
+      expect(env).not.toHaveProperty("AWS_BEDROCK_DEFAULT_CREDENTIALS_MANAGED");
+    });
+
+    it("keyless: an unreadable configuration leaves the provider unauthenticated", async () => {
+      const h = makeHarness();
+      h.db.providerAuthRows = providerAuthRows(bedrockModes("provider_account"));
+      h.db.accountRow = accountRow("active", { provider: "amazon-bedrock" });
+      storedAccountCredentials.set(BEDROCK_ACCOUNT_ID, {
+        payload: { kind: "nonsense" },
+        credentialSchemaVersion: 1,
+      });
+
+      await expect(h.resolver.getUserEnvVars()).resolves.toBeUndefined();
+      expect(await h.resolver.getProviderAuthenticationError(BEDROCK_MODEL)).toContain(
+        "Amazon Bedrock"
       );
     });
   });

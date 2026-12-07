@@ -19,11 +19,12 @@ import {
   type ImageBuildStatus,
 } from "@open-inspect/shared/types/image-builds";
 import type { HarnessId } from "@open-inspect/shared/harnesses";
+import { getModelProvider } from "@open-inspect/shared/model-providers";
 import { z } from "zod";
 import {
   HARNESS_MIN_RUNTIME_GENERATION,
   MIN_COMPATIBLE_RUNTIME_GENERATION,
-  VERTEX_MIN_RUNTIME_GENERATION,
+  PROVIDER_MIN_RUNTIME_GENERATION,
 } from "../sandbox/runtime-manifest";
 
 export { IMAGE_BUILD_PROVIDER_IDS } from "@open-inspect/shared/types/image-builds";
@@ -100,12 +101,57 @@ export const MIN_COMPATIBLE_RUNTIME_VERSION = MIN_COMPATIBLE_RUNTIME_GENERATION;
  * skip older images without retiring any other session's images or
  * snapshots.
  */
-export function minCompatibleRuntimeVersionFor(harness: HarnessId, modelProvider?: string): number {
+export function minCompatibleRuntimeVersionFor(
+  harness: HarnessId,
+  modelProvider?: string,
+  injectedProviders: Iterable<string> = []
+): number {
   return Math.max(
     MIN_COMPATIBLE_RUNTIME_VERSION,
     HARNESS_MIN_RUNTIME_GENERATION[harness] ?? 0,
-    modelProvider === "google-vertex" ? VERTEX_MIN_RUNTIME_GENERATION : 0
+    providerRuntimeFloor([modelProvider ?? "", ...injectedProviders])
   );
+}
+
+/** The highest per-provider runtime floor among `providers`; providers without one add none. */
+export function providerRuntimeFloor(providers: Iterable<string>): number {
+  let floor = 0;
+  for (const provider of providers) {
+    if (Object.hasOwn(PROVIDER_MIN_RUNTIME_GENERATION, provider)) {
+      floor = Math.max(floor, PROVIDER_MIN_RUNTIME_GENERATION[provider] ?? 0);
+    }
+  }
+  return floor;
+}
+
+/**
+ * The providers with a runtime floor whose credentials or managed config are in a launch env,
+ * read from the catalog's env var names (API key and keyless account fields). A session of any
+ * model provider can receive another provider's credentials, so the floor follows the env.
+ */
+export function floorProvidersInEnv(env: Record<string, string> | undefined): string[] {
+  if (!env) return [];
+  return Object.keys(PROVIDER_MIN_RUNTIME_GENERATION).filter((provider) =>
+    providerEnvNames(provider).some((name) => Object.hasOwn(env, name))
+  );
+}
+
+/** Env var names the catalog injects for a provider's API key and keyless account config. */
+export function providerEnvNames(provider: string): string[] {
+  const definition = getModelProvider(provider);
+  return [...(definition?.apiKey?.fields ?? []), ...(definition?.subscription?.fields ?? [])]
+    .map((field) => field.envVar)
+    .filter((name): name is string => name !== undefined);
+}
+
+/** A copy of `env` without the catalog env vars of `providers`. */
+export function omitProviderEnv(
+  env: Record<string, string> | undefined,
+  providers: readonly string[]
+): Record<string, string> | undefined {
+  if (!env || providers.length === 0) return env;
+  const omitted = new Set(providers.flatMap(providerEnvNames));
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !omitted.has(name)));
 }
 
 /**

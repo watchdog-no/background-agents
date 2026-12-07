@@ -1,0 +1,124 @@
+---
+title: Amazon Bedrock
+description: Set up Amazon Bedrock for Amazon Ergo and Nova models with a Bedrock API key or keyless AWS default credentials, and troubleshoot common errors.
+audience: admin
+owner: security
+status: published
+lastReviewed: "2026-12-06"
+relatedCode:
+  - packages/shared/src/models.ts
+  - packages/shared/src/model-providers.ts
+  - packages/control-plane/src/auth/amazon-bedrock.ts
+  - packages/control-plane/src/auth/provider-api-key-validators.ts
+  - packages/control-plane/src/sandbox/managed-provider-env.ts
+  - docs/SECRETS.md
+---
+
+This page shows you how to prepare an AWS account, connect it under Settings › Model Providers, and fix the errors you are most likely to see. Amazon Bedrock bills model usage to your own AWS account.
+
+## What you get
+
+- The OpenCode harness only. The Claude Agent harness does not support Amazon Bedrock.
+- Opt-in models. Enable the **Amazon Bedrock** group under Settings › Models to pick them.
+
+| Model ID                                        | Notes                                     |
+| ----------------------------------------------- | ----------------------------------------- |
+| `amazon-bedrock/global.amazon.ergo-1.0`         | Global inference profile. Always reasons. |
+| `amazon-bedrock/global.amazon.nova-2-lite-v1:0` | Global inference profile.                 |
+| `amazon-bedrock/amazon.nova-pro-v1:0`           | In-region model id. No reasoning efforts. |
+| `amazon-bedrock/amazon.nova-micro-v1:0`         | In-region model id. No reasoning efforts. |
+
+Reasoning efforts are listed in [Choosing a model](/models/choosing-a-model#amazon-bedrock).
+
+Slack and Linear can use these models to pick a repository, but only with a Bedrock API key. The keyless connection is never used for classification. See [Slack](/integrations/slack#classification-model).
+
+## Create an IAM policy
+
+Attach a policy like the following to the identity that makes the calls: the IAM user behind a long-term API key, or the role used for [keyless access](#connect-keyless-aws-default-credentials). This policy allows invoking any Amazon Bedrock model or inference profile, not just the models currently supported by Open-Inspect. It also includes the permission used by **Verify**. The `Resource: "*"` entries are intentionally broad; use them only if this access level is appropriate for the identity.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "bedrock:ListFoundationModels",
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+Nova Pro and Nova Micro are called by their in-region id where the Region serves them, and otherwise through a geo inference profile. In the default Region (`us-east-1`) both are served in-region. The policy above covers inference profiles in other Regions too; the model must still be available in the Region and enabled for your account.
+
+**Data residency:** a geo profile can route a request to another Region in its geography, possibly outside the country of the Region you select (the `apac.` profile, for example, reaches Tokyo, Seoul, Mumbai, Singapore and Sydney). Where residency matters, choose a Region that serves the model in-region: for both models that is `us-east-1`, `eu-west-2` or `ap-southeast-2` (Nova Micro has no `apac.` profile, so it uses the in-region id elsewhere in APAC and fails in Regions that lack it).
+
+**Verify** calls the Bedrock control-plane `foundation-models` list. The policy above includes `bedrock:ListFoundationModels`; without it, Verify reports "could not verify" even though sessions might still work.
+
+For Ergo, AWS publishes the same policy shape for the US and Global inference profiles. See AWS's [Ergo coding tools page](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0-coding-tools.html) and [inference profile prerequisites](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-prereq.html).
+
+## Connect with an API key
+
+1. In the Amazon Bedrock console, choose **API keys**, then **Create long-term key**. A long-term key belongs to an IAM user; attach the policy above to that user.
+2. In Settings › Model Providers, open the **Amazon Bedrock** card, choose **Add API key**, and fill in:
+   - **API key**: the key value. Open-Inspect checks only that it is non-empty and has no whitespace on save.
+   - **Region**: choose from the Regions with a Bedrock runtime endpoint; it defaults to `us-east-1`. See [Model access and regions](#model-access-and-regions).
+3. Choose **Verify**, then save.
+
+The stored key is encrypted and never shown again. Keys appear as "API key", "API key 2", and so on, with their last four characters.
+
+**Short-term keys expire.** AWS limits them to at most 12 hours and they work only in the Region that generated them, so they are not suitable here. Use a long-term key, and rotate it in the console when your policy requires.
+
+AWS limits Bedrock API keys to Bedrock and Bedrock Runtime actions.
+
+## Model access and regions
+
+- **Global inference profiles** (`global.` ids: Ergo and Nova 2 Lite) can be called from any commercial Region in the lists AWS publishes, and AWS routes the request. Your IAM policy must allow the foundation model in the Regions the profile can route to, which is why the policy above uses `*`. Ergo's base model id `amazon.ergo-1.0` cannot be called directly.
+- **Nova Pro and Nova Micro** use their in-region id where the Region serves them, and otherwise a geo inference profile (see [the IAM policy](#create-an-iam-policy) above). Nova Micro has no `apac.` profile, so it isn't available in Tokyo (ap-northeast-1). Check the current [regional availability table](https://docs.aws.amazon.com/bedrock/latest/userguide/models-region-compatibility.html) before you choose a Region.
+- Make sure your account has access to each model in the Region you call from.
+- **Ergo always reasons.** It has no `none` effort, and AWS asks for an output limit of at least 8,192 tokens because it spends some of that on reasoning before it answers.
+
+## Connect keyless (AWS default credentials)
+
+Choose **AWS default credentials** on the card to store only the Region. Open-Inspect sends no key, so the sandbox must supply credentials itself through the default AWS credential chain, for example:
+
+- `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (and `AWS_SESSION_TOKEN`) in the sandbox environment.
+- A shared credentials profile, selected with `AWS_PROFILE`.
+- An instance or container role.
+- Web identity, with `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`.
+
+Open-Inspect never sets or overrides any of these in this mode. The keyless connection stores only the region and doesn't verify the sandbox's credentials. The connection counts as ready once saved. The identity needs the [IAM policy](#create-an-iam-policy) above.
+
+Other `AWS_*` secrets are not reserved, so you can set them as ordinary secrets. Only `AWS_BEARER_TOKEN_BEDROCK` and `AWS_BEDROCK_REGION` are reserved.
+
+### Outline for web identity from Modal
+
+This is deploy-side work outside Open-Inspect, and an outline rather than a tested recipe.
+
+1. In IAM, create an OIDC identity provider for Modal's issuer, `https://oidc.modal.com`. Modal's tokens carry the audience `oidc.modal.com`, which is the audience the provider expects.
+2. Create an IAM role whose trust policy allows `sts:AssumeRoleWithWebIdentity` from that provider. Scope it with a condition on the token's `sub` claim, which Modal builds from the workspace and environment (for example, `modal:workspace_id:<id>:environment_name:<name>:...`). Attach the [policy](#create-an-iam-policy) above.
+3. Create sandboxes with `include_oidc_identity_token=True`. Modal Functions receive an identity token by default, but Sandboxes need this opt-in. Modal refreshes the token at the path in `MODAL_IDENTITY_TOKEN_FILE`.
+4. In the sandbox environment, set `AWS_ROLE_ARN` to the role and `AWS_WEB_IDENTITY_TOKEN_FILE` to that token file path, so the AWS default credential chain picks them up.
+
+See AWS's [web identity federation](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_oidc.html) and Modal's [OIDC integration](https://modal.com/docs/guide/oidc-integration).
+
+## Troubleshooting
+
+| Symptom                                                         | Likely cause and fix                                                                                                                                                                                                            |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Verify says "Could not verify"                                  | The key lacks `bedrock:ListFoundationModels` permission (Verify calls the Bedrock control-plane `foundation-models` list). Add that permission to the key's IAM user. Keys with only invoke permissions will work for sessions. |
+| Verify says the key was rejected                                | The key is invalid or expired. Replace it.                                                                                                                                                                                      |
+| 403 `AccessDeniedException`                                     | The identity lacks the invoke permissions on the inference-profile and foundation-model ARNs above, or the model is not enabled for your account in that Region.                                                                |
+| 400 "The provided model identifier is invalid"                  | Call from a Region that offers the model, and confirm your account has access to it. For Nova Pro and Nova Micro, change **Region** to one with in-region support.                                                              |
+| 400 "Invocation of model ID ... with in-region isn't supported" | An Ergo base model id was used. Use the `global.` inference profile ids Open-Inspect lists.                                                                                                                                     |
+| 403 `UnrecognizedClientException`                               | The Bedrock API key is invalid or has expired. Replace it. With keyless access, check that the sandbox actually provides credentials.                                                                                           |
+| 429 `ThrottlingException`                                       | Your account's quota for the model is used up. Retry later, request a quota increase, or try another model.                                                                                                                     |
+| Slack or Linear note `provider_auth_failed`                     | AWS answered the classifier call with 401 or 403: the key was revoked or expired, or its IAM user cannot invoke the model. Fix it as for a 403, or replace the key.                                                             |
+| Slack or Linear note `classification_model_unavailable`         | AWS answered with 404, or a 400 about the model or inference profile: the model is not offered in the chosen **Region** or your account has no access to it. Change **Region**, or choose another classification model.         |
+
+For classification, see [Slack](/integrations/slack#classification-model) and [Linear](/integrations/linear#settings--integrations--linear).

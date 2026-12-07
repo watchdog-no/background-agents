@@ -189,7 +189,13 @@ describe("classification model pickers", () => {
   });
 
   it("support exactly the providers with a control-plane client", () => {
-    expect(CLASSIFICATION_PROVIDER_IDS).toEqual(["anthropic", "openai", "google-vertex", "noop"]);
+    expect(CLASSIFICATION_PROVIDER_IDS).toEqual([
+      "anthropic",
+      "openai",
+      "google-vertex",
+      "amazon-bedrock",
+      "noop",
+    ]);
   });
 });
 

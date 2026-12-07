@@ -4,6 +4,12 @@ New features, integrations, and notable improvements to Open-Inspect — newest 
 
 ## December 7, 2026
 
+**Amazon Bedrock model provider.** Run Amazon Ergo and Nova models on OpenCode with a Bedrock API
+key or the sandbox's AWS default credentials.
+
+**Upgrade note (Amazon Bedrock).** `AWS_BEARER_TOKEN_BEDROCK` and `AWS_BEDROCK_REGION` are now
+reserved, and scoped secrets with these names stop applying.
+
 **Sync model catalog (3 removals, 6 additions).** Adds new OpenCode models and new Google Vertex AI
 models; retired models map to their replacements.
 

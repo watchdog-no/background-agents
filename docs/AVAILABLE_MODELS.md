@@ -236,6 +236,19 @@ Providers. Setup guide: <https://docs.backgroundagents.dev/models/google-vertex>
 | `google-vertex/gemini-4-hydrogen`         | Gemini 4 Hydrogen | Cheapest Gemini, on Google Vertex AI                                   | low, medium, high, xhigh            | medium         |
 | `google-vertex/gemini-3.8-flash`          | Gemini 3.8 Flash  | Previous-generation fast Gemini, on Google Vertex AI                   | low, medium, high                   | high           |
 
+## Amazon Bedrock
+
+Runs on OpenCode only. Opt-in group. Credential: an Amazon Bedrock API key, or keyless access (the
+sandbox's AWS default credentials), connected under Settings > Model Providers. Setup guide:
+<https://docs.backgroundagents.dev/models/amazon-bedrock>.
+
+| Model ID                                        | Display name       | Description                                  | Reasoning efforts             | Default effort |
+| ----------------------------------------------- | ------------------ | -------------------------------------------- | ----------------------------- | -------------- |
+| `amazon-bedrock/global.amazon.ergo-1.0`         | Amazon Ergo 1.0    | Amazon's reasoning model, on Amazon Bedrock  | low, medium, high, xhigh, max | high           |
+| `amazon-bedrock/global.amazon.nova-2-lite-v1:0` | Amazon Nova 2 Lite | Fast and affordable, on Amazon Bedrock       | none, low, medium, high       | medium         |
+| `amazon-bedrock/amazon.nova-pro-v1:0`           | Amazon Nova Pro    | Balanced multimodal model, on Amazon Bedrock | Not supported                 | N/A            |
+| `amazon-bedrock/amazon.nova-micro-v1:0`         | Amazon Nova Micro  | Lowest latency and cost, on Amazon Bedrock   | Not supported                 | N/A            |
+
 ## How models are added and removed
 
 The catalog in `packages/shared/src/models.ts` is synced periodically against

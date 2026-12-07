@@ -12,6 +12,7 @@ import { z } from "zod";
 import {
   apiKeyCredentialName,
   getModelProvider,
+  isKeylessSubscriptionKind,
   modelProviderIdSchema,
   withIndefiniteArticle,
   type ModelProviderId,
@@ -209,6 +210,7 @@ export const CLASSIFICATION_PROVIDER_IDS = [
   "anthropic",
   "openai",
   "google-vertex",
+  "amazon-bedrock",
   "noop",
 ] as const satisfies readonly ModelProviderId[];
 export type ClassificationProviderId = (typeof CLASSIFICATION_PROVIDER_IDS)[number];
@@ -291,8 +293,7 @@ export function checkClassificationModel(
   if (connection?.apiKey) return null;
   const name = providerName(provider);
   const credential = withIndefiniteArticle(apiKeyCredentialName(provider));
-  const keyless =
-    getModelProvider(provider)?.subscription?.kind === "application_default_credentials";
+  const keyless = isKeylessSubscriptionKind(getModelProvider(provider)?.subscription?.kind);
   const reason = connection?.subscription
     ? `needs ${credential} for ${name}: ${keyless ? "keyless access" : "subscriptions"} can't be used for classification`
     : `needs ${credential} for ${name}, and none is connected`;
