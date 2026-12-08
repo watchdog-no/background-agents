@@ -169,6 +169,122 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   depends_on = [aws_s3_bucket_versioning.this]
 }
 
+# Every client of these buckets already uses HTTPS. The policy makes that a
+# property of the bucket instead of each client's default, so a misconfigured
+# endpoint fails instead of sending data in the clear.
+locals {
+  bucket_arns = {
+    media       = aws_s3_bucket.media.arn
+    backups     = aws_s3_bucket.backups.arn
+    access_logs = aws_s3_bucket.access_logs.arn
+  }
+
+  deny_insecure_transport = {
+    for key, arn in local.bucket_arns : key => {
+      Sid       = "DenyInsecureTransport"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:*"
+      Resource  = [arn, "${arn}/*"]
+      Condition = { Bool = { "aws:SecureTransport" = "false" } }
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "this" {
+  for_each = local.buckets
+
+  bucket = each.value
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [local.deny_insecure_transport[each.key]]
+  })
+
+  # A bucket policy is refused while the public access block is still being
+  # written, even one that grants no public access.
+  depends_on = [aws_s3_bucket_public_access_block.this]
+}
+
+# ---------------------------------------------------------------------------
+# Access logs
+# ---------------------------------------------------------------------------
+# S3 server access logs record every request to the media and backups buckets,
+# for investigating who read or changed what. They go to a bucket of their
+# own: logging a bucket into itself logs its own log writes.
+
+resource "aws_s3_bucket" "access_logs" {
+  bucket        = "${var.name}-access-logs-${data.aws_caller_identity.current.account_id}"
+  force_destroy = var.force_destroy_storage
+
+  tags = merge(local.tags, { Name = "${var.name}-access-logs" })
+}
+
+resource "aws_s3_bucket_public_access_block" "access_logs" {
+  bucket                  = aws_s3_bucket.access_logs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# The log delivery service accepts SSE-S3 on its target, not SSE-KMS.
+resource "aws_s3_bucket_server_side_encryption_configuration" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+
+  rule {
+    id     = "expire-access-logs"
+    status = "Enabled"
+
+    filter {}
+
+    expiration {
+      days = var.log_retention_days
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      local.deny_insecure_transport.access_logs,
+      {
+        Sid       = "AllowAccessLogDelivery"
+        Effect    = "Allow"
+        Principal = { Service = "logging.s3.amazonaws.com" }
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.access_logs.arn}/*"
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+          ArnLike      = { "aws:SourceArn" = [aws_s3_bucket.media.arn, aws_s3_bucket.backups.arn] }
+        }
+      },
+    ]
+  })
+
+  depends_on = [aws_s3_bucket_public_access_block.access_logs]
+}
+
+resource "aws_s3_bucket_logging" "this" {
+  for_each = local.buckets
+
+  bucket        = each.value
+  target_bucket = aws_s3_bucket.access_logs.id
+  target_prefix = "${each.key}/"
+
+  depends_on = [aws_s3_bucket_policy.access_logs]
+}
+
 # ---------------------------------------------------------------------------
 # Image registry
 # ---------------------------------------------------------------------------

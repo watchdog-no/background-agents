@@ -150,7 +150,7 @@ variable "force_destroy_storage" {
 # ---------------------------------------------------------------------------
 
 variable "log_retention_days" {
-  description = "Retention on the CloudWatch log group the containers write to."
+  description = "Days the deployment keeps its logs: the CloudWatch log group the containers write to, and the S3 access logs of the media and backups buckets."
   type        = number
   default     = 30
 }
