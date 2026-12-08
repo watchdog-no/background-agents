@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import type { WebhookEventMap } from "@octokit/webhooks-types";
+import type { EmitterWebhookEventName } from "@octokit/webhooks";
 import type { ConditionType } from "../types";
 
-type GitHubWebhookEvent = Extract<keyof WebhookEventMap, string>;
+type GitHubWebhookEventAction = Extract<EmitterWebhookEventName, `${string}.${string}`>;
 
 export const DEFAULT_GITHUB_CONCLUSION = "success" as const;
 
@@ -33,14 +33,17 @@ export function getGitHubConclusionOptions(eventType?: string): readonly string[
   return NO_GITHUB_CONCLUSIONS;
 }
 
-type GitHubEventCatalogEntry<E extends GitHubWebhookEvent = GitHubWebhookEvent> = {
-  event: E;
-  action: Extract<WebhookEventMap[E], { action: string }>["action"];
-  displayName: string;
-  description: string;
-  shortLabel: string;
-  supportedConditions: readonly ConditionType[];
-};
+type GitHubEventCatalogEntry<Pair extends GitHubWebhookEventAction = GitHubWebhookEventAction> =
+  Pair extends `${infer Event}.${infer Action}`
+    ? {
+        event: Event;
+        action: Action;
+        displayName: string;
+        description: string;
+        shortLabel: string;
+        supportedConditions: readonly ConditionType[];
+      }
+    : never;
 
 export const GITHUB_WEBHOOK_EVENT_CATALOG = [
   {
