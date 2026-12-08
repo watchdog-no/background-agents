@@ -63,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(278);
+    expect(routes).toHaveLength(279);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(214);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(278);
+    expect(new Set(paths).size).toBe(215);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(279);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -148,7 +148,20 @@ describe("route policy table", () => {
     });
   });
 
-  it("gates member merges on the merge grant, with member reads for previews", () => {
+  it("gates member reads and merges on their respective permissions", () => {
+    for (const path of ["/members", "/members/user-1"]) {
+      const route = routeFor("GET", path);
+      expect(route, `GET ${path}`).toMatchObject({
+        authentication: { kind: "user" },
+        authorization: {
+          kind: "active-user",
+          allOf: [{ kind: "permission", permission: "workspace.members.read" }],
+          auditAllowed: false,
+        },
+        cacheControl: "private, no-store",
+      });
+      expect(route?.personalAccessTokens, `GET ${path}`).toBeUndefined();
+    }
     expect(routeFor("POST", "/members/merge/preview")?.authorization).toMatchObject({
       kind: "active-user",
       allOf: [{ permission: "workspace.members.merge" }, { permission: "workspace.members.read" }],

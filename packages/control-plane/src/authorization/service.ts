@@ -7,6 +7,7 @@ import {
   type PermissionId,
   type RoleSummary,
   type WorkspaceMember,
+  type WorkspaceMemberDetail,
 } from "@open-inspect/shared/rbac";
 import {
   AuthorizationStore,
@@ -91,14 +92,46 @@ export class AuthorizationService {
     return role ? this.toRoleSummary(role) : null;
   }
 
-  /** Lists assigned workspace members with suspension and role state. */
-  async listMembers(): Promise<WorkspaceMember[]> {
-    return this.store.listMembers();
+  /** Lists assigned workspace members with suspension, role, and connected-provider state. */
+  async listMembers(actorUserId?: string): Promise<WorkspaceMember[]> {
+    const members = await this.store.listMembers();
+    if (!actorUserId || !members.some((member) => member.role.key === "owner")) {
+      return members;
+    }
+    if (await this.actorCanReadOwnerIdentities(actorUserId)) return members;
+    return members.map((member) =>
+      member.role.key === "owner" ? { ...member, connectedProviders: null } : member
+    );
   }
 
   /** Returns one assigned workspace member, or null when absent or unassigned. */
   async getMember(userId: string): Promise<WorkspaceMember | null> {
     return this.store.getMember(userId);
+  }
+
+  /**
+   * Returns full member details including linked identities, teams, and record counts.
+   * Owner-account identities and provider tags are withheld unless the viewer may transfer ownership.
+   */
+  async getMemberDetail(
+    userId: string,
+    actorUserId: string
+  ): Promise<WorkspaceMemberDetail | null> {
+    const detail = await this.store.getMemberDetail(userId, Date.now());
+    if (!detail) return null;
+    if (detail.role.key !== "owner" || (await this.actorCanReadOwnerIdentities(actorUserId))) {
+      return detail;
+    }
+    return {
+      ...detail,
+      connectedProviders: null,
+      identities: null,
+    };
+  }
+
+  private async actorCanReadOwnerIdentities(actorUserId: string): Promise<boolean> {
+    const actor = await this.getEffectiveAuthorization(actorUserId);
+    return actor.permissions.includes("workspace.transfer_ownership");
   }
 
   /** Replaces a member's role under actor revalidation and ownership invariants. */

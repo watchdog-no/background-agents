@@ -77,6 +77,7 @@ describe("WorkspaceSettings", () => {
           email: null,
           suspendedAt: null,
           role: { id: "role_builtin_member", key: "member" as const, name: "Member" },
+          connectedProviders: ["github"],
         })
       ),
       roles: [],
@@ -122,6 +123,7 @@ describe("WorkspaceSettings", () => {
           email: "ada@example.com",
           suspendedAt: null,
           role: { id: "role_release", key: null, name: "Release Managers" },
+          connectedProviders: ["github", "slack"],
         },
       ],
       roles: [],
@@ -158,6 +160,7 @@ describe("WorkspaceSettings", () => {
           email: "owner@example.com",
           suspendedAt: null,
           role: { id: "role_builtin_owner", key: "owner", name: "Owner" },
+          connectedProviders: ["github"],
         },
       ],
       roles: [
@@ -193,6 +196,7 @@ describe("WorkspaceSettings", () => {
       email: "ada@example.com",
       suspendedAt: 100,
       role: { id: "role_builtin_member", key: "member" as const, name: "Member" },
+      connectedProviders: ["slack"],
     };
     vi.mocked(useCurrentUserAuthorization).mockReturnValue({
       authorization: null,
@@ -230,6 +234,7 @@ describe("WorkspaceSettings", () => {
       email: "ada@example.com",
       suspendedAt: null,
       role: { id: "role_builtin_member", key: "member" as const, name: "Member" },
+      connectedProviders: ["github"],
     };
     vi.mocked(useCurrentUserAuthorization).mockReturnValue({
       authorization: null,
@@ -281,5 +286,64 @@ describe("WorkspaceSettings", () => {
 
     finishUpdate();
     await waitFor(() => expect(screen.getByRole("combobox")).toBeEnabled());
+  });
+
+  it("shows connected profile tags and links each member to their detail page", () => {
+    vi.mocked(useCurrentUserAuthorization).mockReturnValue({
+      authorization: null,
+      loading: false,
+      error: null,
+      hasPermission: (permission) => permission === "workspace.members.read",
+    });
+    vi.mocked(useWorkspaceAdministration).mockReturnValue({
+      members: [
+        {
+          userId: "11111111111111111111111111111111",
+          displayName: "Ada",
+          email: "ada@example.com",
+          suspendedAt: null,
+          role: { id: "role_builtin_member", key: "member", name: "Member" },
+          connectedProviders: ["github", "slack"],
+        },
+        {
+          userId: "22222222222222222222222222222222",
+          displayName: "Unlinked",
+          email: "unlinked@example.com",
+          suspendedAt: 100,
+          role: { id: "role_builtin_viewer", key: "viewer", name: "Viewer" },
+          connectedProviders: [],
+        },
+        {
+          userId: "33333333333333333333333333333333",
+          displayName: "Owner",
+          email: "owner@example.com",
+          suspendedAt: null,
+          role: { id: "role_builtin_owner", key: "owner", name: "Owner" },
+          connectedProviders: null,
+        },
+      ],
+      roles: [],
+      loading: false,
+      error: undefined,
+      refreshError: undefined,
+      updateMember: vi.fn(),
+      previewMerge: vi.fn(),
+      mergeMembers: vi.fn(),
+    });
+
+    render(<WorkspaceSettings />);
+
+    expect(screen.getByText("GitHub")).toBeInTheDocument();
+    expect(screen.getByText("Slack")).toBeInTheDocument();
+    expect(screen.getByText("No linked profiles")).toBeInTheDocument();
+    expect(screen.getByText("Suspended")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Ada/ })).toHaveAttribute(
+      "href",
+      "/settings/members/11111111111111111111111111111111"
+    );
+    expect(screen.getByRole("link", { name: /Unlinked/ })).toHaveAttribute(
+      "href",
+      "/settings/members/22222222222222222222222222222222"
+    );
   });
 });

@@ -5,6 +5,7 @@ import {
   memberMergePreviewSchema,
   memberMergeResultSchema,
   roleListResponseSchema,
+  workspaceMemberDetailSchema,
   workspaceMemberListResponseSchema,
   type EffectiveAuthorization,
   type MemberMergeInput,
@@ -12,15 +13,55 @@ import {
   type MemberMergeResult,
   type RoleSummary,
   type WorkspaceMember,
+  type WorkspaceMemberDetail,
 } from "@open-inspect/shared/rbac";
 import { browserApiFetch } from "@/lib/browser-api-fetch";
 import { clearAuthSessionCache, useAuthSession } from "@/lib/auth-session";
 import { currentUserAuthorizationKey } from "./use-current-user-authorization";
 
+class MemberRequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message);
+    this.name = "MemberRequestError";
+  }
+}
+
+/** SWR cache key for a single workspace member's detail view. */
+function memberDetailKey(userId: string): `/api/members/${string}` {
+  return `/api/members/${encodeURIComponent(userId)}`;
+}
+
 async function fetchMembers(): Promise<WorkspaceMember[]> {
   const response = await browserApiFetch("/api/members");
   if (!response.ok) throw new Error(`Members request failed (${response.status})`);
   return workspaceMemberListResponseSchema.parse(await response.json());
+}
+
+async function fetchMemberDetail(path: `/api/members/${string}`): Promise<WorkspaceMemberDetail> {
+  const response = await browserApiFetch(path);
+  if (!response.ok) {
+    throw new MemberRequestError(response.status, `Member request failed (${response.status})`);
+  }
+  return workspaceMemberDetailSchema.parse(await response.json());
+}
+
+/** Loads full details for one workspace member when the current user may read members. */
+export function useWorkspaceMember(userId: string | null, enabled: boolean) {
+  const key = enabled && userId ? memberDetailKey(userId) : null;
+  const result = useSWR(key, fetchMemberDetail);
+  const notFound =
+    result.error instanceof MemberRequestError &&
+    (result.error.status === 404 || result.error.status === 400);
+  return {
+    member: result.data ?? null,
+    loading: enabled && result.isLoading,
+    notFound,
+    error: notFound ? undefined : result.error,
+    refresh: () => result.mutate(),
+  };
 }
 
 async function fetchRoles(): Promise<RoleSummary[]> {
@@ -74,18 +115,33 @@ export function useWorkspaceAdministration(input: { readMembers: boolean; readRo
 
     const nextRole =
       action.kind === "role" ? roles.data?.find(({ id }) => id === action.roleId) : null;
+    const nextSuspendedAt =
+      action.kind === "status" ? (action.suspended ? Date.now() : null) : undefined;
     try {
-      await members.mutate(
-        (current) =>
-          current?.map((member) => {
-            if (member.userId !== user.userId) return member;
+      await Promise.all([
+        members.mutate(
+          (current) =>
+            current?.map((member) => {
+              if (member.userId !== user.userId) return member;
+              if (action.kind === "status") {
+                return { ...member, suspendedAt: nextSuspendedAt ?? null };
+              }
+              return nextRole ? { ...member, role: roleReference(nextRole) } : member;
+            }),
+          { revalidate: false }
+        ),
+        mutate<WorkspaceMemberDetail>(
+          memberDetailKey(user.userId),
+          (current) => {
+            if (!current) return current;
             if (action.kind === "status") {
-              return { ...member, suspendedAt: action.suspended ? Date.now() : null };
+              return { ...current, suspendedAt: nextSuspendedAt ?? null };
             }
-            return nextRole ? { ...member, role: roleReference(nextRole) } : member;
-          }),
-        { revalidate: false }
-      );
+            return nextRole ? { ...current, role: roleReference(nextRole) } : current;
+          },
+          { revalidate: false }
+        ),
+      ]);
 
       if (action.kind === "role" && nextRole && nextRole.id !== user.role.id) {
         await roles.mutate(
@@ -159,8 +215,13 @@ export function useWorkspaceAdministration(input: { readMembers: boolean; readRo
           ),
         { revalidate: false }
       ),
+      mutate(memberDetailKey(merge.sourceUserId), undefined, { revalidate: false }),
     ]);
-    void Promise.all([members.mutate(), roles.mutate()]).catch(() => undefined);
+    void Promise.all([
+      members.mutate(),
+      roles.mutate(),
+      mutate(memberDetailKey(merge.targetUserId)),
+    ]).catch(() => undefined);
     return result;
   }
 

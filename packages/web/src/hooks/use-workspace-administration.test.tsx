@@ -7,7 +7,7 @@ import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAuthSessionCache, useAuthSession } from "@/lib/auth-session";
 import { browserApiFetch } from "@/lib/browser-api-fetch";
-import { useWorkspaceAdministration } from "./use-workspace-administration";
+import { useWorkspaceAdministration, useWorkspaceMember } from "./use-workspace-administration";
 
 vi.mock("@/lib/auth-session", () => ({
   useAuthSession: vi.fn(),
@@ -26,6 +26,7 @@ const member = {
   avatarUrl: null,
   suspendedAt: null,
   role: { id: "role_builtin_member", key: "member" as const, name: "Member" },
+  connectedProviders: ["github"],
   createdAt: 1,
 };
 
@@ -89,6 +90,7 @@ describe("useWorkspaceAdministration", () => {
       email: "ada@example.com",
       suspendedAt: null,
       role: member.role,
+      connectedProviders: ["github"],
     };
     vi.mocked(browserApiFetch)
       .mockResolvedValueOnce(
@@ -155,6 +157,7 @@ describe("useWorkspaceAdministration", () => {
       email: "ada@example.com",
       suspendedAt: null,
       role: member.role,
+      connectedProviders: ["github"],
     };
     const source = { ...target, userId: mergeInput.sourceUserId, email: "ada@corp.example" };
     const role = { ...member.role, description: null, permissions: [], assignmentCount: 2 };
@@ -186,5 +189,57 @@ describe("useWorkspaceAdministration", () => {
     await waitFor(() => expect(result.current.refreshError).toBeDefined());
     expect(result.current.error).toBeUndefined();
     expect(result.current.members.map(({ userId }) => userId)).toEqual([target.userId]);
+  });
+
+  it("loads member details via useWorkspaceMember and flags 404/400 as notFound", async () => {
+    vi.mocked(browserApiFetch)
+      .mockResolvedValueOnce(
+        Response.json({
+          userId: member.userId,
+          displayName: "Ada",
+          email: "ada@example.com",
+          emailVerified: true,
+          avatarUrl: null,
+          suspendedAt: null,
+          createdAt: 1000,
+          updatedAt: 2000,
+          role: member.role,
+          connectedProviders: ["github", "slack"],
+          identities: [
+            {
+              id: "id-1",
+              provider: "github",
+              providerUserId: "583231",
+              login: "ada-gh",
+              email: "ada@example.com",
+              createdAt: 1000,
+            },
+          ],
+          teams: [],
+          counts: {
+            sessions: 2,
+            sharedSessions: 0,
+            automations: 1,
+            memories: 0,
+            skillProfiles: 0,
+            scmTokens: 1,
+            modelProviderConnections: 0,
+            activeBrowserSessions: 1,
+            personalAccessTokens: 0,
+          },
+        })
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+
+    const loaded = renderHook(() => useWorkspaceMember(member.userId, true), { wrapper });
+    await waitFor(() => expect(loaded.result.current.member?.userId).toBe(member.userId));
+    expect(loaded.result.current.notFound).toBe(false);
+    expect(loaded.result.current.member?.identities).toHaveLength(1);
+
+    const missing = renderHook(() => useWorkspaceMember("22222222222222222222222222222222", true), {
+      wrapper,
+    });
+    await waitFor(() => expect(missing.result.current.notFound).toBe(true));
+    expect(missing.result.current.error).toBeUndefined();
   });
 });

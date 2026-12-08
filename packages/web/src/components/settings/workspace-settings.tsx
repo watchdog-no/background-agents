@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { isWorkspaceAdmin } from "@open-inspect/shared/rbac";
+import { Badge } from "@/components/ui/badge";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
 import { useWorkspaceAdministration } from "@/hooks/use-workspace-administration";
+import { formatProviderLabel } from "./member-merge-summary";
 import { MergeMembersDialog } from "./merge-members-dialog";
 import { SignInAllowlistSection } from "./sign-in-allowlist-section";
 
@@ -94,14 +97,31 @@ export function WorkspaceSettings() {
                 key={member.userId}
                 className="grid gap-3 p-4 sm:grid-cols-[1fr_12rem_auto] sm:items-center"
               >
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-foreground">
-                    {member.displayName ?? member.email ?? member.userId}
-                  </p>
+                <Link
+                  href={`/settings/members/${encodeURIComponent(member.userId)}`}
+                  className="group min-w-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <div className="flex items-center gap-2">
+                    <p className="truncate font-medium text-foreground group-hover:underline">
+                      {member.displayName ?? member.email ?? member.userId}
+                    </p>
+                    {member.suspendedAt !== null && <Badge variant="pr-closed">Suspended</Badge>}
+                  </div>
                   <p className="truncate text-xs text-muted-foreground">
                     {member.email ?? member.userId}
                   </p>
-                </div>
+                  {member.connectedProviders !== null && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                      {member.connectedProviders.length > 0 ? (
+                        member.connectedProviders.map((provider) => (
+                          <Badge key={provider}>{formatProviderLabel(provider)}</Badge>
+                        ))
+                      ) : (
+                        <span className="text-xs text-muted-foreground">No linked profiles</span>
+                      )}
+                    </div>
+                  )}
+                </Link>
                 {canAssignRoles &&
                 (member.role.key !== "owner" ||
                   (canTransfer &&

@@ -190,6 +190,24 @@ describe("SettingsShell", () => {
     expect(screen.getByText("Integration settings")).toBeInTheDocument();
   });
 
+  it("highlights Workspace access for nested member detail routes and redirects unauthorized viewers", () => {
+    mocks.pathname = "/settings/members/11111111111111111111111111111111";
+
+    render(<SettingsShell>Member detail</SettingsShell>);
+
+    expect(screen.getByRole("button", { name: "Workspace access" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+    expect(screen.getByText("Member detail")).toBeInTheDocument();
+
+    cleanup();
+    mocks.permissions = [];
+    render(<SettingsShell>Member detail</SettingsShell>);
+    expect(mocks.replace).toHaveBeenCalledWith("/settings?tab=appearance");
+    expect(screen.queryByText("Member detail")).not.toBeInTheDocument();
+  });
+
   it("does not block unrelated settings while team memberships load", () => {
     mocks.pathname = "/settings/integrations/github";
     mocks.teamsLoading = true;

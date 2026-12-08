@@ -593,4 +593,122 @@ describe("RBAC routes", () => {
       code: "active_user_required",
     });
   });
+
+  it("lists connected providers on GET /members and serves full details on GET /members/:id", async () => {
+    const ownerId = await seedOwner();
+    const userStore = new UserStore(sqlDatabase(env.DB));
+    const member = await userStore.createUser({
+      displayName: "Sam",
+      email: "sam@example.com",
+      emailVerified: true,
+    });
+    await userStore.createIdentity({
+      userId: ownerId,
+      provider: "github",
+      providerUserId: "1001",
+      providerLogin: "owner-gh",
+      providerEmail: "owner@example.com",
+    });
+    await userStore.createIdentity({
+      userId: member.id,
+      provider: "slack",
+      providerUserId: "U0SAM",
+      providerEmail: "sam@corp.example",
+    });
+    await userStore.createIdentity({
+      userId: member.id,
+      provider: "github",
+      providerUserId: "2002",
+      providerLogin: "sam-gh",
+      providerEmail: "sam@example.com",
+    });
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO teams (id, slug, name, created_at, updated_at)
+         VALUES ('team-platform', 'platform', 'Platform', 100, 100)`
+      ),
+      env.DB.prepare(
+        `INSERT INTO team_memberships (team_id, user_id, role, source, created_at)
+         VALUES ('team-platform', ?, 'lead', 'manual', 200)`
+      ).bind(member.id),
+      env.DB.prepare(
+        `INSERT INTO sessions (id, repo_owner, repo_name, status, created_at, updated_at, user_id)
+         VALUES ('sess-1', 'acme', 'app', 'completed', 300, 300, ?)`
+      ).bind(member.id),
+    ]);
+
+    const listResponse = await serviceFetch("https://cp.test/members");
+    expect(listResponse.status).toBe(200);
+    const members =
+      await listResponse.json<Array<{ userId: string; connectedProviders: string[] | null }>>();
+    expect(members.find((entry) => entry.userId === member.id)?.connectedProviders).toEqual([
+      "github",
+      "slack",
+    ]);
+    expect(members.find((entry) => entry.userId === ownerId)?.connectedProviders).toEqual([
+      "github",
+    ]);
+
+    const detailResponse = await serviceFetch(`https://cp.test/members/${member.id}`);
+    expect(detailResponse.status).toBe(200);
+    const detail = await detailResponse.json<{ identities: unknown[] }>();
+    // Both identities can share a created_at millisecond, so don't depend on their order.
+    expect(detail.identities).toHaveLength(2);
+    expect(detail.identities).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          provider: "slack",
+          providerUserId: "U0SAM",
+          email: "sam@corp.example",
+          login: null,
+        }),
+        expect.objectContaining({
+          provider: "github",
+          providerUserId: "2002",
+          login: "sam-gh",
+          email: "sam@example.com",
+        }),
+      ])
+    );
+    expect(detail).toMatchObject({
+      userId: member.id,
+      displayName: "Sam",
+      email: "sam@example.com",
+      emailVerified: true,
+      connectedProviders: ["github", "slack"],
+      teams: [
+        { teamId: "team-platform", teamName: "Platform", teamSlug: "platform", role: "lead" },
+      ],
+      counts: { sessions: 1, sharedSessions: 0, automations: 0 },
+    });
+
+    // Administrators see non-Owner identities, but Owner identities and provider tags are withheld.
+    const adminId = "adad0000000000000000000000000000";
+    const adminList = await serviceFetch("https://cp.test/members", {
+      as: { userId: adminId, role: "administrator" },
+    });
+    expect(adminList.status).toBe(200);
+    const adminMembers =
+      await adminList.json<Array<{ userId: string; connectedProviders: string[] | null }>>();
+    expect(adminMembers.find((entry) => entry.userId === ownerId)?.connectedProviders).toBeNull();
+    expect(adminMembers.find((entry) => entry.userId === member.id)?.connectedProviders).toEqual([
+      "github",
+      "slack",
+    ]);
+
+    const adminOwnerDetail = await serviceFetch(`https://cp.test/members/${ownerId}`, {
+      as: { userId: adminId, role: "administrator" },
+    });
+    expect(adminOwnerDetail.status).toBe(200);
+    await expect(adminOwnerDetail.json()).resolves.toMatchObject({
+      userId: ownerId,
+      connectedProviders: null,
+      identities: null,
+    });
+
+    expect((await serviceFetch("https://cp.test/members/not-a-canonical-id")).status).toBe(400);
+    expect(
+      (await serviceFetch("https://cp.test/members/ffffffffffffffffffffffffffffffff")).status
+    ).toBe(404);
+  });
 });

@@ -97,7 +97,24 @@ async function handleListMembers(
 ): Promise<Response> {
   const service = new AuthorizationService(ctx.db);
   try {
-    return json(await service.listMembers());
+    return json(await service.listMembers(ctx.principal.userId));
+  } catch (cause) {
+    return rbacErrorResponse(cause);
+  }
+}
+
+async function handleGetMember(
+  _request: Request,
+  _env: Env,
+  params: { id: string },
+  ctx: UserRouteContext
+): Promise<Response> {
+  const targetUserId = params.id;
+  if (!isCanonicalUserId(targetUserId)) return error("Invalid user ID", 400);
+  const service = new AuthorizationService(ctx.db);
+  try {
+    const member = await service.getMemberDetail(targetUserId, ctx.principal.userId);
+    return member ? json(member) : error("Member not found", 404);
   } catch (cause) {
     return rbacErrorResponse(cause);
   }
@@ -232,6 +249,15 @@ rbacRoutes.get(
     authorization: requirePermission("workspace.members.read"),
   }),
   (c) => dispatch(c, handleListMembers)
+);
+rbacRoutes.get(
+  "/members/:id",
+  admit({
+    ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,
+    ...PRIVATE_NO_STORE,
+    authorization: requirePermission("workspace.members.read"),
+  }),
+  (c) => dispatch(c, handleGetMember)
 );
 const MEMBERS_MANAGE = admit({
   ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,

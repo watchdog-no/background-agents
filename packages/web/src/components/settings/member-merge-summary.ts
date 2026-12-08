@@ -158,9 +158,14 @@ const PROVIDER_LABELS: Record<string, string> = {
   slack: "Slack",
 };
 
+/** Formats a connected profile provider identifier for display, e.g. "GitHub" or "Slack". */
+export function formatProviderLabel(provider: string): string {
+  return PROVIDER_LABELS[provider] ?? provider;
+}
+
 /** Labels a linked identity, e.g. "GitHub · octocat" or "Slack". */
 export function describeIdentity(identity: MemberIdentity): string {
-  const provider = PROVIDER_LABELS[identity.provider] ?? identity.provider;
+  const provider = formatProviderLabel(identity.provider);
   const detail = identity.login ?? identity.email;
   return detail ? `${provider} · ${detail}` : provider;
 }

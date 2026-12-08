@@ -41,7 +41,9 @@ function SettingsShellContent({ children }: { children: React.ReactNode }) {
     ? "integrations"
     : pathname.startsWith("/settings/teams/")
       ? "teams"
-      : tab;
+      : pathname.startsWith("/settings/members/")
+        ? "workspace"
+        : tab;
   const activeCategory = resolveSettingsCategory(
     requestedCategory,
     supportsRepoImages(),

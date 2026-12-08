@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   MEMBER_MERGE_BLOCKER_MESSAGES,
@@ -35,6 +35,10 @@ interface MergeMembersDialogProps extends MergeMembersActions {
   onOpenChange: (open: boolean) => void;
   members: WorkspaceMember[];
   currentUserId: string | null;
+  /** Optional member pre-selected in the "Account to keep" slot when opening the dialog. */
+  initialTargetUserId?: string;
+  /** Called after a merge commits successfully. */
+  onMerged?: (result: MemberMergeResult) => void;
 }
 
 function memberName(member: WorkspaceMember): string {
@@ -61,18 +65,26 @@ export function MergeMembersDialog({
   onOpenChange,
   members,
   currentUserId,
+  initialTargetUserId,
+  onMerged,
   previewMerge,
   mergeMembers,
 }: MergeMembersDialogProps) {
-  const [targetUserId, setTargetUserId] = useState<string>("");
+  const [targetUserId, setTargetUserId] = useState<string>(initialTargetUserId ?? "");
   const [sourceUserId, setSourceUserId] = useState<string>("");
   const [preview, setPreview] = useState<MemberMergePreview | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (open && initialTargetUserId) {
+      setTargetUserId(initialTargetUserId);
+    }
+  }, [open, initialTargetUserId]);
+
   function reset() {
-    setTargetUserId("");
+    setTargetUserId(initialTargetUserId ?? "");
     setSourceUserId("");
     setPreview(null);
     setConfirmed(false);
@@ -122,12 +134,13 @@ export function MergeMembersDialog({
   const confirmMerge = () =>
     run(async () => {
       if (!preview) return;
-      await mergeMembers({ sourceUserId, targetUserId });
+      const result = await mergeMembers({ sourceUserId, targetUserId });
       toast.success(
         `Merged ${memberLabel(preview.source.member)} into ${memberLabel(preview.target.member)}`
       );
       reset();
       onOpenChange(false);
+      onMerged?.(result);
     }, "Couldn't merge these accounts");
 
   const summary = preview?.counts ? summarizeMergeCounts(preview.counts) : null;

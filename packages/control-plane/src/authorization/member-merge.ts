@@ -61,6 +61,10 @@ export class MemberMergeService {
     const [sourceIdentities, targetIdentities] = mayMergeOwners
       ? await Promise.all([this.loadIdentities(source.userId), this.loadIdentities(target.userId)])
       : [null, null];
+    const redactProviders = (member: WorkspaceMember): WorkspaceMember =>
+      !mayMergeOwners && member.role.key === "owner"
+        ? { ...member, connectedProviders: null }
+        : member;
     let blocker = actorBlocker(input, mayMergeOwners);
     let counts: UserMergeCounts | null = null;
     if (!blocker) {
@@ -79,8 +83,8 @@ export class MemberMergeService {
       }
     }
     return {
-      source: { member: source, identities: sourceIdentities },
-      target: { member: target, identities: targetIdentities },
+      source: { member: redactProviders(source), identities: sourceIdentities },
+      target: { member: redactProviders(target), identities: targetIdentities },
       blocker,
       counts,
     };

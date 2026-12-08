@@ -35,6 +35,7 @@ const admin: WorkspaceMember = {
   email: "ada@example.com",
   suspendedAt: null,
   role: ADMIN_ROLE,
+  connectedProviders: ["github"],
 };
 const githubSam: WorkspaceMember = {
   userId: "aaaa1111111111111111111111111111",
@@ -42,6 +43,7 @@ const githubSam: WorkspaceMember = {
   email: "sam@example.com",
   suspendedAt: null,
   role: MEMBER_ROLE,
+  connectedProviders: ["github"],
 };
 const slackSam: WorkspaceMember = {
   userId: "bbbb2222222222222222222222222222",
@@ -49,6 +51,7 @@ const slackSam: WorkspaceMember = {
   email: "sam@corp.example",
   suspendedAt: null,
   role: MEMBER_ROLE,
+  connectedProviders: ["slack"],
 };
 
 function counts(nonZero: Partial<Record<UserMergeCountKey, number>> = {}) {
@@ -207,5 +210,29 @@ describe("MergeMembersDialog", () => {
 
     expect(await screen.findByText("Actor authorization changed")).toBeInTheDocument();
     expect(props.onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("pre-selects initialTargetUserId and invokes onMerged after committing", async () => {
+    const user = userEvent.setup();
+    const onMerged = vi.fn();
+    renderDialog({ initialTargetUserId: githubSam.userId, onMerged });
+
+    expect(screen.getByRole("combobox", { name: "Account to keep" })).toHaveTextContent(
+      "Sam (sam@example.com)"
+    );
+    await user.click(screen.getByRole("combobox", { name: "Account to merge in" }));
+    await user.click(await screen.findByRole("option", { name: /^Sam \(Slack\)/ }));
+    await user.click(screen.getByRole("button", { name: "Review merge" }));
+    await user.click(await screen.findByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Merge accounts" }));
+
+    await waitFor(() =>
+      expect(onMerged).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceUserId: slackSam.userId,
+          targetUserId: githubSam.userId,
+        })
+      )
+    );
   });
 });

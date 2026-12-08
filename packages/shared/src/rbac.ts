@@ -253,6 +253,61 @@ export const workspaceMemberSchema = z
     email: z.string().nullable(),
     suspendedAt: z.number().int().nonnegative().nullable(),
     role: roleReferenceSchema,
+    /** Distinct linked profile providers (e.g. "github", "slack"); null when withheld. */
+    connectedProviders: z.array(z.string().min(1)).nullable(),
+  })
+  .strict();
+
+/** Validates one linked profile shown on a member's detail view. */
+export const memberIdentityDetailSchema = z
+  .object({
+    id: z.string().min(1),
+    provider: z.string().min(1),
+    providerUserId: z.string().min(1),
+    login: z.string().nullable(),
+    email: z.string().nullable(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+/** Validates one team membership shown on a member's detail view. */
+export const memberTeamMembershipSchema = z
+  .object({
+    teamId: z.string().min(1),
+    teamName: z.string().min(1),
+    teamSlug: z.string().min(1),
+    role: z.enum(["lead", "member"]),
+    archivedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+/** Validates per-resource counts associated with a workspace member account. */
+export const memberRecordCountsSchema = z
+  .object({
+    sessions: z.number().int().nonnegative(),
+    sharedSessions: z.number().int().nonnegative(),
+    automations: z.number().int().nonnegative(),
+    memories: z.number().int().nonnegative(),
+    skillProfiles: z.number().int().nonnegative(),
+    scmTokens: z.number().int().nonnegative(),
+    modelProviderConnections: z.number().int().nonnegative(),
+    activeBrowserSessions: z.number().int().nonnegative(),
+    personalAccessTokens: z.number().int().nonnegative(),
+  })
+  .strict();
+
+/** Validates the full member detail record exposed by `GET /members/:id`. */
+export const workspaceMemberDetailSchema = workspaceMemberSchema
+  .extend({
+    emailVerified: z.boolean(),
+    avatarUrl: z.string().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    /** Linked sign-in and bot identities; null when withheld. */
+    identities: z.array(memberIdentityDetailSchema).nullable(),
+    teams: z.array(memberTeamMembershipSchema),
+    counts: memberRecordCountsSchema,
   })
   .strict();
 
@@ -436,3 +491,11 @@ export type RoleReference = z.infer<typeof roleReferenceSchema>;
 export type EffectiveAuthorization = z.infer<typeof effectiveAuthorizationSchema>;
 /** A workspace member and their current RBAC assignment state. */
 export type WorkspaceMember = z.infer<typeof workspaceMemberSchema>;
+/** One linked identity with provider metadata shown on a member's detail view. */
+export type MemberIdentityDetail = z.infer<typeof memberIdentityDetailSchema>;
+/** One team membership shown on a member's detail view. */
+export type MemberTeamMembership = z.infer<typeof memberTeamMembershipSchema>;
+/** Per-resource counts associated with a workspace member account. */
+export type MemberRecordCounts = z.infer<typeof memberRecordCountsSchema>;
+/** Full workspace member detail returned by `GET /members/:id`. */
+export type WorkspaceMemberDetail = z.infer<typeof workspaceMemberDetailSchema>;

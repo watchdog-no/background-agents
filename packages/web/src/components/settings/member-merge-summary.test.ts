@@ -1,6 +1,10 @@
 import { USER_MERGE_COUNT_KEYS, type UserMergeCountKey } from "@open-inspect/shared/rbac";
 import { describe, expect, it } from "vitest";
-import { describeIdentity, summarizeMergeCounts } from "./member-merge-summary";
+import {
+  describeIdentity,
+  formatProviderLabel,
+  summarizeMergeCounts,
+} from "./member-merge-summary";
 
 function counts(nonZero: Partial<Record<UserMergeCountKey, number>>) {
   return {
@@ -77,6 +81,9 @@ describe("summarizeMergeCounts", () => {
 
 describe("describeIdentity", () => {
   it("names known providers and prefers the login over the email", () => {
+    expect(formatProviderLabel("github")).toBe("GitHub");
+    expect(formatProviderLabel("slack")).toBe("Slack");
+    expect(formatProviderLabel("custom-idp")).toBe("custom-idp");
     expect(describeIdentity({ provider: "github", login: "octocat", email: "o@example.com" })).toBe(
       "GitHub · octocat"
     );

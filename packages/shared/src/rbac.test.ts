@@ -13,6 +13,8 @@ import {
   replaceMemberRoleInputSchema,
   replaceMemberStatusInputSchema,
   roleReferenceSchema,
+  workspaceMemberDetailSchema,
+  workspaceMemberSchema,
 } from "./rbac";
 
 describe("RBAC registry", () => {
@@ -208,5 +210,65 @@ describe("RBAC registry", () => {
     expect(() =>
       replaceMemberStatusInputSchema.parse({ suspended: true, suspendedAt: 123 })
     ).toThrow();
+  });
+
+  it("validates member summaries with connected providers and full member details", () => {
+    const member = workspaceMemberSchema.parse({
+      userId: "11111111111111111111111111111111",
+      displayName: "Ada",
+      email: "ada@example.com",
+      suspendedAt: null,
+      role: { id: "role_builtin_member", key: "member", name: "Member" },
+      connectedProviders: ["github", "slack"],
+    });
+    expect(member.connectedProviders).toEqual(["github", "slack"]);
+
+    const withheldMember = workspaceMemberSchema.parse({
+      ...member,
+      connectedProviders: null,
+    });
+    expect(withheldMember.connectedProviders).toBeNull();
+
+    const detail = workspaceMemberDetailSchema.parse({
+      ...member,
+      emailVerified: true,
+      avatarUrl: null,
+      createdAt: 1000,
+      updatedAt: 2000,
+      identities: [
+        {
+          id: "id-1",
+          provider: "github",
+          providerUserId: "583231",
+          login: "octocat",
+          email: "ada@example.com",
+          createdAt: 1000,
+        },
+      ],
+      teams: [
+        {
+          teamId: "team-1",
+          teamName: "Platform",
+          teamSlug: "platform",
+          role: "lead",
+          archivedAt: null,
+          createdAt: 1500,
+        },
+      ],
+      counts: {
+        sessions: 4,
+        sharedSessions: 1,
+        automations: 2,
+        memories: 3,
+        skillProfiles: 1,
+        scmTokens: 1,
+        modelProviderConnections: 0,
+        activeBrowserSessions: 2,
+        personalAccessTokens: 1,
+      },
+    });
+    expect(detail.identities).toHaveLength(1);
+    expect(detail.teams[0]?.role).toBe("lead");
+    expect(detail.counts.sessions).toBe(4);
   });
 });

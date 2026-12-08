@@ -156,19 +156,25 @@ describe("AuthorizationStore", () => {
     await expect(store.listRoles()).rejects.toThrow("Malformed persisted authorization role row");
   });
 
-  it("maps nullable persisted member fields at the store boundary", async () => {
+  it("maps nullable persisted member fields and connected providers at the store boundary", async () => {
     const store = new AuthorizationStore(
       fakeDatabase({
-        allResults: [
-          {
-            user_id: canonicalUserId,
-            display_name: null,
-            email: null,
-            suspended_at: null,
-            role_id: "role_builtin_owner",
-            role_key: "owner",
-            role_name: "Owner",
-          },
+        batchResults: [
+          result(0, [
+            {
+              user_id: canonicalUserId,
+              display_name: null,
+              email: null,
+              suspended_at: null,
+              role_id: "role_builtin_owner",
+              role_key: "owner",
+              role_name: "Owner",
+            },
+          ]),
+          result(0, [
+            { user_id: canonicalUserId, provider: "github" },
+            { user_id: canonicalUserId, provider: "slack" },
+          ]),
         ],
       })
     );
@@ -184,8 +190,136 @@ describe("AuthorizationStore", () => {
           key: "owner",
           name: "Owner",
         },
+        connectedProviders: ["github", "slack"],
       },
     ]);
+  });
+
+  it("maps full member details including identities, teams, and record counts", async () => {
+    const store = new AuthorizationStore(
+      fakeDatabase({
+        batchResults: [
+          result(0, [
+            {
+              user_id: canonicalUserId,
+              display_name: "Ada",
+              email: "ada@example.com",
+              email_verified: 1,
+              avatar_url: "https://example.com/ada.png",
+              suspended_at: null,
+              created_at: 1000,
+              updated_at: 2000,
+              role_id: "role_builtin_member",
+              role_key: "member",
+              role_name: "Member",
+            },
+          ]),
+          result(0, [
+            {
+              id: "ident-slack",
+              provider: "slack",
+              provider_user_id: "U0SLACK",
+              provider_login: null,
+              provider_email: "ada@corp.example",
+              created_at: 1000,
+            },
+            {
+              id: "ident-github",
+              provider: "github",
+              provider_user_id: "583231",
+              provider_login: "ada-gh",
+              provider_email: "ada@example.com",
+              created_at: 1100,
+            },
+          ]),
+          result(0, [
+            {
+              team_id: "team-1",
+              team_name: "Platform",
+              team_slug: "platform",
+              role: "lead",
+              archived_at: null,
+              created_at: 1200,
+            },
+          ]),
+          result(0, [
+            {
+              sessions: 5,
+              shared_sessions: 2,
+              automations: 1,
+              memories: 3,
+              skill_profiles: 1,
+              scm_tokens: 1,
+              model_provider_connections: 0,
+              active_browser_sessions: 2,
+              personal_access_tokens: 1,
+            },
+          ]),
+        ],
+      })
+    );
+
+    await expect(store.getMemberDetail(canonicalUserId, 5000)).resolves.toEqual({
+      userId: canonicalUserId,
+      displayName: "Ada",
+      email: "ada@example.com",
+      emailVerified: true,
+      avatarUrl: "https://example.com/ada.png",
+      suspendedAt: null,
+      createdAt: 1000,
+      updatedAt: 2000,
+      role: { id: "role_builtin_member", key: "member", name: "Member" },
+      connectedProviders: ["github", "slack"],
+      identities: [
+        {
+          id: "ident-slack",
+          provider: "slack",
+          providerUserId: "U0SLACK",
+          login: null,
+          email: "ada@corp.example",
+          createdAt: 1000,
+        },
+        {
+          id: "ident-github",
+          provider: "github",
+          providerUserId: "583231",
+          login: "ada-gh",
+          email: "ada@example.com",
+          createdAt: 1100,
+        },
+      ],
+      teams: [
+        {
+          teamId: "team-1",
+          teamName: "Platform",
+          teamSlug: "platform",
+          role: "lead",
+          archivedAt: null,
+          createdAt: 1200,
+        },
+      ],
+      counts: {
+        sessions: 5,
+        sharedSessions: 2,
+        automations: 1,
+        memories: 3,
+        skillProfiles: 1,
+        scmTokens: 1,
+        modelProviderConnections: 0,
+        activeBrowserSessions: 2,
+        personalAccessTokens: 1,
+      },
+    });
+  });
+
+  it("returns null from getMemberDetail when the user does not exist", async () => {
+    const store = new AuthorizationStore(
+      fakeDatabase({
+        batchResults: [result(0, []), result(0, []), result(0, []), result(0, [])],
+      })
+    );
+
+    await expect(store.getMemberDetail(canonicalUserId, 5000)).resolves.toBeNull();
   });
 
   it.each([
@@ -195,17 +329,20 @@ describe("AuthorizationStore", () => {
   ])("rejects a persisted member row with a %s", async (_label, override) => {
     const store = new AuthorizationStore(
       fakeDatabase({
-        allResults: [
-          {
-            user_id: canonicalUserId,
-            display_name: null,
-            email: null,
-            suspended_at: null,
-            role_id: "role_builtin_owner",
-            role_key: "owner",
-            role_name: "Owner",
-            ...override,
-          },
+        batchResults: [
+          result(0, [
+            {
+              user_id: canonicalUserId,
+              display_name: null,
+              email: null,
+              suspended_at: null,
+              role_id: "role_builtin_owner",
+              role_key: "owner",
+              role_name: "Owner",
+              ...override,
+            },
+          ]),
+          result(0, []),
         ],
       })
     );
@@ -218,15 +355,18 @@ describe("AuthorizationStore", () => {
   it("rejects a partial persisted member row", async () => {
     const store = new AuthorizationStore(
       fakeDatabase({
-        allResults: [
-          {
-            user_id: "user-1",
-            display_name: null,
-            email: null,
-            suspended_at: null,
-            role_id: "role_builtin_owner",
-            role_key: "owner",
-          },
+        batchResults: [
+          result(0, [
+            {
+              user_id: "user-1",
+              display_name: null,
+              email: null,
+              suspended_at: null,
+              role_id: "role_builtin_owner",
+              role_key: "owner",
+            },
+          ]),
+          result(0, []),
         ],
       })
     );
