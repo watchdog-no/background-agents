@@ -674,6 +674,7 @@ describe("POST /webhooks/github", () => {
     { status: 403, code: "not_member" },
     { status: 409, code: "target_team_missing_grant" },
     { status: 409, code: "team_archived" },
+    { status: 400, code: "team_required" },
   ])(
     "allows redelivery after a failed $code refusal comment clears the marker",
     async ({ status, code }) => {
@@ -1006,6 +1007,7 @@ describe("POST /webhooks/github", () => {
     "not_member",
     "target_team_missing_grant",
     "team_archived",
+    "team_required",
     "harness_model_incompatible",
     "config failure",
     "permission API error",
@@ -1023,6 +1025,7 @@ describe("POST /webhooks/github", () => {
         builtin === "not_member" ||
         builtin === "target_team_missing_grant" ||
         builtin === "team_archived" ||
+        builtin === "team_required" ||
         compatibilityRefusal;
       const checkpointed = builtin === "success" || isRefusal;
       const recovers = builtin === "config failure" || builtin === "permission API error";
@@ -1079,7 +1082,9 @@ describe("POST /webhooks/github", () => {
           if (isRefusal && !compatibilityRefusal) {
             return Response.json(
               { code: builtin },
-              { status: builtin === "not_member" ? 403 : 409 }
+              {
+                status: builtin === "not_member" ? 403 : builtin === "team_required" ? 400 : 409,
+              }
             );
           }
           return Response.json({ sessionId: "session-123", status: "created" });

@@ -269,11 +269,14 @@ export async function startSession(
         const { status, code, body } = creation;
         if (
           (status === 403 && code === "not_member") ||
-          (status === 409 && (code === "target_team_missing_grant" || code === "team_archived"))
+          (status === 409 && (code === "target_team_missing_grant" || code === "team_archived")) ||
+          // Auto-review is always workspace-level, so this refusal is not the PR author's to fix.
+          (status === 400 && code === "team_required" && action !== "auto_review")
         ) {
           // A PR comment must not disclose secondary repositories from the environment.
           const triggerRepo = `${owner}/${repoName}`;
           const comment = {
+            team_required: `I couldn't start a session because this workspace requires every session to belong to a team, and I couldn't choose one of your teams for \`${triggerRepo}\`. Ask a team lead or workspace administrator to add you to a team with access to this repository. If you already belong to more than one, start a session for this repository from the team you want to use, then try again.`,
             not_member:
               "I couldn't start a session because you are not a member of the target team. Ask a team lead to add you, then try again.",
             target_team_missing_grant: `I couldn't start a session because the target team is missing a required repository grant to work on \`${triggerRepo}\`. Ask a team lead or workspace administrator to review the team's repository and environment grants, then try again.`,

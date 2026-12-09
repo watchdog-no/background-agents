@@ -5,6 +5,7 @@ import { UserStore } from "../../src/db/user-store";
 import { TeamStore } from "../../src/db/teams";
 import { TeamMembershipStore } from "../../src/db/team-memberships";
 import { TeamRepositoryGrantStore } from "../../src/db/team-repository-grants";
+import { TeamSettingsStore } from "../../src/db/team-settings";
 import { SessionIndexStore } from "../../src/db/session-index";
 import { SessionPullRequestStore } from "../../src/db/session-pull-request-store";
 import { cleanD1Tables } from "./cleanup";
@@ -97,6 +98,10 @@ async function pullRequest(sessionId: string, repositoryId: string | null = Stri
   });
 }
 
+async function requireTeamOnCreate(value: boolean) {
+  await new TeamSettingsStore(env.DB).set({ requireTeamOnCreate: value });
+}
+
 async function counts() {
   const rows = await env.DB.batch(
     ["users", "user_identities", "user_role_assignments", "sessions", "team_memberships"].map(
@@ -160,6 +165,123 @@ describe("GET /github/route", () => {
     await expectRoute(`repositoryId=${REPOSITORY_ID}&pullNumber=7&sender=${SENDER}`, {
       teamId: null,
       via: "pull_request_session",
+    });
+  });
+
+  it("preserves a linked workspace session when a team is explicitly not required", async () => {
+    await requireTeamOnCreate(false);
+    await team("sender");
+    await session("workspace-linked", null);
+    await pullRequest("workspace-linked");
+    await expectRoute(`repositoryId=${REPOSITORY_ID}&pullNumber=7&sender=${SENDER}`, {
+      teamId: null,
+      via: "pull_request_session",
+    });
+  });
+
+  describe("when the workspace requires a team on create", () => {
+    beforeEach(async () => {
+      await requireTeamOnCreate(true);
+    });
+
+    it("routes a linked workspace session to the sender's only granted membership", async () => {
+      const teamId = await team("sender");
+      await session("workspace-linked", null);
+      await pullRequest("workspace-linked");
+      await expectRoute(`repositoryId=${REPOSITORY_ID}&pullNumber=7&sender=${SENDER}`, {
+        teamId,
+        via: "sender_membership",
+      });
+    });
+
+    it("routes a linked workspace session to the sender's most recent granted team", async () => {
+      const first = await team("one");
+      const recent = await team("two");
+      await session("old", first, 10);
+      await session("recent", recent, 20);
+      await session("workspace-linked", null, 30);
+      await pullRequest("workspace-linked");
+      await expectRoute(`repositoryId=${REPOSITORY_ID}&pullNumber=7&sender=${SENDER}`, {
+        teamId: recent,
+        via: "sender_membership",
+      });
+    });
+
+    it("ignores a linked workspace session created by another user", async () => {
+      const teamId = await team("sender");
+      await session("other-user-linked", null, 1, REPOSITORY_ID, "another-user");
+      await pullRequest("other-user-linked");
+      await expectRoute(`repositoryId=${REPOSITORY_ID}&pullNumber=7&sender=${SENDER}`, {
+        teamId,
+        via: "sender_membership",
+      });
+    });
+
+    it("returns workspace for a linked workspace session when the sender has no granted team", async () => {
+      await team("not-granted", null);
+      await session("workspace-linked", null);
+      await pullRequest("workspace-linked");
+      await expectRoute(`repositoryId=${REPOSITORY_ID}&pullNumber=7&sender=${SENDER}`, WORKSPACE);
+    });
+
+    it("returns workspace for a linked workspace session when the sender's teams are ambiguous", async () => {
+      await team("one");
+      await team("two");
+      await session("workspace-linked", null);
+      await pullRequest("workspace-linked");
+      await expectRoute(`repositoryId=${REPOSITORY_ID}&pullNumber=7&sender=${SENDER}`, WORKSPACE);
+    });
+
+    it("returns workspace for a linked workspace session without a sender", async () => {
+      await team("sender");
+      await session("workspace-linked", null);
+      await pullRequest("workspace-linked");
+      await expectRoute(`repositoryId=${REPOSITORY_ID}&pullNumber=7`, WORKSPACE);
+    });
+
+    it("returns workspace for a linked workspace session and an unknown sender without enrolling", async () => {
+      await team("sender");
+      await session("workspace-linked", null);
+      await pullRequest("workspace-linked");
+      const before = await counts();
+      await expectRoute(`repositoryId=${REPOSITORY_ID}&pullNumber=7&sender=github:404`, WORKSPACE);
+      expect(await counts()).toEqual(before);
+    });
+
+    it("still prioritizes a team-owned linked session over the sender's memberships", async () => {
+      const linkedTeam = await team("linked", null);
+      await new TeamMembershipStore(env.DB).remove(linkedTeam, senderUserId);
+      await team("sender");
+      await session("linked", linkedTeam);
+      await pullRequest("linked");
+      await expectRoute(`repositoryId=${REPOSITORY_ID}&pullNumber=7&sender=${SENDER}`, {
+        teamId: linkedTeam,
+        via: "pull_request_session",
+      });
+    });
+
+    it("still keeps an archived PR owner's team instead of rerouting", async () => {
+      const linkedTeam = await team("archived-linked");
+      await session("archived-linked", linkedTeam);
+      await pullRequest("archived-linked");
+      await team("active-sender");
+      await env.DB.prepare("UPDATE teams SET archived_at = 2 WHERE id = ?").bind(linkedTeam).run();
+      await expectRoute(`repositoryId=${REPOSITORY_ID}&pullNumber=7&sender=${SENDER}`, {
+        teamId: linkedTeam,
+        via: "pull_request_session",
+      });
+    });
+
+    it("reads the setting per request", async () => {
+      const teamId = await team("sender");
+      await session("workspace-linked", null);
+      await pullRequest("workspace-linked");
+      const query = `repositoryId=${REPOSITORY_ID}&pullNumber=7&sender=${SENDER}`;
+      await expectRoute(query, { teamId, via: "sender_membership" });
+      await requireTeamOnCreate(false);
+      await expectRoute(query, { teamId: null, via: "pull_request_session" });
+      await requireTeamOnCreate(true);
+      await expectRoute(query, { teamId, via: "sender_membership" });
     });
   });
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { UserStore } from "../db/user-store";
 import { TeamStore } from "../db/teams";
 import { TeamRepositoryGrantStore } from "../db/team-repository-grants";
+import { TeamSettingsStore } from "../db/team-settings";
 import { admit, dispatch } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import type { Env } from "../types";
@@ -58,7 +59,14 @@ async function handleGitHubRoute(
         .bind(String(repositoryId), pullNumber)
         .first()
     );
-    if (linked) return json({ teamId: linked.team_id, via: "pull_request_session" });
+    // A workspace-owned PR session keeps its follow-ups at workspace level unless the workspace
+    // requires a team on create; that route could never start a session, so use the sender's.
+    if (
+      linked &&
+      (linked.team_id !== null || !(await new TeamSettingsStore(ctx.db).get()).requireTeamOnCreate)
+    ) {
+      return json({ teamId: linked.team_id, via: "pull_request_session" });
+    }
   }
   if (!sender) return json(WORKSPACE_ROUTE);
 

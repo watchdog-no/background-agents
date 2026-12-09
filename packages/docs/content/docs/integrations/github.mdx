@@ -108,11 +108,11 @@ If the configured **Agent harness** cannot run the resolved model, the bot repli
 
 Mention routing uses the numeric GitHub repository ID and PR number, in this order:
 
-1. Use the owning team of a session already linked to the PR, including workspace ownership. This is only an ownership hint: it does not resume or grant access to the linked session, even if that session is private.
+1. Use the owning team of a session already linked to the PR, including workspace ownership. This is only an ownership hint: it does not resume or grant access to the linked session, even if that session is private. When the workspace requires a team for new sessions, a workspace-owned linked session is skipped and routing continues with the sender's teams.
 2. Otherwise, consider the sender's linked GitHub identity and current team memberships with repository or installation grants covering the repository. A single eligible team wins.
 3. If several teams qualify, use the sender's most recent session on this repository in a still-eligible team. If that does not resolve the ambiguity, fall back to workspace ownership. Missing identity or no eligible team also falls back to workspace ownership.
 
-A routing lookup failure stops the request rather than guessing. Trigger-user checks still apply, and session creation separately checks actual team membership, team state, and repository grants. A configured default environment must have compatible ownership, include the trigger repository, and pass sender repository checks; otherwise the bot falls back to the triggering repository. Workspace fallback can still be refused when the workspace requires a team for new sessions.
+A routing lookup failure stops the request rather than guessing. Trigger-user checks still apply, and session creation separately checks actual team membership, team state, and repository grants. A configured default environment must have compatible ownership, include the trigger repository, and pass sender repository checks; otherwise the bot falls back to the triggering repository. Workspace fallback can still be refused when the workspace requires a team for new sessions; the bot then replies on the PR and creates no session.
 
 `TEAMS_ENFORCEMENT` remains `shadow` by default, not `on`. Team routing and creation checks do not imply full team-read isolation in that mode.
 

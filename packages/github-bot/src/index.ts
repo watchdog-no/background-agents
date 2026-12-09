@@ -176,6 +176,7 @@ const COMMENTED_SKIP_REASONS: ReadonlySet<string> = new Set([
   "not_member",
   "target_team_missing_grant",
   "team_archived",
+  "team_required",
   "invalid_inline_flags",
   "model_preferences_unavailable",
   "harness_model_incompatible",

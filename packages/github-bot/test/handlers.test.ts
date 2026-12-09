@@ -521,10 +521,105 @@ describe.each([
   });
 });
 
+describe.each(routedHandlers)("team-required refusals: $name", ({ run }) => {
+  it.each([
+    { teamId: null, via: "workspace" },
+    { teamId: null, via: "pull_request_session" },
+  ])("comments on the PR and skips when the $via route has no team", async (route) => {
+    const env = createMockEnv();
+    mockControlPlaneResponse(env, /\/github\/route\?/, () => Response.json(route));
+    mockControlPlaneResponse(env, /^https:\/\/internal\/sessions$/, () =>
+      Response.json(
+        { error: "A team is required", code: "team_required", repository: "private/secondary" },
+        { status: 400 }
+      )
+    );
+    const githubFetch = vi.fn().mockResolvedValue(new Response("", { status: 201 }));
+    vi.stubGlobal("fetch", githubFetch);
+
+    expect(await run(env, createMockLogger())).toEqual({
+      outcome: "skipped",
+      skip_reason: "team_required",
+    });
+
+    const cpFetch = getControlPlaneFetch(env);
+    expect(sessionCreateBody(cpFetch).teamId).toBeNull();
+    expect(cpFetch.mock.calls.filter(([url]) => url === "https://internal/sessions")).toHaveLength(
+      1
+    );
+    expect(cpFetch.mock.calls.some(([url]) => String(url).endsWith("/prompt"))).toBe(false);
+    expect(postReaction).toHaveBeenCalledTimes(1);
+    expect(githubFetch).toHaveBeenCalledTimes(1);
+    expect(githubFetch).toHaveBeenCalledWith(
+      "https://api.github.com/repos/acme/widgets/issues/42/comments",
+      expect.objectContaining({ method: "POST" })
+    );
+    const comment = JSON.parse(githubFetch.mock.calls[0][1].body).body;
+    expect(comment).toMatch(/requires every session to belong to a team/);
+    expect(comment).toContain("`acme/widgets`");
+    expect(comment).not.toContain("private/secondary");
+  });
+
+  it.each([403, 409, 500])(
+    "still throws for team_required with unexpected status %i",
+    async (status) => {
+      const env = createMockEnv();
+      mockControlPlaneResponse(env, /^https:\/\/internal\/sessions$/, () =>
+        Response.json({ code: "team_required" }, { status })
+      );
+      const githubFetch = vi.fn();
+      vi.stubGlobal("fetch", githubFetch);
+
+      await expect(run(env, createMockLogger())).rejects.toThrow(
+        `Session creation failed: ${status}`
+      );
+      expect(githubFetch).not.toHaveBeenCalled();
+    }
+  );
+
+  it("still throws for an uncoded 400", async () => {
+    const env = createMockEnv();
+    mockControlPlaneResponse(env, /^https:\/\/internal\/sessions$/, () =>
+      Response.json({ error: "Invalid request body" }, { status: 400 })
+    );
+    const githubFetch = vi.fn();
+    vi.stubGlobal("fetch", githubFetch);
+
+    await expect(run(env, createMockLogger())).rejects.toThrow("Session creation failed: 400");
+    expect(githubFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("team-required refusals: auto-review", () => {
+  it("throws without blaming the PR author in a comment", async () => {
+    const env = createMockEnv();
+    mockControlPlaneResponse(env, /^https:\/\/internal\/sessions$/, () =>
+      Response.json({ error: "A team is required", code: "team_required" }, { status: 400 })
+    );
+    const githubFetch = vi.fn();
+    vi.stubGlobal("fetch", githubFetch);
+
+    await expect(
+      handlePullRequestOpened(
+        env,
+        createMockLogger(),
+        pullRequestOpenedPayload,
+        "trace-auto-team-required"
+      )
+    ).rejects.toThrow("Session creation failed: 400");
+
+    const cpFetch = getControlPlaneFetch(env);
+    expect(sessionCreateBody(cpFetch).teamId).toBeNull();
+    expect(cpFetch.mock.calls.some(([url]) => String(url).endsWith("/prompt"))).toBe(false);
+    expect(githubFetch).not.toHaveBeenCalled();
+  });
+});
+
 describe.each([
   { status: 403, code: "not_member" },
   { status: 409, code: "target_team_missing_grant" },
   { status: 409, code: "team_archived" },
+  { status: 400, code: "team_required" },
 ])("refusal notifications: $code", ({ status, code }) => {
   it.each([
     {

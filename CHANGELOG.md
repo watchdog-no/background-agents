@@ -2,6 +2,13 @@
 
 New features, integrations, and notable improvements to Open-Inspect — newest first.
 
+## December 9, 2026
+
+**GitHub mentions on PRs from workspace-owned sessions.** When the workspace requires a team for new
+sessions, mentions on a PR opened by a workspace-owned session (such as a workspace automation) now
+route to the sender's team instead of failing. If no team can be chosen, the bot replies on the PR
+instead of reacting with no session.
+
 ## December 7, 2026
 
 **Clearer provider connections.** Connections show which account they are and who connected them,
