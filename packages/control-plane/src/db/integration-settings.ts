@@ -861,6 +861,7 @@ export class IntegrationSettingsStore {
             "providerSelections",
             "mentionsPolicy",
             "unboundChannels",
+            "requireLinkedGitHub",
             "routingRules",
             "sessionInstructions",
             "classificationModel",
@@ -878,6 +879,13 @@ export class IntegrationSettingsStore {
       typeof settings.agentNotificationsEnabled !== "boolean"
     ) {
       throw new IntegrationSettingsValidationError("agentNotificationsEnabled must be a boolean");
+    }
+
+    if (
+      settings.requireLinkedGitHub !== undefined &&
+      typeof settings.requireLinkedGitHub !== "boolean"
+    ) {
+      throw new IntegrationSettingsValidationError("requireLinkedGitHub must be a boolean");
     }
 
     this.validateAgentSelection(settings, level);

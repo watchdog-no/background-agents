@@ -112,6 +112,10 @@ describe("startSessionAndSendPrompt team boundaries", () => {
     ],
     [{ status: 403, code: "not_member" }, "you are not a member of this channel's team"],
     [
+      { status: 403, code: "github_provider_required" },
+      "A linked GitHub account is required to start sessions from Slack. Sign in with GitHub on the web to link your account, then try again.",
+    ],
+    [
       { status: 409, code: "target_team_missing_grant", repository: "acme/private" },
       "This channel's team does not have access to repository acme/private.",
     ],
@@ -123,6 +127,24 @@ describe("startSessionAndSendPrompt team boundaries", () => {
     expect(postMessage).toHaveBeenCalledWith("xoxb-test", "C123", message, {
       thread_ts: "111.222",
     });
+    expect(deliverPrompt).not.toHaveBeenCalled();
+    expect(buildThreadSession).not.toHaveBeenCalled();
+    expect(storeThreadSession).not.toHaveBeenCalled();
+  });
+
+  it("includes WEB_APP_URL in the github_provider_required refusal when configured", async () => {
+    vi.mocked(createSession).mockResolvedValue({
+      error: { status: 403, code: "github_provider_required" },
+    });
+    const env = { ...makeEnv(), WEB_APP_URL: "https://app.example.com" } as Env;
+
+    expect(await startSessionAndSendPrompt(env, options)).toBeNull();
+    expect(postMessage).toHaveBeenCalledWith(
+      "xoxb-test",
+      "C123",
+      "A linked GitHub account is required to start sessions from Slack. Sign in with GitHub at https://app.example.com to link your account, then try again.",
+      { thread_ts: "111.222" }
+    );
     expect(deliverPrompt).not.toHaveBeenCalled();
     expect(buildThreadSession).not.toHaveBeenCalled();
     expect(storeThreadSession).not.toHaveBeenCalled();

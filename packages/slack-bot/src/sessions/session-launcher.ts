@@ -306,6 +306,10 @@ export async function startSessionAndSendPrompt(
         (failure.code === "session_action_denied" && failure.reasonCode === "not_member"))
     ) {
       message = "you are not a member of this channel's team";
+    } else if (failure?.status === 403 && failure.code === "github_provider_required") {
+      message = env.WEB_APP_URL
+        ? `A linked GitHub account is required to start sessions from Slack. Sign in with GitHub at ${env.WEB_APP_URL} to link your account, then try again.`
+        : "A linked GitHub account is required to start sessions from Slack. Sign in with GitHub on the web to link your account, then try again.";
     } else if (
       failure?.status === 409 &&
       failure.code === "target_team_missing_grant" &&

@@ -378,6 +378,51 @@ describe("SlackIntegrationSettings", () => {
     expect(lastSeeded("/api/integration-settings/slack")).toEqual(body);
   });
 
+  it("toggling require linked GitHub account on and saving sends requireLinkedGitHub: true", async () => {
+    const user = userEvent.setup();
+    setupSWR({ global: null });
+    fetchMock.mockResolvedValue(okJson({}));
+
+    render(<SlackIntegrationSettings />);
+    const githubSwitch = screen.getByRole("switch", { name: /require linked github account/i });
+    expect(githubSwitch).toHaveAttribute("aria-checked", "false");
+
+    await chooseClassificationModel(user);
+    await user.click(githubSwitch);
+    expect(githubSwitch).toHaveAttribute("aria-checked", "true");
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/integration-settings/slack");
+    expect(init.method).toBe("PUT");
+    const body = JSON.parse(init.body as string) as { settings: SlackGlobalConfig };
+    expect(body.settings.defaults).toEqual({
+      classificationModel: CLASSIFIER_MODEL,
+      agentNotificationsEnabled: false,
+      requireLinkedGitHub: true,
+      mentionsPolicy: "allow",
+      unboundChannels: "workspace",
+    });
+  });
+
+  it("toggling require linked GitHub account off omits requireLinkedGitHub on save", async () => {
+    const user = userEvent.setup();
+    setupSWR({ global: { defaults: { requireLinkedGitHub: true } } });
+    fetchMock.mockResolvedValue(okJson({}));
+
+    render(<SlackIntegrationSettings />);
+    const githubSwitch = screen.getByRole("switch", { name: /require linked github account/i });
+    expect(githubSwitch).toHaveAttribute("aria-checked", "true");
+
+    await user.click(githubSwitch);
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    const [, init] = fetchMock.mock.calls[0];
+    const body = JSON.parse(init.body as string) as { settings: SlackGlobalConfig };
+    expect(body.settings.defaults).not.toHaveProperty("requireLinkedGitHub");
+  });
+
   it("changing mentions policy radio sends the new value on save", async () => {
     const user = userEvent.setup();
     setupSWR({ global: null });
@@ -1367,7 +1412,7 @@ describe("SlackIntegrationSettings classification model", () => {
     render(<SlackIntegrationSettings />);
     const controls = [
       getClassificationModelPicker(),
-      screen.getByRole("switch"),
+      ...screen.getAllByRole("switch"),
       screen.getByRole("combobox", { name: /unbound channels/i }),
       screen.getByRole("combobox", { name: "Default model" }),
       screen.getByLabelText("Session Instructions"),

@@ -1516,6 +1516,34 @@ describe("IntegrationSettingsStore", () => {
       ).rejects.toThrow(IntegrationSettingsValidationError);
     });
 
+    it("round-trips requireLinkedGitHub at global level", async () => {
+      await store.setGlobal("slack", {
+        defaults: { requireLinkedGitHub: true },
+      });
+      expect((await store.getGlobal("slack"))?.defaults).toEqual({ requireLinkedGitHub: true });
+
+      await store.setGlobal("slack", {
+        defaults: { requireLinkedGitHub: false },
+      });
+      expect((await store.getGlobal("slack"))?.defaults).toEqual({ requireLinkedGitHub: false });
+    });
+
+    it("rejects non-boolean requireLinkedGitHub at global level", async () => {
+      await expect(
+        store.setGlobal("slack", {
+          defaults: { requireLinkedGitHub: "yes" as unknown as boolean },
+        })
+      ).rejects.toThrow(IntegrationSettingsValidationError);
+    });
+
+    it("rejects requireLinkedGitHub at per-repo level (global-only field)", async () => {
+      await expect(
+        store.setRepoSettings("slack", "acme/widgets", {
+          requireLinkedGitHub: true,
+        } as unknown as { agentNotificationsEnabled?: boolean })
+      ).rejects.toThrow(IntegrationSettingsValidationError);
+    });
+
     it("rejects unknown field at global level", async () => {
       await expect(
         store.setGlobal("slack", {

@@ -26,6 +26,7 @@ import {
 import { resolveEnvironmentTarget, resolveSessionRepositories } from "../repos/resolve";
 import { resolveScmProviderFromEnv } from "../source-control";
 import { EnvironmentStore } from "../db/environments";
+import { IntegrationSettingsStore } from "../db/integration-settings";
 import { UserStore } from "../db/user-store";
 import { TeamMembershipStore } from "../db/team-memberships";
 import { createLogger } from "../logger";
@@ -280,6 +281,26 @@ export async function handleCreateSession(
       scmLogin ??= enrichment.scmLogin;
       scmName ??= enrichment.displayName;
       scmEmail ??= enrichment.email;
+    }
+  }
+
+  if (spawnSource === "slack-bot") {
+    const slackSettings = await new IntegrationSettingsStore(ctx.db).getGlobal("slack");
+    if (slackSettings?.defaults?.requireLinkedGitHub === true) {
+      const hasLinkedGitHub = githubDeployment
+        ? scmUserId !== undefined
+        : (await userStore.getIdentitiesForUser(resolvedUserId)).some(
+            (identity) => identity.provider === "github"
+          );
+      if (!hasLinkedGitHub) {
+        return json(
+          {
+            error: "A linked GitHub account is required to create sessions from Slack.",
+            code: "github_provider_required",
+          },
+          403
+        );
+      }
     }
   }
 

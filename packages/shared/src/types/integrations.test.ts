@@ -58,6 +58,29 @@ describe("Slack unbound channel policy", () => {
   });
 });
 
+describe("Slack requireLinkedGitHub setting", () => {
+  it.each([true, false])("accepts %s only at the global level", (requireLinkedGitHub) => {
+    expect(slackGlobalSettingsSchema.parse({ requireLinkedGitHub })).toEqual({
+      requireLinkedGitHub,
+    });
+    expect(
+      integrationSettingsSchemas.slack.global.parse({ defaults: { requireLinkedGitHub } })
+    ).toEqual({ defaults: { requireLinkedGitHub } });
+    expect(slackRepoSettingsSchema.safeParse({ requireLinkedGitHub }).success).toBe(false);
+    expect(integrationSettingsSchemas.slack.repo.safeParse({ requireLinkedGitHub }).success).toBe(
+      false
+    );
+  });
+
+  it.each([null, "yes", 1])("rejects non-boolean value %j", (requireLinkedGitHub) => {
+    expect(slackGlobalSettingsSchema.safeParse({ requireLinkedGitHub }).success).toBe(false);
+    expect(
+      integrationSettingsSchemas.slack.global.safeParse({ defaults: { requireLinkedGitHub } })
+        .success
+    ).toBe(false);
+  });
+});
+
 describe("Linear unbound channel policy", () => {
   it("uses the global-only settings type for Linear global defaults", () => {
     expectTypeOf<LinearGlobalConfig["defaults"]>().toEqualTypeOf<

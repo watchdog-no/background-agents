@@ -332,7 +332,11 @@ describe("Codex public session creation", () => {
     vi.mocked(SessionIndexStore).mockImplementation(function () {
       return { create: vi.fn().mockResolvedValue(undefined) } as never;
     });
-    const getGlobal = vi.spyOn(IntegrationSettingsStore.prototype, "getGlobal");
+    vi.spyOn(IntegrationSettingsStore.prototype, "getGlobal").mockImplementation(async (id) =>
+      id === "slack"
+        ? ({ defaults: { providerSelections: { openai: { mode: "api_key" as const } } } } as never)
+        : null
+    );
     const initFetch = vi.fn(async (_request: Request) => Response.json({ status: "created" }));
     const own = { xai: { mode: "api_key" as const } };
     const response = await createSessionRequestWithBody(createEnv(initFetch), {
@@ -340,7 +344,6 @@ describe("Codex public session creation", () => {
       providerSelections: own,
     });
     expect(response.status).toBe(201);
-    expect(getGlobal).not.toHaveBeenCalledWith("slack");
     expect(resolveSessionProviderAuth).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ explicit: own })
@@ -433,5 +436,108 @@ describe("Codex public session creation", () => {
       expect.anything(),
       expect.objectContaining({ explicit: { xai: { mode: "api_key" } } })
     );
+  });
+
+  it("refuses Slack session creation when requireLinkedGitHub is enabled and user has no GitHub identity", async () => {
+    vi.spyOn(IntegrationSettingsStore.prototype, "getGlobal").mockImplementation(async (id) =>
+      id === "slack" ? ({ defaults: { requireLinkedGitHub: true } } as never) : null
+    );
+    const initFetch = vi.fn(async (_request: Request) => Response.json({ status: "created" }));
+    const response = await createSessionRequestWithBody(createEnv(initFetch), {
+      model: TEST_MODELS.default,
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: "A linked GitHub account is required to create sessions from Slack.",
+      code: "github_provider_required",
+    });
+    expect(initFetch).not.toHaveBeenCalled();
+  });
+
+  it("allows Slack session creation without a linked GitHub identity when requireLinkedGitHub is false", async () => {
+    const create = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(SessionIndexStore).mockImplementation(function () {
+      return { create } as never;
+    });
+    vi.spyOn(IntegrationSettingsStore.prototype, "getGlobal").mockImplementation(async (id) =>
+      id === "slack" ? ({ defaults: { requireLinkedGitHub: false } } as never) : null
+    );
+    const initFetch = vi.fn(async (_request: Request) => Response.json({ status: "created" }));
+    const response = await createSessionRequestWithBody(createEnv(initFetch), {
+      model: TEST_MODELS.default,
+    });
+    expect(response.status).toBe(201);
+    expect(initFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows Slack session creation when requireLinkedGitHub is enabled and user has a linked GitHub identity, preserving PR author enrichment", async () => {
+    const create = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(SessionIndexStore).mockImplementation(function () {
+      return { create } as never;
+    });
+    vi.mocked(UserStore).mockImplementation(function () {
+      return {
+        getIdentity: async () => ({ userId: "user-1" }),
+        getIdentitiesForUser: async () => [
+          {
+            id: "identity-github-1",
+            userId: "user-1",
+            provider: "github",
+            providerUserId: "2002",
+            providerLogin: "ada",
+            providerEmail: "ada@example.com",
+            providerIssuer: "https://github.com",
+            createdAt: 1,
+          },
+        ],
+        getUserById: async () => ({
+          id: "user-1",
+          displayName: "Ada Lovelace",
+          email: "ada@example.com",
+          emailVerified: true,
+          avatarUrl: null,
+          createdAt: 1,
+          updatedAt: 1,
+        }),
+      } as never;
+    });
+    vi.spyOn(IntegrationSettingsStore.prototype, "getGlobal").mockImplementation(async (id) =>
+      id === "slack" ? ({ defaults: { requireLinkedGitHub: true } } as never) : null
+    );
+    const initFetch = vi.fn(async (_request: Request) => Response.json({ status: "created" }));
+    const response = await createSessionRequestWithBody(createEnv(initFetch), {
+      model: TEST_MODELS.default,
+    });
+    expect(response.status).toBe(201);
+    const payload = await initFetch.mock.calls[0][0].json();
+    expect(payload).toMatchObject({
+      scmUserId: "2002",
+      scmLogin: "ada",
+      scmName: "Ada Lovelace",
+      scmEmail: "2002+ada@users.noreply.github.com",
+    });
+  });
+
+  it("does not enforce Slack requireLinkedGitHub on non-Slack session creation", async () => {
+    const create = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(SessionIndexStore).mockImplementation(function () {
+      return { create } as never;
+    });
+    vi.spyOn(IntegrationSettingsStore.prototype, "getGlobal").mockImplementation(async (id) =>
+      id === "slack" ? ({ defaults: { requireLinkedGitHub: true } } as never) : null
+    );
+    const initFetch = vi.fn(async (_request: Request) => Response.json({ status: "created" }));
+    const response = await handleRequest(
+      await signedServiceRequest("https://test.local/sessions", {
+        method: "POST",
+        body: JSON.stringify({ model: TEST_MODELS.default }),
+        service: "linear-bot",
+        actor: "linear:lin-user-1",
+      }),
+      createEnv(initFetch) as never,
+      TEST_BACKGROUND_TASK_CONTEXT
+    );
+    expect(response.status).toBe(201);
+    expect(initFetch).toHaveBeenCalledTimes(1);
   });
 });
