@@ -22,14 +22,11 @@ import {
 import type { IntegrationConfigurationStatus } from "@open-inspect/shared/types/integrations";
 import { Badge } from "@/components/ui/badge";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  Combobox,
+  FIELD_COMBOBOX_TRIGGER_CLASS,
+  type ComboboxGroup,
+} from "@/components/ui/combobox";
+import { ChevronDownIcon, ModelIcon } from "@/components/ui/icons";
 import { ModelProvidersSettingsLink } from "@/components/model-provider-connection-notice";
 
 /**
@@ -173,11 +170,35 @@ export function ClassificationModelField({
   const subscriptionOnly = providerConnections
     ? subscriptionOnlyClassificationProviders(providerConnections)
     : [];
+  const labelId = `${id}-label`;
   const helpId = `${id}-help`;
+  const modelGroups: ComboboxGroup[] = options.map((category) => ({
+    category: category.category,
+    options: category.models.map((option) => ({
+      value: option.id,
+      label: option.name,
+      description: option.description,
+    })),
+  }));
+  const items: ComboboxGroup[] =
+    showSavedItem && issue === null
+      ? [
+          {
+            category: "Saved",
+            options: [{ value, label: getModelDisplayName(value) }],
+          },
+          ...modelGroups,
+        ]
+      : modelGroups;
+  const triggerLabel = value
+    ? issue
+      ? flaggedModelLabel(value, issue)
+      : getModelDisplayName(value)
+    : "Choose a classification model";
 
   return (
     <div className="mb-4">
-      <label htmlFor={id} className="block text-sm font-medium text-foreground mb-2">
+      <label id={labelId} htmlFor={id} className="block text-sm font-medium text-foreground mb-2">
         Classification model
       </label>
       <p id={helpId} className="text-xs text-muted-foreground mb-2">
@@ -185,38 +206,41 @@ export function ClassificationModelField({
         provider&apos;s API with a stored credential, so subscriptions can&apos;t be used for
         classification.
       </p>
-      <Select
+      <Combobox
+        id={id}
+        labelId={labelId}
+        triggerAsCombobox
+        describedBy={helpId}
+        invalid={!value || issue !== null || Boolean(error)}
         value={value}
-        onValueChange={onChange}
+        onChange={onChange}
+        items={items}
         disabled={disabled || loading || (noneSelectable && !value)}
+        dropdownWidth="w-full max-w-sm"
+        triggerClassName={`${FIELD_COMBOBOX_TRIGGER_CLASS} gap-2`}
+        prependContent={
+          showSavedItem && issue !== null
+            ? () => (
+                <div
+                  role="option"
+                  aria-selected="true"
+                  aria-disabled="true"
+                  className="w-full flex items-center justify-between px-3 py-2 text-sm text-muted-foreground opacity-60 cursor-not-allowed border-b border-border-muted mb-1"
+                >
+                  <span className="truncate">{flaggedModelLabel(value, issue)}</span>
+                </div>
+              )
+            : undefined
+        }
       >
-        <SelectTrigger
-          id={id}
-          aria-describedby={helpId}
-          aria-label="Classification model"
-          aria-invalid={!value || issue !== null || Boolean(error)}
-          className="w-full sm:w-96"
-        >
-          <SelectValue placeholder="Choose a classification model" />
-        </SelectTrigger>
-        <SelectContent>
-          {showSavedItem && (
-            <SelectItem value={value} disabled={issue !== null}>
-              {issue ? flaggedModelLabel(value, issue) : getModelDisplayName(value)}
-            </SelectItem>
-          )}
-          {options.map((category) => (
-            <SelectGroup key={category.category}>
-              <SelectLabel>{category.category}</SelectLabel>
-              {category.models.map((option) => (
-                <SelectItem key={option.id} value={option.id}>
-                  {option.name}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          ))}
-        </SelectContent>
-      </Select>
+        <span className="flex items-center gap-1.5 min-w-0 flex-1 text-left">
+          <ModelIcon className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          <span className={`truncate ${value ? "text-foreground" : "text-muted-foreground"}`}>
+            {triggerLabel}
+          </span>
+        </span>
+        <ChevronDownIcon className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+      </Combobox>
 
       {noneSelectable && (
         <p role="status" className="text-xs text-destructive mt-2">

@@ -165,12 +165,21 @@ function withClassifier(
   return { ...global, defaults: { classificationModel, ...global.defaults } };
 }
 
+function getClassificationModelPicker() {
+  return screen.getByRole("combobox", { name: /^Classification model / });
+}
+
 async function chooseClassificationModel(
   user: ReturnType<typeof userEvent.setup>,
   name = "Claude Haiku 4.5"
 ) {
-  await user.click(screen.getByRole("combobox", { name: "Classification model" }));
-  await user.click(await within(await screen.findByRole("listbox")).findByRole("option", { name }));
+  await user.click(getClassificationModelPicker());
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  await user.click(
+    await within(await screen.findByRole("listbox")).findByRole("option", {
+      name: new RegExp(`^${escaped}`),
+    })
+  );
 }
 
 function environment(id: string, name: string): Environment {
@@ -1144,10 +1153,10 @@ describe("SlackIntegrationSettings harness", () => {
 
 describe("SlackIntegrationSettings classification model", () => {
   async function classifierOptionNames(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getByRole("combobox", { name: "Classification model" }));
+    await user.click(getClassificationModelPicker());
     const names = within(screen.getByRole("listbox"))
       .getAllByRole("option")
-      .map((option) => option.textContent);
+      .map((option) => option.querySelector("span")?.textContent ?? option.textContent);
     await user.keyboard("{Escape}");
     return names;
   }
@@ -1165,6 +1174,10 @@ describe("SlackIntegrationSettings classification model", () => {
     expect(names).toContain("Claude Haiku 4.5");
     expect(names.some((name) => name?.startsWith("GPT"))).toBe(false);
     expect(names.some((name) => name?.startsWith("Noop"))).toBe(false);
+
+    await user.click(getClassificationModelPicker());
+    expect(within(screen.getByRole("listbox")).getByText("Fast and efficient")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
     expect(
       screen.getByText(/OpenAI is connected by subscription only, so its models are not offered/)
     ).toBeInTheDocument();
@@ -1189,7 +1202,7 @@ describe("SlackIntegrationSettings classification model", () => {
     expect(
       within(notice).getByRole("link", { name: "Settings › Model Providers" })
     ).toHaveAttribute("href", "/settings?tab=model-providers");
-    expect(screen.getByRole("combobox", { name: "Classification model" })).toBeDisabled();
+    expect(getClassificationModelPicker()).toBeDisabled();
   });
 
   it("requires a classification model before saving", async () => {
@@ -1221,9 +1234,7 @@ describe("SlackIntegrationSettings classification model", () => {
     fetchMock.mockResolvedValue(okJson({}));
     render(<SlackIntegrationSettings />);
 
-    expect(screen.getByRole("combobox", { name: "Classification model" })).toHaveTextContent(
-      "GPT 5.4 (OpenAI API key needed)"
-    );
+    expect(getClassificationModelPicker()).toHaveTextContent("GPT 5.4 (OpenAI API key needed)");
     expect(
       screen.getByText(/subscriptions can't be used for classification/, {
         selector: "p[role=status]",
@@ -1355,7 +1366,7 @@ describe("SlackIntegrationSettings classification model", () => {
     );
     render(<SlackIntegrationSettings />);
     const controls = [
-      screen.getByRole("combobox", { name: "Classification model" }),
+      getClassificationModelPicker(),
       screen.getByRole("switch"),
       screen.getByRole("combobox", { name: /unbound channels/i }),
       screen.getByRole("combobox", { name: "Default model" }),
@@ -1578,7 +1589,7 @@ describe("SlackIntegrationSettings classification model", () => {
     setupSWR({ global: null });
     render(<SlackIntegrationSettings />);
 
-    expect(screen.getByRole("combobox", { name: "Classification model" })).toBeDisabled();
+    expect(getClassificationModelPicker()).toBeDisabled();
     expect(screen.queryByText(/Connection status is unavailable/)).not.toBeInTheDocument();
   });
 
