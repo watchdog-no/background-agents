@@ -1,11 +1,11 @@
 /**
  * OAuth sign-in for MCP clients.
  *
- * The web app's origin is the issuer, and the browser-facing endpoints live there: the consent
- * page reaches the two `user` routes below through the web app's signed session, and the web app
- * serves the authorization server metadata and the token endpoint by forwarding to the two
- * `web-service` routes. The protected resource metadata belongs to the hosted MCP server, so it is
- * served here, publicly.
+ * The web app's origin is both the issuer and the protected resource, and all browser- and
+ * client-facing endpoints live there: the consent page reaches the two `user` routes below through
+ * the web app's signed session, and the web app serves the authorization server metadata, the
+ * protected resource metadata, and the token endpoint by forwarding to the three `web-service`
+ * routes.
  *
  * None of these routes accepts a personal access token: a token can never take part in issuing
  * another, and the token endpoint's only credential is the code and its PKCE verifier.
@@ -28,7 +28,6 @@ import {
   authorizationServerMetadata,
   availableOAuthEndpoints,
   mcpOAuthEndpoints,
-  MCP_RESOURCE_METADATA_PATH,
   protectedResourceMetadata,
 } from "../oauth/server";
 import { admit, dispatch } from "../routing/admit";
@@ -138,23 +137,16 @@ async function handleToken(
 
 export const oauthRoutes = new Hono<ControlPlaneHonoEnv>();
 
-oauthRoutes.get(
-  MCP_RESOURCE_METADATA_PATH,
-  admit({
-    authentication: { kind: "public" },
-    supportedScmProviders: "all",
-    authorization: NO_AUTHORIZATION,
-  }),
-  (c) => dispatch(c, handleProtectedResourceMetadata)
-);
-
-/** Served only to the web app, which publishes it at the issuer's well-known path. */
+/** Served only to the web app, which publishes them at its well-known and token paths. */
 const WEB_APP_ONLY = admit({
   ...SCM_AGNOSTIC_WEB_SERVICE_ROUTE,
   authorization: NO_AUTHORIZATION,
   cacheControl: "no-store",
 });
 
+oauthRoutes.get("/internal/oauth/protected-resource-metadata", WEB_APP_ONLY, (c) =>
+  dispatch(c, handleProtectedResourceMetadata)
+);
 oauthRoutes.get("/internal/oauth/authorization-server-metadata", WEB_APP_ONLY, (c) =>
   dispatch(c, handleAuthorizationServerMetadata)
 );

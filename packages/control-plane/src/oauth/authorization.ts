@@ -119,7 +119,7 @@ function scopeTokens(scope: string | undefined): Set<string> {
 async function verifyRequest(
   params: OAuthAuthorizationRequest,
   user: ConsentingUser,
-  env: { WEB_APP_URL?: string; WORKER_URL?: string },
+  env: { WEB_APP_URL?: string },
   db: SqlDatabase,
   fetcher: ClientMetadataFetch | undefined
 ): Promise<Verification> {
@@ -271,7 +271,7 @@ function writes(permissions: readonly PermissionId[]): boolean {
 export async function describeAuthorizationRequest(
   params: OAuthAuthorizationRequest,
   user: ConsentingUser,
-  env: { WEB_APP_URL?: string; WORKER_URL?: string },
+  env: { WEB_APP_URL?: string },
   db: SqlDatabase,
   fetcher?: ClientMetadataFetch
 ): Promise<OAuthConsentResponse> {
@@ -346,7 +346,7 @@ export async function approveAuthorizationRequest(
     replacesTokenId: string | null;
   },
   user: ConsentingUser,
-  env: { WEB_APP_URL?: string; WORKER_URL?: string },
+  env: { WEB_APP_URL?: string },
   db: SqlDatabase,
   fetcher?: ClientMetadataFetch
 ): Promise<ApprovalOutcome> {
@@ -449,7 +449,7 @@ const INVALID_CODE = "The authorization code is invalid, expired, or already use
  */
 export async function exchangeAuthorizationCode(
   params: TokenRequest,
-  env: { WEB_APP_URL?: string; WORKER_URL?: string },
+  env: { WEB_APP_URL?: string },
   db: SqlDatabase,
   requestId: string
 ): Promise<TokenResponse> {

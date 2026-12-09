@@ -25,8 +25,11 @@ const BEARER_SCHEME = /^Bearer +(\S+)\s*$/i;
  * shaped like one of ours. Shape is checked before any lookup, so another bearer credential (a
  * sandbox token on a sandbox-fallback route) falls through to its own scheme without a query.
  */
-export function readPersonalAccessToken(headers: Headers): string | null {
-  const match = BEARER_SCHEME.exec(headers.get("Authorization") ?? "");
+export function readPersonalAccessToken(
+  headers: Headers,
+  headerName = "Authorization"
+): string | null {
+  const match = BEARER_SCHEME.exec(headers.get(headerName) ?? "");
   if (!match) return null;
   return isPersonalAccessTokenFormat(match[1]) ? match[1] : null;
 }

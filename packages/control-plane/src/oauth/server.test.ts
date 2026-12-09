@@ -16,33 +16,29 @@ const OPEN = {
   maxLifetimeDays: null,
   allowedPermissions: null,
 };
-const ENV = { WEB_APP_URL: "https://app.example", WORKER_URL: "https://cp.example/" };
+const ENV = { WEB_APP_URL: "https://app.example" };
 
 describe("OAuth endpoints", () => {
-  it("makes the web app the issuer and the control plane's /mcp the resource", () => {
+  it("makes the web app both the issuer and the /mcp protected resource", () => {
     expect(oauthEndpoints(ENV)).toEqual({
       issuer: "https://app.example",
-      resource: "https://cp.example/mcp",
-      resourceMetadataUrl: "https://cp.example/.well-known/oauth-protected-resource/mcp",
+      resource: "https://app.example/mcp",
+      resourceMetadataUrl: "https://app.example/.well-known/oauth-protected-resource/mcp",
     });
   });
 
   it.each([
-    ["without the web app's URL", { WORKER_URL: ENV.WORKER_URL }],
-    ["without the control plane's URL", { WEB_APP_URL: ENV.WEB_APP_URL }],
-    ["with a web app URL that is not an origin", { ...ENV, WEB_APP_URL: "https://app.example/x" }],
-    ["with an insecure web app URL", { ...ENV, WEB_APP_URL: "http://app.example" }],
-    ["with a malformed control plane URL", { ...ENV, WORKER_URL: "not a url" }],
-    ["with a control plane on plain HTTP", { ...ENV, WORKER_URL: "http://cp.example" }],
+    ["without the web app's URL", {}],
+    ["with a web app URL that is not an origin", { WEB_APP_URL: "https://app.example/x" }],
+    ["with an insecure web app URL", { WEB_APP_URL: "http://app.example" }],
+    ["with a malformed web app URL", { WEB_APP_URL: "not a url" }],
   ])("is unavailable %s", (_label, env) => {
     expect(oauthEndpoints(env)).toBeNull();
   });
 
-  it("allows plain HTTP only for a control plane on a loopback host", () => {
-    for (const worker of ["http://localhost:8787", "http://127.0.0.1:8787"]) {
-      expect(
-        oauthEndpoints({ WEB_APP_URL: "http://localhost:3000", WORKER_URL: worker })?.resource
-      ).toBe(`${worker}/mcp`);
+  it("allows plain HTTP only for a web app on a loopback host", () => {
+    for (const webApp of ["http://localhost:3000", "http://127.0.0.1:3000"]) {
+      expect(oauthEndpoints({ WEB_APP_URL: webApp })?.resource).toBe(`${webApp}/mcp`);
     }
   });
 
@@ -106,7 +102,7 @@ describe("bearerChallenge", () => {
       })
     ).toBe(
       'Bearer realm="open-inspect", error="insufficient_scope", ' +
-        'resource_metadata="https://cp.example/.well-known/oauth-protected-resource/mcp", ' +
+        'resource_metadata="https://app.example/.well-known/oauth-protected-resource/mcp", ' +
         'scope="sessions.read sessions.collaborate"'
     );
   });

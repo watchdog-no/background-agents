@@ -7,6 +7,7 @@
 
 import { createExecutionContext, env } from "cloudflare:test";
 import { TEST_MODELS } from "@open-inspect/shared/models";
+import { MCP_AUTHORIZATION_HEADER } from "@open-inspect/shared/service-auth";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,8 +44,8 @@ import {
 } from "./helpers";
 
 const BASE = "https://cp.test";
-const RESOURCE = `${BASE}/mcp`;
 const ISSUER = new URL(env.WEB_APP_URL!).origin;
+const RESOURCE = `${ISSUER}/mcp`;
 const CLAUDE = "https://claude.ai/oauth/mcp-oauth-client-metadata";
 const CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 const CLAUDE_CODE = "https://claude.ai/oauth/claude-code-client-metadata";
@@ -77,10 +78,23 @@ async function asUser(
 }
 
 /** A web-app-only route, as the web app forwards it. */
-async function asWebApp(path: string, init: { method?: string; body?: unknown } = {}) {
-  const body = init.body === undefined ? undefined : JSON.stringify(init.body);
+async function asWebApp(
+  path: string,
+  init: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
+  bindings: typeof env = deployed
+) {
+  const body =
+    init.body === undefined
+      ? undefined
+      : typeof init.body === "string"
+        ? init.body
+        : JSON.stringify(init.body);
   const headers = await serviceRequestHeaders(`${BASE}${path}`, { method: init.method, body });
-  return controlPlane(path, { method: init.method ?? "GET", headers, body });
+  return controlPlane(
+    path,
+    { method: init.method ?? "GET", headers: { ...headers, ...init.headers }, body },
+    bindings
+  );
 }
 
 async function pkce() {
@@ -205,15 +219,32 @@ async function fetchedClientDocuments(): Promise<string[]> {
   return (await fetch(`${TEST_CLIENT_ORIGIN}/__fixture/fetched`)).json();
 }
 
-/** A real MCP client on `/mcp` with the given token. */
+/** A real MCP client on `/mcp`, forwarded to `/internal/mcp` with the given token. */
 async function connect(token: string): Promise<Client> {
-  const transport = new StreamableHTTPClientTransport(new URL(RESOURCE), {
-    fetch: (url, init) =>
-      routeRequest(
-        new Request(url, { ...init, signal: undefined }),
+  const transport = new StreamableHTTPClientTransport(new URL(`${BASE}/internal/mcp`), {
+    fetch: async (url, init) => {
+      const target = new URL(url);
+      const headers = new Headers(init?.headers);
+      const authorization = headers.get("Authorization");
+      headers.delete("Authorization");
+      if (authorization !== null) {
+        headers.set(MCP_AUTHORIZATION_HEADER, authorization);
+      }
+      const body = typeof init?.body === "string" ? init.body : undefined;
+      const signed = await serviceRequestHeaders(target.toString(), {
+        service: "web",
+        method: init?.method ?? "GET",
+        body,
+      });
+      for (const [name, value] of Object.entries(signed)) {
+        headers.set(name, value);
+      }
+      return routeRequest(
+        new Request(target.toString(), { ...init, headers, signal: undefined }),
         deployed,
         createExecutionContext()
-      ),
+      );
+    },
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   });
   const client = new Client({ name: "integration", version: "0" });
@@ -221,21 +252,21 @@ async function connect(token: string): Promise<Client> {
   return client;
 }
 
-/** One raw `tools/call` on `/mcp`, to see the HTTP answer rather than a client's reading of it. */
+/** One raw `tools/call` on `/internal/mcp`, to see the HTTP answer rather than a client's reading of it. */
 function callTool(token: string, name: string, args: Record<string, unknown>) {
-  return controlPlane("/mcp", {
+  return asWebApp("/internal/mcp", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${token}`,
+      [MCP_AUTHORIZATION_HEADER]: `Bearer ${token}`,
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
     },
-    body: JSON.stringify({
+    body: {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
       params: { name, arguments: args },
-    }),
+    },
   });
 }
 
@@ -309,8 +340,8 @@ beforeEach(async () => {
 afterEach(cleanD1Tables);
 
 describe("OAuth metadata", () => {
-  it("publishes the protected resource metadata for /mcp, pointing at the web app", async () => {
-    const response = await controlPlane("/.well-known/oauth-protected-resource/mcp");
+  it("serves the protected resource metadata for /mcp to the web app, pointing at the web app", async () => {
+    const response = await asWebApp("/internal/oauth/protected-resource-metadata");
     expect(response.status).toBe(200);
     const metadata = await response.json<Record<string, unknown>>();
     expect(metadata).toEqual({
@@ -323,6 +354,8 @@ describe("OAuth metadata", () => {
     // Only reads: writing is asked for by step-up.
     expect(metadata.scopes_supported).not.toContain("sessions.create");
     expect(metadata.scopes_supported).not.toContain("offline_access");
+    // Not callable by anyone but the web app.
+    expect((await controlPlane("/internal/oauth/protected-resource-metadata")).status).toBe(401);
   });
 
   it("serves the authorization server metadata to the web app", async () => {
@@ -350,7 +383,7 @@ describe("OAuth metadata", () => {
   it("scopes the metadata to the policy's permission ceiling", async () => {
     await setPolicy({ allowedPermissions: ["sessions.read", "sessions.collaborate"] });
     const resource = await (
-      await controlPlane("/.well-known/oauth-protected-resource/mcp")
+      await asWebApp("/internal/oauth/protected-resource-metadata")
     ).json<{ scopes_supported: string[] }>();
     expect(resource.scopes_supported).toEqual(["sessions.read"]);
     const server = await (
@@ -359,34 +392,34 @@ describe("OAuth metadata", () => {
     expect(server.scopes_supported).toEqual(["sessions.collaborate", "sessions.read"].sort());
   });
 
-  it("is absent without the deployment's public URLs", async () => {
-    const unconfigured = { ...env, WORKER_URL: undefined };
-    const response = await controlPlane(
-      "/.well-known/oauth-protected-resource/mcp",
+  it("is absent without the web app's public URL", async () => {
+    const unconfigured = { ...env, WEB_APP_URL: undefined };
+    const response = await asWebApp(
+      "/internal/oauth/protected-resource-metadata",
       {},
       unconfigured
     );
     expect(response.status).toBe(404);
     await expect(response.json()).resolves.toEqual({ error: "OAuth sign-in is not available" });
-    const unauthenticated = await controlPlane("/mcp", { method: "POST" }, unconfigured);
+    const unauthenticated = await asWebApp("/internal/mcp", { method: "POST" }, unconfigured);
     expect(unauthenticated.status).toBe(401);
     expect(unauthenticated.headers.get("WWW-Authenticate")).toBe('Bearer realm="open-inspect"');
   });
 
   it("challenges an unauthenticated /mcp request with the resource metadata and read scopes", async () => {
-    const missing = await controlPlane("/mcp", { method: "POST", body: "{}" });
+    const missing = await asWebApp("/internal/mcp", { method: "POST", body: {} });
     expect(missing.status).toBe(401);
     const challenge = missing.headers.get("WWW-Authenticate")!;
     expect(challenge).toContain(
-      `resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`
+      `resource_metadata="${ISSUER}/.well-known/oauth-protected-resource/mcp"`
     );
     expect(challenge).toMatch(/scope="[^"]*sessions\.read[^"]*"/);
     expect(challenge).not.toContain("error=");
 
-    const unknown = await controlPlane("/mcp", {
+    const unknown = await asWebApp("/internal/mcp", {
       method: "POST",
-      headers: { Authorization: `Bearer oi_pat_${"0".repeat(64)}` },
-      body: "{}",
+      headers: { [MCP_AUTHORIZATION_HEADER]: `Bearer oi_pat_${"0".repeat(64)}` },
+      body: {},
     });
     expect(unknown.status).toBe(401);
     expect(unknown.headers.get("WWW-Authenticate")).toContain('error="invalid_token"');
@@ -778,7 +811,7 @@ describe("OAuth sign-in", () => {
           redirect_uri: CLAUDE_CALLBACK,
         }),
       },
-      { ...env, WORKER_URL: undefined }
+      { ...env, WEB_APP_URL: undefined }
     );
     await expect(response.json()).resolves.toMatchObject({ error: "invalid_grant" });
     expect(await tokenRows()).toEqual([]);
@@ -943,7 +976,7 @@ describe("OAuth step-up", () => {
     const challenge = response.headers.get("WWW-Authenticate")!;
     expect(challenge).toContain('error="insufficient_scope"');
     expect(challenge).toContain(
-      `resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`
+      `resource_metadata="${ISSUER}/.well-known/oauth-protected-resource/mcp"`
     );
     const scope = /scope="([^"]*)"/.exec(challenge)![1].split(" ");
     // What it holds, plus what the call needs.
@@ -1306,19 +1339,19 @@ describe("OAuth step-up", () => {
     const { sessionName } = await initSession({ userId: OWNER });
     const token = await signIn(["sessions.read"]);
     const call = (envelope: Record<string, unknown>) =>
-      controlPlane("/mcp", {
+      asWebApp("/internal/mcp", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${token}`,
+          [MCP_AUTHORIZATION_HEADER]: `Bearer ${token}`,
           "Content-Type": "application/json",
           Accept: "application/json, text/event-stream",
         },
-        body: JSON.stringify({
+        body: {
           id: 1,
           method: "tools/call",
           params: { name: "send_prompt", arguments: { session_id: sessionName, content: "x" } },
           ...envelope,
-        }),
+        },
       });
     const stampedAt = async () =>
       (
@@ -1432,7 +1465,7 @@ describe("OAuth and the API policy's switches", () => {
     const oauthToken = await signIn(["sessions.read"]);
     await setPolicy({ mcpEnabled: false });
     // The MCP server and its metadata are gone; the authorization server is not.
-    expect((await controlPlane("/.well-known/oauth-protected-resource/mcp")).status).toBe(404);
+    expect((await asWebApp("/internal/oauth/protected-resource-metadata")).status).toBe(404);
     expect((await asWebApp("/internal/oauth/authorization-server-metadata")).status).toBe(200);
     const { request } = await authorizationRequest();
     await expect(check(request)).resolves.toMatchObject({ kind: "consent" });
@@ -1449,7 +1482,7 @@ describe("OAuth and the API policy's switches", () => {
     const pendingCode = await approvedCode(request);
 
     await setPolicy({ mcpEnabled: false, oauthEnabled: false });
-    expect((await controlPlane("/.well-known/oauth-protected-resource/mcp")).status).toBe(404);
+    expect((await asWebApp("/internal/oauth/protected-resource-metadata")).status).toBe(404);
     expect((await asWebApp("/internal/oauth/authorization-server-metadata")).status).toBe(404);
     await expect(check(request)).resolves.toMatchObject({
       kind: "error",
@@ -1477,7 +1510,7 @@ describe("OAuth and the API policy's switches", () => {
   it("keeps sign-in on while MCP clients are allowed, since they sign in with it", async () => {
     await setPolicy({ mcpEnabled: true, oauthEnabled: false });
     expect((await asWebApp("/internal/oauth/authorization-server-metadata")).status).toBe(200);
-    expect((await controlPlane("/.well-known/oauth-protected-resource/mcp")).status).toBe(200);
+    expect((await asWebApp("/internal/oauth/protected-resource-metadata")).status).toBe(200);
   });
 
   it("stops a client's tokens once the API policy no longer lists it", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useNow } from "@/hooks/use-now";
 import { toast } from "sonner";
 import {
@@ -40,7 +40,6 @@ import {
 import { OAuthClientBadge } from "./oauth-client-badge";
 import { PersonalAccessTokenPermissionPicker } from "./personal-access-token-permission-picker";
 import { useSettingsUnsavedChanges } from "./settings-navigation-guard";
-import { CONTROL_PLANE_WS_URL } from "@/lib/control-plane-ws-url";
 import { hostedMcpUrl } from "@/lib/hosted-mcp";
 
 /** Lifetime caps an administrator can choose besides none (the system maximum), longest first. */
@@ -128,6 +127,11 @@ function PolicySection() {
   // A policy edit is easy to lose and decides what every member's tokens can do, so leaving with
   // unsaved or still-saving changes asks first, as the other workspace policies do.
   useSettingsUnsavedChanges(dirty || saving);
+  const webOrigin = useSyncExternalStore(
+    () => () => {},
+    () => window.location.origin,
+    () => null
+  );
 
   if (loading) return <div className="text-sm text-muted-foreground">Loading...</div>;
   if (error || !policy) {
@@ -138,7 +142,7 @@ function PolicySection() {
   const shown = editing?.base ?? loaded;
   const draft = editing?.draft ?? rulesOf(loaded);
   const lifetimeCaps = lifetimeCapChoices(shown.maxLifetimeDays);
-  const mcpUrl = hostedMcpUrl(CONTROL_PLANE_WS_URL);
+  const mcpUrl = hostedMcpUrl(webOrigin);
   const ceiling = new Set(draft.allowedPermissions?.filter(isPersonalAccessTokenGrantable) ?? []);
   // MCP clients sign in with OAuth, so sign-in is on whenever they are allowed.
   const signInOn = draft.oauthEnabled !== false || draft.mcpEnabled !== false;
@@ -229,7 +233,7 @@ function PolicySection() {
                     token.{" "}
                   </>
                 ) : (
-                  "Members connect an MCP client to the control plane's /mcp with an access token. "
+                  "Members connect an MCP client to /mcp with an access token. "
                 )}
                 Members can also sign an MCP client in with OAuth, which issues it an access token.
                 Off answers the MCP server as though it did not exist; tokens keep working with the

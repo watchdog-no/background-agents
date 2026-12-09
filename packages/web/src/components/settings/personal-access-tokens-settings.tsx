@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useNow } from "@/hooks/use-now";
 import { toast } from "sonner";
 import {
@@ -26,7 +26,6 @@ import {
   readOnlyPermissions,
 } from "@/lib/personal-access-token-permissions";
 import { copyToClipboard } from "@/lib/format";
-import { CONTROL_PLANE_WS_URL } from "@/lib/control-plane-ws-url";
 import { hostedMcpUrl } from "@/lib/hosted-mcp";
 import { useAuthSession } from "@/lib/auth-session";
 import {
@@ -120,11 +119,14 @@ function PersonalAccessTokensPanel() {
   // Issuing waits for the policy: choices offered before it loads could be ones it forbids.
   const canIssue = policy?.enabled === true;
   const disabled = policy?.enabled === false;
+  const webOrigin = useSyncExternalStore(
+    () => () => {},
+    () => window.location.origin,
+    () => null
+  );
   // Offered only while the server answers: tokens on, and MCP clients not turned off.
   const mcpUrl =
-    policy?.enabled === true && policy.mcpEnabled !== false
-      ? hostedMcpUrl(CONTROL_PLANE_WS_URL)
-      : null;
+    policy?.enabled === true && policy.mcpEnabled !== false ? hostedMcpUrl(webOrigin) : null;
 
   // The policy can change while a draft is open, so the form shows, and submits, the draft held to
   // the current lifetimes and permissions.

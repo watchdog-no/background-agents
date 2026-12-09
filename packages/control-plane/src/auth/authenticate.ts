@@ -113,7 +113,7 @@ const DISABLED_REASONS = {
   oauth_client: "This app is no longer allowed to sign in to this workspace",
 } as const;
 
-async function authenticatePersonalAccessTokenRequest(
+export async function authenticatePersonalAccessTokenRequest(
   request: Request,
   ctx: AuthenticationRequestServices,
   token: string

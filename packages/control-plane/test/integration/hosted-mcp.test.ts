@@ -10,6 +10,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TEST_MODELS } from "@open-inspect/shared/models";
 import type { PermissionId } from "@open-inspect/shared/rbac";
+import { MCP_AUTHORIZATION_HEADER } from "@open-inspect/shared/service-auth";
 import { PersonalAccessTokenStore } from "../../src/db/personal-access-tokens";
 import { SessionIndexStore } from "../../src/db/session-index";
 import { MS_PER_DAY } from "../../src/db/utc-day";
@@ -42,12 +43,41 @@ async function issueToken(userId: string, permissions: PermissionId[]): Promise<
   return result.token.token;
 }
 
-/** A real MCP client connected to the Worker's `/mcp` with the given token. */
+/** Forward a request to `/internal/mcp` as the web app does, moving `Authorization` into `MCP_AUTHORIZATION_HEADER`. */
+async function mcpFetch(
+  url: string | URL,
+  init: RequestInit = {},
+  bindings: typeof env = env
+): Promise<Response> {
+  const target = new URL(url);
+  const headers = new Headers(init.headers);
+  const authorization = headers.get("Authorization");
+  headers.delete("Authorization");
+  if (authorization !== null) {
+    headers.set(MCP_AUTHORIZATION_HEADER, authorization);
+  }
+  const body = typeof init.body === "string" ? init.body : undefined;
+  const signed = await serviceRequestHeaders(target.toString(), {
+    service: "web",
+    method: init.method ?? "GET",
+    body,
+  });
+  for (const [name, value] of Object.entries(signed)) {
+    headers.set(name, value);
+  }
+  return routeRequest(
+    new Request(target.toString(), { ...init, headers, signal: undefined }),
+    bindings,
+    createExecutionContext()
+  );
+}
+
+/** A real MCP client connected to the Worker's `/internal/mcp` with the given token. */
 async function connect(token: string): Promise<Client> {
-  const transport = new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
+  const transport = new StreamableHTTPClientTransport(new URL(`${BASE}/internal/mcp`), {
     // Without the client's abort signal: closing the client aborts it, and workerd reports the
     // abort of an already-answered exchange as an unhandled rejection.
-    fetch: (url, init) => SELF.fetch(url, { ...init, signal: undefined }),
+    fetch: (url, init) => mcpFetch(url, init),
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   });
   const client = new Client({ name: "integration", version: "0" });
@@ -57,13 +87,8 @@ async function connect(token: string): Promise<Client> {
 
 /** `connect`, against a Worker running with the given teams enforcement mode. */
 async function connectIn(mode: "off" | "on", token: string): Promise<Client> {
-  const transport = new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
-    fetch: (url, init) =>
-      routeRequest(
-        new Request(url, { ...init, signal: undefined }),
-        { ...env, TEAMS_ENFORCEMENT: mode },
-        createExecutionContext()
-      ),
+  const transport = new StreamableHTTPClientTransport(new URL(`${BASE}/internal/mcp`), {
+    fetch: (url, init) => mcpFetch(url, init, { ...env, TEAMS_ENFORCEMENT: mode }),
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   });
   const client = new Client({ name: "integration", version: "0" });
@@ -90,7 +115,7 @@ const INITIALIZE = {
 
 /** One raw MCP POST, for the checks that run before any MCP exchange. */
 function post(headers: Record<string, string>, body: unknown = INITIALIZE) {
-  return SELF.fetch(`${BASE}/mcp`, {
+  return mcpFetch(`${BASE}/internal/mcp`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -560,17 +585,38 @@ describe("hosted MCP admission", () => {
     expect(revoked.status).toBe(401);
   });
 
-  it("refuses a validly signed service request, even with a token", async () => {
+  it("requires a web-service signature and refuses direct or non-web callers", async () => {
     const token = await issueToken(OWNER, ["sessions.read"]);
     const body = JSON.stringify(INITIALIZE);
-    // A genuine signature authenticates the service, not one person, so it is not a token holder.
-    const signed = await serviceRequestHeaders(`${BASE}/mcp`, {
+    // Direct call with a PAT (no web-service signature) is refused.
+    const direct = await SELF.fetch(`${BASE}/internal/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        Authorization: `Bearer ${token}`,
+      },
+      body,
+    });
+    expect(direct.status).toBe(403);
+
+    // Another service (not web) is also refused even with a forwarded PAT.
+    const signed = await serviceRequestHeaders(`${BASE}/internal/mcp`, {
       service: "slack-bot",
       method: "POST",
       body,
     });
-    const response = await post({ ...signed, Authorization: `Bearer ${token}` }, body);
-    expect(response.status).toBe(401);
+    const otherService = await SELF.fetch(`${BASE}/internal/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        ...signed,
+        [MCP_AUTHORIZATION_HEADER]: `Bearer ${token}`,
+      },
+      body,
+    });
+    expect(otherService.status).toBe(401);
   });
 
   it("is not found while the API policy turns MCP off, and serves again once it is on", async () => {
@@ -678,7 +724,7 @@ describe("hosted MCP admission", () => {
   it("is stateless: GET and DELETE are not served", async () => {
     const token = await issueToken(OWNER, ["sessions.read"]);
     for (const method of ["GET", "DELETE"]) {
-      const response = await SELF.fetch(`${BASE}/mcp`, {
+      const response = await mcpFetch(`${BASE}/internal/mcp`, {
         method,
         headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
       });
@@ -688,19 +734,15 @@ describe("hosted MCP admission", () => {
 
   it("answers a stateless tools/list that skips initialize", async () => {
     const token = await issueToken(OWNER, ["sessions.read"]);
-    const response = await routeRequest(
-      new Request(`${BASE}/mcp`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-          Accept: "application/json, text/event-stream",
-        },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
-      }),
-      env,
-      createExecutionContext()
-    );
+    const response = await mcpFetch(`${BASE}/internal/mcp`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+    });
     expect(response.status).toBe(200);
     // A 2025-era request is answered as a one-message event stream.
     const data = (await response.text()).split("\n").find((line) => line.startsWith("data: "));

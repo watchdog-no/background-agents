@@ -472,19 +472,20 @@ clients sign in with it. A ceiling that allows a permission must also allow its 
 
 ### OAuth sign-in
 
-The web app's origin is the issuer. It serves `/.well-known/oauth-authorization-server`, the consent
-page at `/oauth/authorize`, and `/oauth/token`, each backed by a route here:
+The web app's origin is both the issuer and the protected resource. It serves
+`/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp`, the consent
+page at `/oauth/authorize`, `/oauth/token`, and `/mcp`, each backed by a route here:
 
-| Endpoint                                        | Method | Auth                 | Description                                                 |
-| ----------------------------------------------- | ------ | -------------------- | ----------------------------------------------------------- |
-| `/.well-known/oauth-protected-resource/mcp`     | GET    | public               | RFC 9728 metadata for `/mcp`; `404` while sign-in is off    |
-| `/internal/oauth/authorization-server-metadata` | GET    | `web` service        | RFC 8414 metadata the web app publishes; `404` while off    |
-| `/internal/oauth/token`                         | POST   | `web` service        | Exchange a code for a token (the web app forwards the form) |
-| `/oauth/authorize/check`                        | POST   | browser, active self | What the consent page shows for an authorization request    |
-| `/oauth/authorize/approve`                      | POST   | browser, active self | Record the member's approval as a code → `{ redirectUrl }`  |
+| Endpoint                                        | Method | Auth                 | Description                                                        |
+| ----------------------------------------------- | ------ | -------------------- | ------------------------------------------------------------------ |
+| `/internal/oauth/protected-resource-metadata`   | GET    | `web` service        | RFC 9728 metadata the web app publishes for `/mcp`; `404` when off |
+| `/internal/oauth/authorization-server-metadata` | GET    | `web` service        | RFC 8414 metadata the web app publishes; `404` while off           |
+| `/internal/oauth/token`                         | POST   | `web` service        | Exchange a code for a token (the web app forwards the form)        |
+| `/oauth/authorize/check`                        | POST   | browser, active self | What the consent page shows for an authorization request           |
+| `/oauth/authorize/approve`                      | POST   | browser, active self | Record the member's approval as a code → `{ redirectUrl }`         |
 
-Sign-in is available only with both `WEB_APP_URL` (the issuer) and `WORKER_URL` (the MCP server is
-`<WORKER_URL>/mcp`), and while the policy has tokens on and either OAuth sign-in or MCP clients on;
+Sign-in is available only with `WEB_APP_URL` (the web app's origin, where the MCP server is
+`<WEB_APP_URL>/mcp`), and while the policy has tokens on and either OAuth sign-in or MCP clients on;
 the protected resource metadata is served only while MCP clients are on. Clients are identified by
 client ID metadata documents from the policy's `oauthClientIds`; only listed documents are fetched,
 without redirects, capped at 5 KiB and 5 seconds. Codes use PKCE S256 and are held as hashes in
@@ -901,19 +902,22 @@ pins this list, so adding to it is a visible change:
 
 #### Hosted MCP server
 
-`/mcp` serves the MCP tools (`src/mcp-tools/`) over Streamable HTTP, statelessly: each request gets
-a fresh MCP server, nothing is kept between requests, and `GET` and `DELETE` answer `405`. One
-request is one message: JSON-RPC batches and `subscriptions/listen` are refused. The route is
-handler-authenticated and grants nothing itself. It answers `404` while the API policy's
-`mcp_enabled` is off, refuses a browser `Origin` whose hostname is not that of `WEB_APP_URL` or
-`WORKER_URL`, and requires a live personal access token (a `401` with a `Bearer` challenge
-otherwise, and also when a service signature is present). While [OAuth sign-in](#oauth-sign-in) is
-available the challenge carries `resource_metadata` and the read-only `scope`, and a tool call by a
-token issued through sign-in that lacks a permission the tool needs, which its owner could grant,
-answers `403` with `error="insufficient_scope"` and the full scope set instead of running. Each tool
-call is then a request to this same app, made in-process with the same bearer token, so the route it
-reaches admits, narrows, and audits it exactly as a direct API call. Tool arguments are never
-logged. The local stdio server in `packages/mcp-server` registers the same tools and is deprecated.
+The web app serves `/mcp` on its own origin and forwards requests over the signed `service:web`
+channel to `/internal/mcp` here, moving the client's `Authorization` header into
+`X-OpenInspect-Mcp-Authorization`. `/internal/mcp` serves the MCP tools (`src/mcp-tools/`) over
+Streamable HTTP, statelessly: each request gets a fresh MCP server, nothing is kept between
+requests, and `GET` and `DELETE` answer `405`. One request is one message: JSON-RPC batches and
+`subscriptions/listen` are refused. The route is `web`-service-authenticated and grants nothing
+itself. It answers `404` while the API policy's `mcp_enabled` is off, refuses a browser `Origin`
+whose hostname is not that of `WEB_APP_URL`, and requires a live personal access token in
+`X-OpenInspect-Mcp-Authorization` (a `401` with a `Bearer` challenge otherwise). While
+[OAuth sign-in](#oauth-sign-in) is available the challenge carries `resource_metadata` and the
+read-only `scope`, and a tool call by a token issued through sign-in that lacks a permission the
+tool needs, which its owner could grant, answers `403` with `error="insufficient_scope"` and the
+full scope set instead of running. Each tool call is then a request to this same app, made
+in-process with the same bearer token, so the route it reaches admits, narrows, and audits it
+exactly as a direct API call. Tool arguments are never logged. The local stdio server in
+`packages/mcp-server` registers the same tools and is deprecated.
 
 Five rules reach past route admission:
 

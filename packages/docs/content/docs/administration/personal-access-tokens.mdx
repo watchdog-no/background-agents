@@ -38,7 +38,7 @@ A token an app receives by signing in is an ordinary token: the lifetime cap and
 
 ### Sign-in needs reachable URLs
 
-OAuth sign-in uses both public URLs: the web app's origin is the issuer, which serves `/.well-known/oauth-authorization-server`, the consent page at `/oauth/authorize`, and the token endpoint at `/oauth/token`, and the control plane serves the MCP server and its `/.well-known/oauth-protected-resource/mcp`. Sign-in is unavailable unless the control plane knows both (`WEB_APP_URL` and `WORKER_URL`).
+OAuth sign-in uses the web app's public URL (`WEB_APP_URL`): the web app's origin serves `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp`, the consent page at `/oauth/authorize`, the token endpoint at `/oauth/token`, and the MCP server at `/mcp` (forwarding to the control plane). Sign-in is unavailable unless the control plane knows `WEB_APP_URL`.
 
 Hosted Claude apps fetch these from Anthropic's servers, not the member's browser. Anything in front of the web app that challenges unauthenticated requests, such as Vercel deployment protection or Cloudflare Access, breaks sign-in; leave the metadata and token paths reachable, and allow Anthropic's outbound addresses through any firewall. Anthropic publishes them on its [IP addresses page](https://platform.claude.com/docs/en/api/ip-addresses) and says they will not change without notice; when this page was written they were the IPv4 ranges `160.79.104.0/21` and `153.61.208.0/20`.
 

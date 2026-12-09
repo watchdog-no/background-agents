@@ -1,10 +1,10 @@
 import "server-only";
 
 /**
- * The web app's side of OAuth sign-in for MCP clients. This origin is the issuer: it publishes the
- * authorization server metadata and serves the token endpoint, both by forwarding to the control
- * plane, which checks everything and issues the token. Nothing here decides anything about a
- * request beyond its shape.
+ * The web app's side of OAuth sign-in for MCP clients. This origin is both the issuer and the
+ * protected resource: it publishes the authorization server metadata and protected resource
+ * metadata, and serves the token endpoint, all by forwarding to the control plane, which checks
+ * everything and issues the token. Nothing here decides anything about a request beyond its shape.
  */
 
 import { dispatchWebServiceRequest } from "./control-plane-service";
@@ -21,7 +21,10 @@ export const OAUTH_RESPONSE_HEADERS = {
 /** Forward a request to one of the control plane's web-app-only OAuth routes. */
 export async function forwardToControlPlane(
   method: "GET" | "POST",
-  path: "/internal/oauth/authorization-server-metadata" | "/internal/oauth/token",
+  path:
+    | "/internal/oauth/authorization-server-metadata"
+    | "/internal/oauth/protected-resource-metadata"
+    | "/internal/oauth/token",
   body?: string
 ): Promise<Response> {
   const correlation = await getRequestCorrelation();

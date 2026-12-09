@@ -1,15 +1,14 @@
 /**
  * The deployment as an OAuth authorization server for its own hosted MCP server.
  *
- * The web app's origin is the issuer: it serves the authorization server metadata, the consent
- * page, and the token endpoint, which forwards here. The control plane is the protected resource:
- * the hosted MCP server at `<control plane>/mcp`, which publishes its protected resource metadata
- * and points clients at the issuer.
+ * The web app's origin is both the issuer and the protected resource: it serves the authorization
+ * server metadata, the consent page, the token endpoint, the hosted MCP server at `/mcp`, and its
+ * protected resource metadata, forwarding to the control plane.
  *
- * Sign-in needs both public URLs, so without either it is unavailable, as it is while the API
- * policy has it turned off (personalAccessTokenOAuthSignInEnabled). It does not need the hosted MCP
- * server: an app may sign in to use the API directly. The MCP server's own metadata is served
- * only while MCP clients are allowed.
+ * Sign-in needs the web app's public URL (`WEB_APP_URL`), so without it sign-in is unavailable, as
+ * it is while the API policy has it turned off (personalAccessTokenOAuthSignInEnabled). It does not
+ * need the hosted MCP server: an app may sign in to use the API directly. The MCP server's own
+ * metadata is served only while MCP clients are allowed.
  */
 
 import {
@@ -23,7 +22,7 @@ import { parsePublicWebOrigin } from "../auth/user/runtime";
 import { TOOL_READ_SCOPES } from "../mcp-tools/permissions";
 import type { Env } from "../types";
 
-/** Where the protected resource metadata for `/mcp` is served, relative to the control plane. */
+/** Where the protected resource metadata for `/mcp` is served, relative to the web app. */
 export const MCP_RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource/mcp";
 
 /** The consent page and token endpoint, relative to the issuer (the web app). */
@@ -38,24 +37,6 @@ export interface OAuthEndpoints {
   readonly resourceMetadataUrl: string;
 }
 
-const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/**
- * The control plane's origin, which the resource identifier is built on: HTTPS, as RFC 9728
- * requires of a resource identifier, or plain HTTP on a loopback host for local development.
- */
-function controlPlaneOrigin(value: string | undefined): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    const secure = url.protocol === "https:";
-    const local = url.protocol === "http:" && LOOPBACK_HOSTNAMES.has(url.hostname);
-    return secure || local ? url.origin : null;
-  } catch {
-    return null;
-  }
-}
-
 function webOrigin(value: string | undefined): string | null {
   try {
     return parsePublicWebOrigin(value);
@@ -64,17 +45,14 @@ function webOrigin(value: string | undefined): string | null {
   }
 }
 
-/** The deployment's OAuth URLs, or null when either public URL is missing or malformed. */
-export function oauthEndpoints(
-  env: Pick<Env, "WEB_APP_URL" | "WORKER_URL">
-): OAuthEndpoints | null {
+/** The deployment's OAuth URLs, or null when the web app's public URL is missing or malformed. */
+export function oauthEndpoints(env: Pick<Env, "WEB_APP_URL">): OAuthEndpoints | null {
   const issuer = webOrigin(env.WEB_APP_URL);
-  const controlPlane = controlPlaneOrigin(env.WORKER_URL);
-  if (issuer === null || controlPlane === null) return null;
+  if (issuer === null) return null;
   return {
     issuer,
-    resource: `${controlPlane}/mcp`,
-    resourceMetadataUrl: `${controlPlane}${MCP_RESOURCE_METADATA_PATH}`,
+    resource: `${issuer}/mcp`,
+    resourceMetadataUrl: `${issuer}${MCP_RESOURCE_METADATA_PATH}`,
   };
 }
 
@@ -86,7 +64,7 @@ export type OAuthPolicy = PersonalAccessTokenPolicy & {
 
 /** The deployment's OAuth URLs while the policy allows sign-in, otherwise null. */
 export function availableOAuthEndpoints(
-  env: Pick<Env, "WEB_APP_URL" | "WORKER_URL">,
+  env: Pick<Env, "WEB_APP_URL">,
   policy: OAuthPolicy
 ): OAuthEndpoints | null {
   if (!personalAccessTokenOAuthSignInEnabled(policy)) return null;
@@ -95,7 +73,7 @@ export function availableOAuthEndpoints(
 
 /** The OAuth URLs as the hosted MCP server publishes them: only while it serves requests. */
 export function mcpOAuthEndpoints(
-  env: Pick<Env, "WEB_APP_URL" | "WORKER_URL">,
+  env: Pick<Env, "WEB_APP_URL">,
   policy: OAuthPolicy
 ): OAuthEndpoints | null {
   return policy.mcpEnabled ? availableOAuthEndpoints(env, policy) : null;

@@ -16,6 +16,7 @@ import { bytesToHex, computeHmacHex, timingSafeEqual, TOKEN_VALIDITY_MS } from "
 export const SERVICE_HEADER = "X-OpenInspect-Service";
 export const SERVICE_SIGNATURE_HEADER = "X-OpenInspect-Service-Signature";
 export const ACTOR_HEADER = "X-OpenInspect-Actor";
+export const MCP_AUTHORIZATION_HEADER = "X-OpenInspect-Mcp-Authorization";
 export const SIG1_PREFIX = "sig1";
 
 /**

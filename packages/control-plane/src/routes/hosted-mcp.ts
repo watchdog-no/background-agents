@@ -1,8 +1,8 @@
 /**
- * The hosted MCP server at `/mcp`.
+ * The hosted MCP server, served at `/mcp` by the web app and forwarded here at `/internal/mcp`.
  *
  * An MCP client connects with a personal access token as its bearer credential: one its user created
- * in Settings, or one issued to it by OAuth sign-in (see `./oauth`). The route itself
+ * in Settings, or one issued to it by OAuth sign-in (see `../oauth`). The route itself
  * grants nothing: it checks the API policy's MCP switch, refuses browser origins it does not
  * know, and confirms the token is live, then serves the MCP exchange. Every tool call becomes a
  * request to the control plane's own router, made in-process and carrying the same token, so
@@ -15,9 +15,10 @@
  */
 
 import { Hono } from "hono";
-import { SERVICE_SIGNATURE_HEADER } from "@open-inspect/shared/service-auth";
+import { HOSTED_MCP_MAX_REQUEST_BODY_BYTES } from "@open-inspect/shared/http-body";
+import { MCP_AUTHORIZATION_HEADER } from "@open-inspect/shared/service-auth";
 import { createMcpHandler, originValidationResponse } from "@modelcontextprotocol/server";
-import { authenticate, isAuthError } from "../auth/authenticate";
+import { authenticatePersonalAccessTokenRequest, isAuthError } from "../auth/authenticate";
 import { readPersonalAccessToken } from "../auth/personal-access-token";
 import { PersonalAccessTokenPolicyStore } from "../db/personal-access-token-policy";
 import { error } from "../http/responses";
@@ -39,33 +40,24 @@ import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import { logPrincipal } from "../routing/request-lifecycle";
 import { recordPersonalAccessTokenUse } from "../routing/route-admission";
 import type { Env } from "../types";
-import {
-  NO_AUTHORIZATION,
-  SCM_AGNOSTIC_HANDLER_AUTHENTICATED_ROUTE,
-  type RequestContext,
-} from "./shared";
+import { NO_AUTHORIZATION, SCM_AGNOSTIC_WEB_SERVICE_ROUTE, type RequestContext } from "./shared";
 
 const logger = createLogger("hosted-mcp");
 
-/** The path the hosted MCP server is served at. */
-const HOSTED_MCP_PATH = "/mcp";
+/** The internal path the web app forwards `/mcp` requests to. */
+const HOSTED_MCP_PATH = "/internal/mcp";
+
+export { HOSTED_MCP_MAX_REQUEST_BODY_BYTES };
 
 /**
- * Largest MCP request body accepted. A tool's arguments are a prompt (capped well below this) or
- * a handful of identifiers, so anything larger is refused before it is parsed.
- */
-export const HOSTED_MCP_MAX_REQUEST_BODY_BYTES = 1024 * 1024;
-
-/**
- * Hostnames a browser-originated request may come from: the deployment's own web app and control
- * plane. A request without an `Origin` header (every non-browser client) is not affected.
+ * Hostnames a browser-originated request may come from: the deployment's own web app. A request
+ * without an `Origin` header (every non-browser client) is not affected.
  */
 function allowedOriginHostnames(env: Env): string[] {
   const hostnames: string[] = [];
-  for (const value of [env.WEB_APP_URL, env.WORKER_URL]) {
-    if (!value) continue;
+  if (env.WEB_APP_URL) {
     try {
-      hostnames.push(new URL(value).hostname);
+      hostnames.push(new URL(env.WEB_APP_URL).hostname);
     } catch {
       // A malformed URL allows nothing; the setting is validated where it is used for links.
     }
@@ -212,14 +204,15 @@ async function serveMcp(
   const rejectedOrigin = originValidationResponse(request, allowedOriginHostnames(env));
   if (rejectedOrigin) return rejectedOrigin;
 
-  // Only a personal access token: a service signature acts for a service, not for one person.
-  const token = readPersonalAccessToken(request.headers);
-  if (token === null || request.headers.has(SERVICE_SIGNATURE_HEADER)) {
+  // Only a personal access token forwarded from the web app: the web-service signature was already
+  // verified at admission, and the client's bearer token arrives in MCP_AUTHORIZATION_HEADER.
+  const token = readPersonalAccessToken(request.headers, MCP_AUTHORIZATION_HEADER);
+  if (token === null) {
     return unauthorized("A personal access token is required", endpoints, policy, false);
   }
   // Checked here as well as by every route a tool calls, so a revoked or expired token is told so
   // before the client lists tools it could not call.
-  const auth = await authenticate(request, env, ctx);
+  const auth = await authenticatePersonalAccessTokenRequest(request, ctx, token);
   if (isAuthError(auth)) {
     return auth.status === 401
       ? unauthorized(auth.reason, endpoints, policy, true)
@@ -263,11 +256,11 @@ async function serveMcp(
 }
 
 /**
- * The route authenticates in its handler rather than in admission: it acts for no one itself, and
- * each tool call is admitted by the route it reaches.
+ * Served only to the web app, which exposes `/mcp` on its own origin. Each tool call is admitted
+ * by the route it reaches using the forwarded personal access token.
  */
 const HOSTED_MCP_ROUTE = {
-  ...SCM_AGNOSTIC_HANDLER_AUTHENTICATED_ROUTE,
+  ...SCM_AGNOSTIC_WEB_SERVICE_ROUTE,
   authorization: NO_AUTHORIZATION,
   cacheControl: "no-store",
 } as const;

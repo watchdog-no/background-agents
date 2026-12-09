@@ -32,7 +32,7 @@ const EXCHANGE = new URLSearchParams({
   redirect_uri: "https://claude.ai/api/mcp/auth_callback",
   client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata",
   code_verifier: "v".repeat(43),
-  resource: "https://cp.example/mcp",
+  resource: "https://app.example/mcp",
   client_secret: "ignored",
 }).toString();
 
@@ -59,7 +59,7 @@ describe("POST /oauth/token", () => {
       redirect_uri: "https://claude.ai/api/mcp/auth_callback",
       client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata",
       code_verifier: "v".repeat(43),
-      resource: "https://cp.example/mcp",
+      resource: "https://app.example/mcp",
     });
   });
 

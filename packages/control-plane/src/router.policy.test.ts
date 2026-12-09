@@ -79,30 +79,26 @@ describe("route policy table", () => {
     });
   });
 
-  it("serves the hosted MCP server as a route that grants nothing itself", () => {
-    // Each tool call is admitted by the route it reaches; /mcp authenticates in its handler only
-    // to refuse a dead token early, and must never accept a principal for a route of its own.
+  it("serves the hosted MCP server only to the web app, granting nothing itself", () => {
+    // Each tool call is admitted by the route it reaches using the forwarded PAT; /internal/mcp
+    // authenticates the web-service boundary at admission and must never accept a PAT for a route
+    // of its own.
     for (const method of ["POST", "GET", "DELETE"] as const) {
-      expect(routeFor(method, "/mcp")).toMatchObject({
-        authentication: { kind: "handler-authenticated" },
+      expect(routeFor(method, "/internal/mcp")).toMatchObject({
+        authentication: { kind: "web-service" },
         authorization: { kind: "none" },
         supportedScmProviders: "all",
         cacheControl: "no-store",
       });
-      expect(routeFor(method, "/mcp")).not.toHaveProperty("personalAccessTokens");
+      expect(routeFor(method, "/internal/mcp")).not.toHaveProperty("personalAccessTokens");
     }
   });
 
   it("serves OAuth sign-in for MCP clients without accepting a token anywhere in it", () => {
-    // The resource metadata is public: clients read it before they hold any credential.
-    expect(routeFor("GET", "/.well-known/oauth-protected-resource/mcp")).toMatchObject({
-      authentication: { kind: "public" },
-      authorization: { kind: "none" },
-      supportedScmProviders: "all",
-    });
-    // The web app publishes the issuer metadata and forwards the token endpoint; nothing else
-    // may call them.
+    // The web app publishes the resource metadata, issuer metadata, and forwards the token
+    // endpoint; nothing else may call them.
     for (const [method, path] of [
+      ["GET", "/internal/oauth/protected-resource-metadata"],
       ["GET", "/internal/oauth/authorization-server-metadata"],
       ["POST", "/internal/oauth/token"],
     ] as const) {
@@ -122,7 +118,7 @@ describe("route policy table", () => {
     }
     // No token takes part in issuing another.
     for (const [method, path] of [
-      ["GET", "/.well-known/oauth-protected-resource/mcp"],
+      ["GET", "/internal/oauth/protected-resource-metadata"],
       ["GET", "/internal/oauth/authorization-server-metadata"],
       ["POST", "/internal/oauth/token"],
       ["POST", "/oauth/authorize/check"],
@@ -268,17 +264,10 @@ describe("route policy table", () => {
   it("declares every path in the literal-or-parameter grammar", () => {
     // Hono gives `*`, `?`, `{...}` and `.` routing meaning, and raw parameters
     // are read back from the pathname by position, so a path outside this
-    // grammar could be selected by Hono and yield the wrong parameters. A
-    // leading literal `.well-known` is the one exception, and only the hosted
-    // MCP server's resource metadata uses it.
+    // grammar could be selected by Hono and yield the wrong parameters.
     for (const route of routes) {
-      expect(route.path, `${route.method} ${route.path}`).toMatch(
-        /^(\/\.well-known)?(\/([A-Za-z0-9_-]+|:\w+))+$/
-      );
+      expect(route.path, `${route.method} ${route.path}`).toMatch(/^(\/([A-Za-z0-9_-]+|:\w+))+$/);
     }
-    expect(
-      routes.filter((route) => route.path.startsWith("/.well-known/")).map((route) => route.path)
-    ).toEqual(["/.well-known/oauth-protected-resource/mcp"]);
   });
 
   it.each([

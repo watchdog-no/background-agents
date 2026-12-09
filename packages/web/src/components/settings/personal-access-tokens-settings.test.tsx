@@ -503,16 +503,17 @@ describe("PersonalAccessTokensSettings", () => {
 
   it("offers the MCP server's URL while MCP clients are allowed, and copies it", async () => {
     const user = userEvent.setup();
+    const expectedUrl = `${window.location.origin}/mcp`;
     render(<PersonalAccessTokensSettings />);
     expect(screen.getByTestId("hosted-mcp-hint")).toHaveTextContent(
-      "To connect an MCP client, add http://localhost:8787/mcp and sign in when it asks, or send it a token you create here."
+      `To connect an MCP client, add ${expectedUrl} and sign in when it asks, or send it a token you create here.`
     );
 
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     vi.stubGlobal("isSecureContext", true);
     await user.click(screen.getByRole("button", { name: "Copy MCP server URL" }));
-    expect(writeText).toHaveBeenCalledWith("http://localhost:8787/mcp");
+    expect(writeText).toHaveBeenCalledWith(expectedUrl);
     vi.stubGlobal("isSecureContext", false);
   });
 

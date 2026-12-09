@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { readBodyCapped } from "./http-body";
+import { BodyReadTimeoutError, readBodyCapped } from "./http-body";
 
 function streamOf(...chunks: Uint8Array[]): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
@@ -36,5 +36,24 @@ describe("readBodyCapped", () => {
     });
     expect(await readBodyCapped(stream, 7)).toBeNull();
     expect(cancelled).toBe(true);
+  });
+
+  it("throws BodyReadTimeoutError and cancels the stream when timeoutMs elapses", async () => {
+    vi.useFakeTimers();
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2]));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const promise = readBodyCapped(stream, 10, { timeoutMs: 50 });
+    const rejection = expect(promise).rejects.toBeInstanceOf(BodyReadTimeoutError);
+    await vi.advanceTimersByTimeAsync(50);
+    await rejection;
+    expect(cancelled).toBe(true);
+    vi.useRealTimers();
   });
 });

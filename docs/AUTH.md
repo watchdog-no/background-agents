@@ -527,7 +527,7 @@ workspace-owned; use a team-owned GitHub Event automation instead. See
 
 A member can issue personal access tokens under **Settings > Access tokens**, or have an MCP client
 sign in with [OAuth](#oauth-sign-in-for-mcp-clients), so a tool, such as an MCP client connected to
-the control plane's `/mcp` (see the
+the web app's `/mcp` (see the
 [control plane README](../packages/control-plane/README.md#hosted-mcp-server)), can call the control
 plane as them. A token (`oi_pat_…`, sent as `Authorization: Bearer`) acts as its owner within the
 RBAC permissions granted when it was issued. On every request its permissions are the overlap of the
@@ -580,16 +580,16 @@ specification describes. The token it receives is an ordinary personal access to
 issued to that client, so every rule above applies to it and it works on every route that accepts
 tokens, not only `/mcp`.
 
-- **Roles.** The web app's origin is the authorization server (the issuer). It serves the RFC 8414
-  metadata, the consent page at `/oauth/authorize`, and the token endpoint at `/oauth/token`, which
-  forwards to the control plane over the `web` service signature. The hosted MCP server is the
-  protected resource: it serves RFC 9728 metadata at `/.well-known/oauth-protected-resource/mcp`,
-  with `resource` built from `WORKER_URL`, and its `401` carries
-  `WWW-Authenticate: Bearer resource_metadata=…, scope=…` naming the reads the MCP tools use, within
-  the policy. Sign-in is unavailable without both `WEB_APP_URL` and `WORKER_URL`, or while the
-  policy has tokens turned off, or OAuth sign-in and MCP clients both off. It does not need MCP: an
-  app may sign in to use the API directly, and the protected resource metadata is served only while
-  MCP clients are on.
+- **Roles.** The web app's origin is both the authorization server (the issuer) and the protected
+  resource. It serves the RFC 8414 metadata, the RFC 9728 protected resource metadata at
+  `/.well-known/oauth-protected-resource/mcp`, the consent page at `/oauth/authorize`, the token
+  endpoint at `/oauth/token`, and the hosted MCP server at `/mcp`, forwarding to the control plane
+  over the `web` service signature. `resource` is built from `WEB_APP_URL`, and `/mcp`'s `401`
+  carries `WWW-Authenticate: Bearer resource_metadata=…, scope=…` naming the reads the MCP tools
+  use, within the policy. Sign-in is unavailable without `WEB_APP_URL`, or while the policy has
+  tokens turned off, or OAuth sign-in and MCP clients both off. It does not need MCP: an app may
+  sign in to use the API directly, and the protected resource metadata is served only while MCP
+  clients are on.
 - **Clients.** Clients identify themselves only by client ID metadata documents; there is no dynamic
   registration. The policy lists the client IDs (document URLs) that may sign in, defaulting to
   Claude's hosted apps and Claude Code. Only listed documents are ever fetched, and only after the

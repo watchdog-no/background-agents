@@ -5,7 +5,8 @@
  * reads with their own read permissions. Then the discovery tools over `/mcp`, which call them.
  */
 
-import { createExecutionContext, env, SELF } from "cloudflare:test";
+import { createExecutionContext, env } from "cloudflare:test";
+import { MCP_AUTHORIZATION_HEADER } from "@open-inspect/shared/service-auth";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -17,7 +18,7 @@ import { TeamSettingsStore } from "../../src/db/team-settings";
 import { TeamStore } from "../../src/db/teams";
 import { REPOS_CACHE_KEY, reposCacheIdentity } from "../../src/repos/cache";
 import { cleanD1Tables } from "./cleanup";
-import { routeRequest, seedActiveUser, serviceFetch } from "./helpers";
+import { routeRequest, seedActiveUser, serviceFetch, serviceRequestHeaders } from "./helpers";
 import {
   ADMIN,
   BASE,
@@ -287,17 +288,32 @@ describe("the catalogs with a token", () => {
   });
 });
 
-/** A real MCP client on `/mcp` with `token`, against a Worker with the given bindings. */
+/** A real MCP client on `/mcp`, forwarded to `/internal/mcp` with `token`, against a Worker with the given bindings. */
 async function connect(token: string, bindings: typeof env = env): Promise<Client> {
-  const transport = new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
-    fetch: (url, init) =>
-      bindings === env
-        ? SELF.fetch(url, { ...init, signal: undefined })
-        : routeRequest(
-            new Request(url, { ...init, signal: undefined }),
-            bindings,
-            createExecutionContext()
-          ),
+  const transport = new StreamableHTTPClientTransport(new URL(`${BASE}/internal/mcp`), {
+    fetch: async (url, init) => {
+      const target = new URL(url);
+      const headers = new Headers(init?.headers);
+      const authorization = headers.get("Authorization");
+      headers.delete("Authorization");
+      if (authorization !== null) {
+        headers.set(MCP_AUTHORIZATION_HEADER, authorization);
+      }
+      const body = typeof init?.body === "string" ? init.body : undefined;
+      const signed = await serviceRequestHeaders(target.toString(), {
+        service: "web",
+        method: init?.method ?? "GET",
+        body,
+      });
+      for (const [name, value] of Object.entries(signed)) {
+        headers.set(name, value);
+      }
+      return routeRequest(
+        new Request(target.toString(), { ...init, headers, signal: undefined }),
+        bindings,
+        createExecutionContext()
+      );
+    },
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   });
   const client = new Client({ name: "integration", version: "0" });
