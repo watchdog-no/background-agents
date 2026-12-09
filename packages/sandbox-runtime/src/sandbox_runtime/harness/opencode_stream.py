@@ -269,8 +269,9 @@ class OpenCodePromptStream:
                 operation="bridge.sse",
                 message_id=message_id,
             )
-            await self._client.request_stop(opencode_session_id, reason="inactivity_timeout")
-            for bridge_event in await self._recover_within_cleanup_budget(state):
+            for bridge_event in await self._stop_and_recover_within_cleanup_budget(
+                state, opencode_session_id, reason="inactivity_timeout"
+            ):
                 yield bridge_event
             raise RuntimeError(
                 f"SSE stream inactive for {self._sse_inactivity_timeout_seconds:.0f}s "
@@ -279,18 +280,26 @@ class OpenCodePromptStream:
         except SSEStreamDisconnectedError as error:
             # OpenCode drops a subscriber that falls behind its event buffer.
             # Nothing relays the execution any more, so stop it, as on inactivity.
-            await self._client.request_stop(opencode_session_id, reason="stream_disconnected")
-            for bridge_event in await self._recover_within_cleanup_budget(state):
+            for bridge_event in await self._stop_and_recover_within_cleanup_budget(
+                state, opencode_session_id, reason="stream_disconnected"
+            ):
                 yield bridge_event
             raise SSEConnectionError(
                 "OpenCode event stream disconnected before completion; "
                 "partial output was preserved when available."
             ) from error
 
-    async def _recover_within_cleanup_budget(self, state: _PromptState) -> list[dict[str, Any]]:
-        """``_recover_final_text``, abandoned once the cleanup budget runs out."""
+    async def _stop_and_recover_within_cleanup_budget(
+        self, state: _PromptState, opencode_session_id: str, *, reason: str
+    ) -> list[dict[str, Any]]:
+        """Interrupt the execution and recover its final text under one cleanup budget.
+
+        Both steps share the deadline, so a slow interrupt cannot double the time
+        cleanup takes. Whatever is unfinished when the budget runs out is abandoned.
+        """
         try:
             async with asyncio.timeout(self._prompt_cleanup_timeout_seconds):
+                await self._client.request_stop(opencode_session_id, reason=reason)
                 return await self._recover_final_text(state)
         except TimeoutError:
             self._log.error(

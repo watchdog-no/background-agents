@@ -662,6 +662,40 @@ async def test_a_hung_interrupt_of_the_previous_execution_spends_only_the_cleanu
     assert client.prompts == []
 
 
+@pytest.mark.parametrize(
+    ("client_kwargs", "error"),
+    [
+        ({"then": "inactive"}, RuntimeError),
+        ({"disconnect_after": 6}, SSEConnectionError),
+    ],
+)
+async def test_a_hung_interrupt_after_a_stream_failure_spends_only_the_cleanup_budget(
+    client_kwargs, error
+):
+    fixture = recorded("shell_and_text")
+    session_id = root_session(fixture)
+    started = next(i for i, e in enumerate(fixture) if e["type"] == "session.inbox.enqueued")
+    events = fixture[: started + 1] if "then" in client_kwargs else fixture
+    client = FakeClient(events, **client_kwargs)
+
+    async def hung_stop(session_id: str | None, *, reason: str) -> bool:
+        await asyncio.Event().wait()
+        return True
+
+    client.request_stop = hung_stop  # type: ignore[method-assign]
+    stream = make_stream(client)
+    stream._prompt_cleanup_timeout_seconds = 0.05
+    with pytest.raises(error):
+        async with asyncio.timeout(2):
+            async for _ in stream.stream_prompt(
+                opencode_session_id=session_id,
+                message_id="cp-msg",
+                content="hi",
+                max_duration_seconds=5,
+            ):
+                pass
+
+
 @pytest.mark.parametrize("effort", ["low", "high"])
 async def test_noop_reasoning_efforts_select_a_variant(effort: str):
     fixture = recorded("shell_and_text")
