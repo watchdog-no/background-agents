@@ -19,7 +19,7 @@ Use TodoWrite to create a checklist tracking these phases:
 
 1. Initial setup questions
 2. Repository setup
-3. Credential collection (Cloudflare, Vercel if selected, Modal, Anthropic)
+3. Credential collection (Cloudflare, Vercel if selected, Modal)
 4. GitHub App creation (+ Google OAuth if enabled)
 5. Slack App creation (if enabled)
 6. Security secrets generation
@@ -30,7 +30,8 @@ Use TodoWrite to create a checklist tracking these phases:
 11. Web app deployment
 12. Workspace Owner bootstrap
 13. Verification
-14. CI/CD setup (optional)
+14. First team, model provider, and test session
+15. CI/CD setup (optional)
 
 ## Phase 1: Initial Questions
 
@@ -58,8 +59,10 @@ Use AskUserQuestion to gather:
    email domains, and/or GitHub orgs) or explicitly open to any authenticated user (no allowlists).
    Validate the chosen providers and admission mode against the compatibility table and allowlist
    rules in Step 5 of `docs/GETTING_STARTED.md` before proceeding.
-9. **Prerequisites confirmation** - Confirm they have Cloudflare, Modal, Anthropic, and GitHub
-   accounts, plus Vercel only if selected above. Check the tools too, and install what is missing:
+9. **Prerequisites confirmation** - Confirm they have Cloudflare, Modal, and GitHub accounts, plus
+   Vercel only if selected above. They also need an API key or subscription for at least one model
+   provider (such as Anthropic), but it is connected in the web app after deployment (Phase 14), not
+   collected now. Check the tools too, and install what is missing:
 
 ```bash
 node --version       # must match .nvmrc (24 or newer): the deploy uses `node --env-file`
@@ -87,6 +90,7 @@ git remote add origin git@github.com:{github_account}/open-inspect-{name}.git
 git push -u origin main
 npm install
 npm run build -w @open-inspect/shared
+(cd packages/modal-infra && uv sync --frozen)   # installs the Modal CLI and sandbox_runtime
 ```
 
 ## Phase 3: Credential Collection
@@ -104,6 +108,8 @@ Tell the user:
   Cloudflare Workers" + permissions for Workers KV Storage (Edit), Workers R2 Storage (Edit), D1
   (Edit), Queues (Edit). For a Cloudflare web app with a custom domain, also grant zone-level
   Workers Routes (Edit).
+- **R2**: Must be enabled on the account (requires payment info; the first 10 GB/month is free)
+  before the bucket below can be created.
 
 ### R2 Bucket
 
@@ -126,18 +132,26 @@ permission.
 ### Modal
 
 - **Token ID and Secret**: https://modal.com/settings or `modal token new`
-- **Workspace name**: Visible in Modal dashboard URL
+- **Workspace and environment name**: Visible in the Modal dashboard URL
+  (`https://modal.com/apps/<modal_workspace>/<modal_environment>`)
+- **Environment web suffix**: From Modal's environment settings. Use the normalized lowercase suffix
+  of letters, digits, and dashes. Leave it empty for the environment whose endpoints use
+  `https://<workspace>--...modal.run`.
 
-Then set the token:
+Then set the token (the Modal CLI was installed by `uv sync` in Phase 2):
 
 ```bash
-modal token set --token-id {token_id} --token-secret {token_secret}
-modal profile current
+cd packages/modal-infra
+uv run modal token set --token-id {token_id} --token-secret {token_secret}
+uv run modal profile current
+cd ../..
 ```
 
-### Anthropic
+### Model Provider Credentials
 
-- **API Key**: https://console.anthropic.com (starts with `sk-ant-`)
+No model API key goes into Terraform or `deploy.env`. After deployment, the Owner connects providers
+(an Anthropic or OpenAI API key, a subscription, and so on) under **Settings > Model Providers**;
+see Phase 14.
 
 ## Phase 4: GitHub App Setup
 
@@ -154,14 +168,20 @@ user selected GitHub:
    - **CRITICAL**: The origin must exactly match the Homepage URL selected above.
 6. **Repository permissions**: Contents (Read & Write), Pull requests (Read & Write), Metadata
    (Read-only). If the GitHub bot is enabled, also grant Actions (Read-only), Checks (Read-only),
-   and Issues (Read & Write). Pull requests permission also authorizes creating and applying labels
-   to session-created pull requests; labeling does not require Issues permission.
+   Issues (Read & Write), and Commit statuses (Read & Write, for review status on reviewed PRs).
+   Grant Commit statuses as well if PR-event automations will post a commit status; on an existing
+   App it takes effect only after each installation's owner approves it. Pull requests permission
+   also authorizes creating and applying labels to session-created pull requests; labeling does not
+   require Issues permission.
 7. If GitHub organizations are allowlisted, set **Organization permissions**: Members (Read-only).
    Existing Apps need the permission change approved on their installations.
 8. If GitHub sign-in is enabled, set **Account permissions**: Email addresses (Read-only). Every
    GitHub sign-in requires a verified email, regardless of admission mode. Existing Apps need the
    permission change approved on their installations.
-9. Create app, note **App ID**
+9. Create app, note **App ID**. If GitHub sign-in is selected, keep **User-to-server token
+   expiration** active (Optional Features; the default for new Apps). It makes GitHub return the
+   refresh token Open-Inspect needs to attribute pull requests to the signing-in user; without it,
+   they fall back to the App bot.
 10. If GitHub sign-in is selected, generate a **Client Secret** and note the **Client ID** and
     **Client Secret**. Otherwise leave both deploy values empty.
 11. Generate **Private Key** (downloads .pem file)
@@ -260,8 +280,9 @@ endpoints = {
 }
 ```
 
-Create `terraform/environments/production/terraform.tfvars` with the infrastructure values and
-`web_platform = "{vercel_or_cloudflare_from_phase_1}"`. If Vercel was not selected, leave
+Create `terraform/environments/production/terraform.tfvars` with the infrastructure values,
+including `modal_workspace`, `modal_environment`, and `modal_environment_web_suffix` from Phase 3,
+and `web_platform = "{vercel_or_cloudflare_from_phase_1}"`. If Vercel was not selected, leave
 `vercel_api_token` and `vercel_team_id` unset (not empty strings).
 
 Create `deploy.env` with the deploy values and `ENABLE_SERVICE_BINDINGS=false` for the first deploy.
@@ -269,6 +290,11 @@ Create `deploy.env` with the deploy values and `ENABLE_SERVICE_BINDINGS=false` f
 If Phase 1 selected a Cloudflare custom domain, set `CLOUDFLARE_CUSTOM_DOMAIN` and
 `CLOUDFLARE_ZONE_ID` in `deploy.env` to the collected hostname and zone ID. Leave both unset
 otherwise.
+
+Set `TEAMS_ENFORCEMENT=on` in `deploy.env` so a fresh deployment enforces non-private Team
+visibility reads (the default is `shadow`). Leave the Linear bot disabled (`enable_linear_bot` and
+`ENABLE_LINEAR_BOT` default to `false`); the "Linear Agent (Optional)" section of
+`docs/GETTING_STARTED.md` covers enabling it.
 
 Set `enable_slack_bot = false` (tfvars) and `ENABLE_SLACK_BOT=false` (deploy.env) if Slack was
 declined in Phase 1; both default to `true`. If Slack was selected, set both to `true` and set
@@ -351,20 +377,29 @@ writable Messages tab lets users start direct-message sessions.
 
 ### Configure Event Subscriptions
 
-1. Event Subscriptions → Enable → Request URL from `terraform output -raw slack_bot_events_url`
+1. Event Subscriptions → Enable → Request URL from
+   `terraform -chdir=terraform/environments/production output -raw slack_bot_events_url`
 2. Wait for "Verified" checkmark
 3. Subscribe to bot events: `app_home_opened`, `app_mention`, `message.channels`, `message.groups`,
    `message.im`
 
 ### Configure Interactivity
 
-4. Interactivity → Enable → Request URL from `terraform output -raw slack_bot_interactions_url`
+4. Interactivity → Enable → Request URL from
+   `terraform -chdir=terraform/environments/production output -raw slack_bot_interactions_url`
 5. Select Menus → Use the same URL for **Options Load URL**. This is required for searchable Slack
    repository pickers that use external data sources.
 
 ### Invite Bot to Channels
 
 6. Invite bot to channels: `/invite @BotName`
+
+### Classification Model and Team Routing
+
+After the Owner connects a model provider (Phase 14), pick a **Classification model** in
+**Settings > Integrations > Slack**; until then the bot asks users for the repository. Bind each
+channel under **Teams > your team > Channels**, and save **Unbound channels** (`workspace` or
+`reject`) in the same Slack integration settings. See `docs/integrations/SLACK.md`.
 
 ## Phase 10: Complete GitHub Bot Setup (If Enabled)
 
@@ -426,10 +461,28 @@ instead:
 curl -I https://{custom_domain}
 ```
 
-Present a deployment summary table. Instruct the user to test: visit the web app, sign in with each
-configured provider, create a session, and send a prompt.
+Present a deployment summary table. Instruct the user to visit the web app and sign in with each
+configured provider. New users get the Member role, which cannot manage secrets, so the end-to-end
+session test comes after the Owner and team setup in Phase 14.
 
-## Phase 14: CI/CD Setup (Optional)
+## Phase 14: First Team, Model Provider, and Test Session
+
+Walk the Owner through Step 10 of `docs/GETTING_STARTED.md`:
+
+1. Create the first team under **Settings > Teams > Create team**, and set its join policy and
+   default visibility. Owner bootstrap alone creates no team or membership.
+2. Grant the team its repositories under **Teams > your team > Repositories**. New teams have no
+   grants; prefer named repositories.
+3. Add other operators after they have signed in once.
+4. Connect a model provider under **Settings > Model Providers** (for example an Anthropic API key).
+   A Claude subscription cannot be used by the default OpenCode harness; use the Claude Agent
+   harness for it.
+5. Create a session with the team, a granted repository, and a model whose credential is configured.
+   Send a prompt and verify sandbox startup, repository checkout, and streamed results.
+6. Optionally enable **Require a team for new sessions** in **Settings > Teams** once membership and
+   grants are ready.
+
+## Phase 15: CI/CD Setup (Optional)
 
 Ask if user wants GitHub Actions CI/CD. If yes, follow the "Set Up CI/CD (Optional)" section of
 `docs/GETTING_STARTED.md` for the required variables and secrets, including the Phase 1 admission
@@ -441,6 +494,10 @@ Two workflows then run on pushes to `main`: `terraform-production.yml` provision
 secrets (`SANDBOX_PROVIDER` may live on the Environment). Nothing uploads `deploy.env` for the user:
 walk through entering each value in GitHub, as the Variables/Secrets split in
 `docs/GETTING_STARTED.md` describes.
+
+`TEAMS_ENFORCEMENT` set only in the local `deploy.env` does not configure the workflow. Set it as a
+repository or `production` Environment variable (`on` to match Phase 7), or CI deploys with the
+default `shadow`.
 
 Create the `production` GitHub Environment first (repo Settings → Environments):
 `gh secret set --env` fails while it does not exist. Do not add required reviewers to it: Terraform
@@ -467,6 +524,8 @@ node scripts/cloudflare-deploy/sync-generated-secrets.mjs --environment producti
   `deploy.env` (or run the sync script for CI).
 - **"The ... sandbox artifact ... was not found"**: the Terraform apply that builds it has not
   finished or failed; rerun `terraform apply`, and check the shared values in Phase 7 match.
+- **GitHub sign-in returns to the login page with an email permission error**: Add Account
+  permissions > Email addresses (Read-only) to the GitHub App, save, and sign in again.
 - **Queue creation or binding permission errors**: Grant Account | Queues | Edit to the Cloudflare
   API token and rerun `terraform apply`.
 - **Slack bot not responding**: Check Event Subscriptions URL verified, bot invited to channel,
