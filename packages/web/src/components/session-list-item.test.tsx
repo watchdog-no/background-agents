@@ -3,11 +3,16 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as matchers from "@testing-library/jest-dom/matchers";
+import { toast } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SessionItem } from "@/hooks/use-sidebar-sessions";
 import { ChildSessionListItem, SessionListItem } from "./session-list-item";
 
 expect.extend(matchers);
+
+vi.mock("sonner", () => ({
+  toast: { error: vi.fn(), success: vi.fn() },
+}));
 
 const mocks = vi.hoisted(() => ({
   allowedPermissions: new Set<string>(),
@@ -34,7 +39,11 @@ beforeEach(() => {
 });
 
 // Vitest globals are disabled, so Testing Library never registers its own cleanup.
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function session(unread = false): SessionItem {
   return {
@@ -173,4 +182,42 @@ it("keeps an open child session menu trigger measurable", async () => {
   expect(trigger).toHaveAttribute("data-state", "open");
   expect(trigger).toHaveClass("flex");
   expect(trigger).not.toHaveClass("hidden");
+});
+
+it("shows the refusal reason when archiving fails due to queued work", async () => {
+  mocks.canManageLifecycle = true;
+  const onArchive = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValue(
+        Response.json(
+          { error: "Cannot archive a session with queued work", outcome: "skipped_queued_work" },
+          { status: 409 }
+        )
+      )
+  );
+
+  render(
+    <SessionListItem
+      session={session()}
+      isActive={false}
+      isMobile={false}
+      onArchive={onArchive}
+      onMarkLatestMessageRead={vi.fn()}
+    />
+  );
+
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Session actions" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Archive" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Cannot archive a session with queued work")
+  );
+  expect(onArchive).not.toHaveBeenCalled();
 });

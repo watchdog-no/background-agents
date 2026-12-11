@@ -10,6 +10,7 @@ relatedCode:
   - packages/web/src/components/archive-session-dialog.tsx
   - packages/web/src/components/settings/data-controls-settings.tsx
   - packages/web/src/components/action-bar.tsx
+  - packages/web/src/lib/archive-session.ts
   - packages/control-plane/src/session/http/handlers/session-lifecycle.handler.ts
   - packages/control-plane/src/routes/session-batch-archive.ts
   - packages/shared/src/types/session-archive.ts
@@ -47,7 +48,7 @@ Two situations are refused:
 | The session is cancelled               | "Cancelled sessions cannot be archived." Cancelled is already a terminal state.            |
 | The session has queued or running work | "Cannot archive a session with queued work." Wait for the turn to finish or stop it first. |
 
-In the web app a refused archive shows the toast "Failed to archive session".
+In the web app a refused archive shows the refusal reason in an error toast.
 
 Archiving a child session does not affect its parent. A child that is archived must be restored before its parent can send it another prompt; see [Child sessions](/sessions/child-sessions).
 
