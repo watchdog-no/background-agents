@@ -71,6 +71,7 @@ import { useWarmDraftSession, type WarmDraftSessionRequest } from "@/hooks/use-w
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
 import { useActiveTeam } from "@/hooks/use-active-team";
 import { usePromptDraft } from "@/hooks/use-prompt-draft";
+import { useNewSessionLink } from "@/hooks/use-new-session-link";
 import { NEW_SESSION_PROMPT_DRAFT_ID } from "@/lib/prompt-drafts";
 import type { SessionVisibility } from "@open-inspect/shared/types/teams";
 import {
@@ -174,7 +175,12 @@ export default function Home() {
       // Storage is optional.
     }
   }, [accessContextReady, accessStorageKey, contextKey]);
-  const { prompt, setPrompt, clearSubmittedPrompt } = usePromptDraft(NEW_SESSION_PROMPT_DRAFT_ID);
+  const {
+    prompt,
+    hydrated: promptDraftHydrated,
+    setPrompt,
+    clearSubmittedPrompt,
+  } = usePromptDraft(NEW_SESSION_PROMPT_DRAFT_ID);
   const [warmRequested, setWarmRequested] = useState(false);
   const [skillSelection, setSkillSelection] = useState<SessionSkillSelection>({ mode: "all" });
   const providerAccounts = useProviderAccounts();
@@ -193,6 +199,23 @@ export default function Home() {
     availableHarnesses,
   });
   const { selectedModel, reasoningEffort, harness, providerSelections } = preferences;
+  // A web intent fills the composer without warming a draft session: nothing starts until the
+  // person edits the prompt or presses Send.
+  const { cancelPendingRepository } = useNewSessionLink({
+    promptReady: promptDraftHydrated,
+    prompt,
+    setPrompt,
+    repos: picker.repos,
+    reposLoading: picker.loadingRepos,
+    selectRepository: picker.pickerProps.onTargetSelectValueChange,
+    selectRepositories: picker.pickerProps.onMultiSelectionChange,
+    availableHarnesses,
+    harness,
+    selectHarness: preferences.handleHarnessChange,
+    modelsLoading: models.loading,
+    modelOptions: preferences.modelOptions,
+    selectModel: preferences.handleModelChange,
+  });
   const targetRequestFields = buildRequestFields();
   const currentSkillPreviewTarget = session ? skillPreviewTarget(targetRequestFields) : null;
   // Fetch the preview for the anticipated target so it loads with the picker's catalogs, but
@@ -293,7 +316,18 @@ export default function Home() {
     <HomeContent
       isAuthenticated={!!session}
       canCreateSession={canCreateSession}
-      picker={picker.pickerProps}
+      picker={{
+        ...picker.pickerProps,
+        // A person's own target choice wins over a linked repository still waiting to load.
+        onTargetSelectValueChange: (value) => {
+          cancelPendingRepository();
+          picker.pickerProps.onTargetSelectValueChange(value);
+        },
+        onMultiSelectionChange: (repoFullNames) => {
+          cancelPendingRepository();
+          picker.pickerProps.onMultiSelectionChange(repoFullNames);
+        },
+      }}
       targetKind={sessionTarget?.kind}
       access={{
         teams,

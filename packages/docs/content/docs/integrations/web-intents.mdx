@@ -1,0 +1,52 @@
+---
+title: Web intents
+description: Build links that open the new-session form with a prompt, repositories, agent harness, and model filled in, for runbooks, dashboards, issue templates, and agent replies.
+audience: user
+owner: web
+status: published
+lastReviewed: "2026-12-08"
+relatedCode:
+  - packages/web/src/lib/new-session-link.ts
+  - packages/web/src/hooks/use-new-session-link.ts
+  - packages/web/src/app/(app)/(sidebar)/page.tsx
+  - packages/web/src/components/safe-markdown.tsx
+  - packages/shared/src/harnesses.ts
+  - packages/shared/src/models.ts
+---
+
+A web intent is a link to your OpenInspect web app that opens the new-session form already filled in. Put one in a runbook, a dashboard, an issue template, or a chat message, and whoever opens it lands on the form with the prompt, repositories, agent harness, and model chosen for them.
+
+Opening a web intent never starts a session. The person reviews the form, changes anything they like, and presses **Send**.
+
+## Build a link
+
+Add query parameters to the home page of your web app:
+
+```text
+https://<your-web-app>/?repository=acme%2Fweb&harness=claude&model=anthropic%2Fclaude-sonnet-5-5&prompt=Fix+the+flaky+login+test
+```
+
+| Parameter    | Value                                                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prompt`     | The prompt text. Longer prompts are cut at the composer's prompt limit.                                                                         |
+| `repository` | A repository as `owner/name`, or a bare `name` when only one repository has it. Repeat the parameter to select several.                         |
+| `harness`    | The [agent harness](/models/agent-harnesses): `opencode`, `claude`, or `codex`.                                                                 |
+| `model`      | A model id such as `anthropic/claude-sonnet-5-5`. A bare `claude-…` or `gpt-…` id also works. See [choosing a model](/models/choosing-a-model). |
+| `source`     | A free-form label for where the link came from. It is not stored or shown.                                                                      |
+
+Every parameter is optional, so a link can fill in only the prompt, or only pick a repository. Encode each value, for example with `URLSearchParams` in JavaScript or `urllib.parse.urlencode` in Python, so that `/`, `&`, spaces, and line breaks survive. Whitespace at the start and end of each value is trimmed. A link with only `source` is not a web intent and changes nothing.
+
+## What happens when someone opens one
+
+- The prompt replaces anything already in the composer. If the person had an unsent draft, a notice offers **Restore** to bring it back.
+- Linked repositories are selected once the person's repository list has loaded, all together or not at all. One repository selects it with its default branch. Several repositories start a multi-repository session, up to the limit a session allows, and two repositories with the same name cannot be combined. If any linked repository is not available to the person, they see a notice and the whole selection waits, so it still applies if they switch to a team that can use it. Choosing a target themselves cancels the wait.
+- The harness is selected if the person has a connected credential for it. Otherwise their own harness stays, they see a notice, and the link's model is skipped too, since it was chosen for that harness.
+- The model is selected if the selected harness can run it, the model is enabled in your workspace, and its provider is connected. Otherwise the person's own model stays and they see a notice.
+- The harness and model a link selects become the person's last-used choices, the same as picking them by hand.
+- The parameters are removed from the address bar once read, so reloading the page keeps the person's edits instead of applying the link again.
+
+Values the workspace does not recognize, such as `harness=foo`, are ignored with a notice, and the rest of the link still applies.
+
+## Links in agent replies
+
+When an agent's reply in a session links to `/?…` with web intent parameters, the link opens the new-session form in the same tab. Agents can use this to suggest follow-up work that the person starts with one click. Other relative links in agent replies are not turned into in-app navigation.

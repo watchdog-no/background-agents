@@ -110,6 +110,21 @@ describe("SafeMarkdown links", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it("opens new-session links in the same tab inside a session", () => {
+    const href = "/?repository=acme%2Fweb&source=runbook&prompt=Fix+the+warning";
+    renderInSession(`- [Fix the warning](${href})`);
+    const link = screen.getByRole("link", { name: "Fix the warning" });
+
+    expect(link).toHaveAttribute("href", href);
+    expect(link).not.toHaveAttribute("target");
+  });
+
+  it("keeps new-session links opening in a new tab outside agent text", () => {
+    render(<SafeMarkdown content="[Fix](/?prompt=Fix)" />);
+
+    expect(screen.getByRole("link", { name: "Fix" })).toHaveAttribute("target", "_blank");
+  });
+
   it("leaves anchor links unchanged inside a session", () => {
     renderInSession("[jump](#details)");
 

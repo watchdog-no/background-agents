@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
   return {
     userId: "user-1",
     routerPush: vi.fn(),
+    toast: vi.fn(),
     toastError: vi.fn(),
     mutateMock: vi.fn(),
     reposValue: [] as Array<{
@@ -152,7 +153,9 @@ vi.mock("@/hooks/use-active-team", () => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.routerPush }),
 }));
-vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
+vi.mock("sonner", () => ({
+  toast: Object.assign((...args: unknown[]) => mocks.toast(...args), { error: mocks.toastError }),
+}));
 
 vi.mock("swr", () => ({
   // Home uses the default export only for the picker's prebuild-status text.
@@ -301,6 +304,7 @@ beforeEach(() => {
   mocks.requireTeamOnCreate = false;
   mocks.setActiveTeam.mockReset();
   mocks.routerPush.mockReset();
+  mocks.toast.mockReset();
   mocks.toastError.mockReset();
   mocks.mutateMock.mockReset();
   mocks.skillResolutionPreview.mockReset().mockImplementation(() => ({

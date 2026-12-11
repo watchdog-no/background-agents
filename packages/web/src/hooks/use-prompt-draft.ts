@@ -28,6 +28,9 @@ export function usePromptDraft(draftId: string) {
   const promptRef = useRef(prompt);
   const pendingRequestRef = useRef<PromptRequestIdentity | null>(null);
   const previousOwnerRef = useRef({ userId, draftId });
+  // The storage key whose stored draft has been adopted; `prompt` is final for it from the
+  // render where this matches.
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null);
 
   useEffect(() => {
     const previous = previousOwnerRef.current;
@@ -39,6 +42,7 @@ export function usePromptDraft(draftId: string) {
       pendingRequestRef.current = null;
     }
     if (!storageKey) return;
+    setHydratedKey(storageKey);
     const stored = readStoredPromptDraft(storageKey);
     if (stored) {
       promptRef.current = stored.prompt;
@@ -93,6 +97,8 @@ export function usePromptDraft(draftId: string) {
 
   return {
     prompt,
+    /** True once the signed-in user's stored draft has been adopted into `prompt`. */
+    hydrated: storageKey !== null && hydratedKey === storageKey,
     promptRef,
     setPrompt,
     clearSubmittedPrompt,

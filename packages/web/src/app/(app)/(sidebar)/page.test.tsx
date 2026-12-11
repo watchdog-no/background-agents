@@ -487,6 +487,61 @@ describe("Home", () => {
     expect(screen.queryByText("build agent")).not.toBeInTheDocument();
   });
 
+  it("opens a new-session link with its repository and prompt filled in, without sending", async () => {
+    mocks.reposValue = [
+      repo,
+      {
+        id: 2,
+        fullName: "open-inspect/docs",
+        owner: "open-inspect",
+        name: "docs",
+        description: null,
+        private: false,
+        defaultBranch: "main",
+      },
+    ];
+    window.history.replaceState(
+      null,
+      "",
+      "/?repository=open-inspect%2Fdocs&source=runbook&prompt=Fix+the+warning"
+    );
+    render(<Home />);
+
+    await screen.findByRole("button", { name: /docs/i });
+    expect(screen.getByPlaceholderText("What do you want to build?")).toHaveValue(
+      "Fix the warning"
+    );
+    expect(window.location.search).toBe("");
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalledWith("/api/sessions", expect.anything());
+  });
+
+  it("replaces a stored draft from a new-session link and offers to restore it", async () => {
+    const { unmount } = render(<Home />);
+    fireEvent.change(screen.getByPlaceholderText("What do you want to build?"), {
+      target: { value: "My unsent draft" },
+    });
+    unmount();
+    window.history.replaceState(null, "", "/?prompt=Fix+the+warning");
+
+    render(<Home />);
+
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText("What do you want to build?")).toHaveValue(
+        "Fix the warning"
+      )
+    );
+    expect(mocks.toast).toHaveBeenCalledWith(
+      "Replaced your unsent draft",
+      expect.objectContaining({ action: expect.objectContaining({ label: "Restore" }) })
+    );
+    const [, options] = mocks.toast.mock.calls[0] as [string, { action: { onClick: () => void } }];
+    act(() => options.action.onClick());
+    expect(screen.getByPlaceholderText("What do you want to build?")).toHaveValue(
+      "My unsent draft"
+    );
+  });
+
   it("falls back to the repo default on a malformed stored value", async () => {
     localStorage.setItem("open-inspect-last-selected-repo", "env:");
     render(<Home />);
