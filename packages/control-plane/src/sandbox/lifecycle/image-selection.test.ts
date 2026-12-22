@@ -13,6 +13,9 @@ const SESSION_REPOSITORIES = [
   { repoOwner: "acme", repoName: "api", baseBranch: "develop" },
 ];
 
+// Its floor is below every provider floor, so these cases isolate the provider's own.
+const HARNESS = "codex";
+
 async function readyImage(
   overrides: Partial<ImageBuildSpawnRow> = {}
 ): Promise<ImageBuildSpawnRow> {
@@ -46,14 +49,17 @@ describe("evaluateImageBuildForSpawn", () => {
   );
 
   it.each(["claude", "opencode"] as const)(
-    "rejects pre-memory v73 images for %s",
+    "rejects images without Claude 5.6 support for %s and accepts the current runtime",
     async (harness) => {
-      const image = await readyImage({ runtime_version: "v73-node-24" });
-      expect(await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, harness)).toEqual({
+      const oldImage = await readyImage({ runtime_version: "v84-opencode-2-5-1" });
+      expect(await evaluateImageBuildForSpawn(oldImage, SESSION_REPOSITORIES, harness)).toEqual({
         outcome: "miss",
         reason: "runtime_below_floor",
         imageBuildId: "imgb-1",
       });
+      expect(
+        await evaluateImageBuildForSpawn(await readyImage(), SESSION_REPOSITORIES, harness)
+      ).toMatchObject({ outcome: "selected" });
     }
   );
 
@@ -64,24 +70,24 @@ describe("evaluateImageBuildForSpawn", () => {
     it("misses a generation-81 image for a google-vertex session", async () => {
       const image = await readyImage({ runtime_version: gen81 });
       expect(
-        await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "google-vertex")
+        await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, HARNESS, "google-vertex")
       ).toEqual({ outcome: "miss", reason: "runtime_below_floor", imageBuildId: "imgb-1" });
     });
 
     it("still accepts a generation-81 image for a non-Vertex session", async () => {
       const image = await readyImage({ runtime_version: gen81 });
       expect(
-        await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "anthropic")
+        await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, HARNESS, "openai")
       ).toMatchObject({ outcome: "selected" });
-      expect(
-        await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode")
-      ).toMatchObject({ outcome: "selected" });
+      expect(await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, HARNESS)).toMatchObject({
+        outcome: "selected",
+      });
     });
 
     it("accepts a generation-82 image for a google-vertex session", async () => {
       const image = await readyImage({ runtime_version: gen82 });
       expect(
-        await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "google-vertex")
+        await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, HARNESS, "google-vertex")
       ).toMatchObject({ outcome: "selected" });
     });
   });
@@ -91,17 +97,17 @@ describe("amazon-bedrock floor", () => {
   it("misses a generation-82 image for an amazon-bedrock session only", async () => {
     const image = await readyImage({ runtime_version: "v82-google-vertex" });
     expect(
-      await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "amazon-bedrock")
+      await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, HARNESS, "amazon-bedrock")
     ).toEqual({ outcome: "miss", reason: "runtime_below_floor", imageBuildId: "imgb-1" });
     expect(
-      await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "google-vertex")
+      await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, HARNESS, "google-vertex")
     ).toMatchObject({ outcome: "selected" });
   });
 
   it("accepts a generation-83 image", async () => {
     const image = await readyImage({ runtime_version: "v83-amazon-bedrock" });
     expect(
-      await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, "opencode", "amazon-bedrock")
+      await evaluateImageBuildForSpawn(image, SESSION_REPOSITORIES, HARNESS, "amazon-bedrock")
     ).toMatchObject({ outcome: "selected" });
   });
 });
@@ -118,14 +124,14 @@ describe("floor from injected provider credentials", () => {
     expect(floorProvidersInEnv(undefined)).toEqual([]);
   });
 
-  it("falls back for an anthropic session holding a Bedrock key on a gen-82 image", async () => {
+  it("falls back for a session holding a Bedrock key on a gen-82 image", async () => {
     const image = await readyImage({ runtime_version: "v82-google-vertex" });
     expect(
       await evaluateImageBuildForSpawn(
         image,
         SESSION_REPOSITORIES,
-        "opencode",
-        "anthropic",
+        HARNESS,
+        "openai",
         floorProvidersInEnv(bedrockEnv)
       )
     ).toEqual({ outcome: "miss", reason: "runtime_below_floor", imageBuildId: "imgb-1" });
@@ -137,8 +143,8 @@ describe("floor from injected provider credentials", () => {
       await evaluateImageBuildForSpawn(
         image,
         SESSION_REPOSITORIES,
-        "opencode",
-        "anthropic",
+        HARNESS,
+        "openai",
         floorProvidersInEnv({ ANTHROPIC_API_KEY: "k" })
       )
     ).toMatchObject({ outcome: "selected" });
@@ -150,8 +156,8 @@ describe("floor from injected provider credentials", () => {
       await evaluateImageBuildForSpawn(
         image,
         SESSION_REPOSITORIES,
-        "opencode",
-        "anthropic",
+        HARNESS,
+        "openai",
         floorProvidersInEnv(vertexEnv)
       )
     ).toEqual({ outcome: "miss", reason: "runtime_below_floor", imageBuildId: "imgb-1" });

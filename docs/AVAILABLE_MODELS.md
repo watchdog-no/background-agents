@@ -38,15 +38,24 @@ Accounts) applies only on the Claude Agent harness; OpenCode sessions use `ANTHR
 | `anthropic/claude-haiku-5-5`  | Claude Haiku 5.5  | Latest Haiku, fast and efficient                   | low, medium, high, xhigh, max | high           |
 | `anthropic/claude-sonnet-4-6` | Claude Sonnet 4.6 | Balanced, fast coding                              | low, medium, high, max        | high           |
 | `anthropic/claude-sonnet-5`   | Claude Sonnet 5   | Balanced performance, adaptive thinking            | low, medium, high, xhigh, max | high           |
-| `anthropic/claude-sonnet-5-5` | Claude Sonnet 5.5 | Latest Sonnet, fast and intelligent                | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-sonnet-5-5` | Claude Sonnet 5.5 | Fast and intelligent                               | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-sonnet-5-6` | Claude Sonnet 5.6 | Latest Sonnet, fast and intelligent                | low, medium, high, xhigh, max | high           |
 | `anthropic/claude-opus-4-6`   | Claude Opus 4.6   | Most capable, adaptive thinking                    | low, medium, high, max        | high           |
 | `anthropic/claude-opus-4-7`   | Claude Opus 4.7   | Most capable, adaptive thinking                    | low, medium, high, xhigh, max | high           |
 | `anthropic/claude-opus-4-8`   | Claude Opus 4.8   | Most capable, adaptive thinking                    | low, medium, high, xhigh, max | high           |
 | `anthropic/claude-opus-5`     | Claude Opus 5     | Most capable, adaptive thinking                    | low, medium, high, xhigh, max | high           |
-| `anthropic/claude-opus-5-5`   | Claude Opus 5.5   | Latest Opus, long-running agentic coding           | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-opus-5-5`   | Claude Opus 5.5   | Long-running agentic coding                        | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-opus-5-6`   | Claude Opus 5.6   | Latest Opus, long-running agentic coding           | low, medium, high, xhigh, max | high           |
 | `anthropic/claude-fable-5`    | Claude Fable 5    | Most powerful, new tier above Opus                 | low, medium, high, xhigh, max | high           |
 | `anthropic/claude-fable-5-1`  | Claude Fable 5.1  | Demanding reasoning and long-horizon agentic work  | low, medium, high, xhigh, max | high           |
 | `anthropic/claude-fable-5-2`  | Claude Fable 5.2  | Latest Fable, demanding reasoning and agentic work | low, medium, high, xhigh, max | high           |
+
+Claude Opus 5.6 and the Claude Fable models require 30-day data retention. An Anthropic organization
+under zero data retention gets a 400 error from them unless Anthropic has authorized the
+organization; use Claude Opus 5.5 instead.
+
+An existing OpenCode session keeps its sandbox's model list, so start a new session to use a model
+added after the session was created.
 
 ## OpenAI
 
@@ -229,7 +238,9 @@ Providers. Setup guide: <https://docs.backgroundagents.dev/models/google-vertex>
 | ----------------------------------------- | ----------------- | ---------------------------------------------------------------------- | ----------------------------------- | -------------- |
 | `google-vertex/claude-haiku-5-5@default`  | Claude Haiku 5.5  | Fast and efficient, on Google Vertex AI                                | none, low, medium, high, xhigh, max | high           |
 | `google-vertex/claude-sonnet-5-5@default` | Claude Sonnet 5.5 | Balanced and intelligent, on Google Vertex AI                          | low, medium, high, xhigh, max       | high           |
+| `google-vertex/claude-sonnet-5-6@default` | Claude Sonnet 5.6 | Latest Sonnet, on Google Vertex AI                                     | low, medium, high, xhigh, max       | high           |
 | `google-vertex/claude-opus-5-5@default`   | Claude Opus 5.5   | Long-running agentic coding, on Google Vertex AI                       | low, medium, high, xhigh, max       | high           |
+| `google-vertex/claude-opus-5-6@default`   | Claude Opus 5.6   | Latest Opus, on Google Vertex AI                                       | low, medium, high, xhigh, max       | high           |
 | `google-vertex/claude-fable-5-1@default`  | Claude Fable 5.1  | Demanding reasoning and long-horizon agentic work, on Google Vertex AI | low, medium, high, xhigh, max       | high           |
 | `google-vertex/claude-fable-5-2@default`  | Claude Fable 5.2  | Most capable Claude, on Google Vertex AI                               | low, medium, high, xhigh, max       | high           |
 | `google-vertex/gemini-4-carbon`           | Gemini 4 Carbon   | Most capable Gemini, on Google Vertex AI                               | low, medium, high                   | high           |

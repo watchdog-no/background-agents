@@ -18,8 +18,9 @@ export const HARNESS_MIN_RUNTIME_GENERATION: Readonly<Partial<Record<string, num
  * First runtime generation that supports each model provider whose credentials the runtime must
  * translate (google-vertex: a credentials file from GOOGLE_VERTEX_CREDENTIALS_JSON; amazon-bedrock:
  * the OpenCode provider settings from AWS_BEARER_TOKEN_BEDROCK and AWS_BEDROCK_REGION). Applies
- * only to sessions whose model provider is listed; the general harness floors stay lower so other
- * sessions keep using older images. Defined once: image selection and builds both read it.
+ * only to sessions whose model provider is listed or whose env holds its credentials, and only where
+ * it is above the harness floor: the highest floor wins. Defined once: image selection and builds
+ * both read it.
  */
 export const PROVIDER_MIN_RUNTIME_GENERATION: Readonly<Partial<Record<string, number>>> = {
   "google-vertex": 82,

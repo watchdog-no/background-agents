@@ -215,7 +215,7 @@ async def check_outage_recovery(root: Path, origin: str) -> list[dict]:
 
 
 async def main() -> None:
-    assert importlib.metadata.version("claude-agent-sdk") == "0.2.168"
+    assert importlib.metadata.version("claude-agent-sdk") == "0.2.203"
     with (
         tempfile.TemporaryDirectory(prefix="managed-mcp-config-") as directory,
         ThreadingHTTPServer(("127.0.0.1", 0), ManagedHttpFixture) as http,
@@ -229,7 +229,7 @@ async def main() -> None:
             print(
                 json.dumps(
                     {
-                        "claude_sdk": "0.2.168",
+                        "claude_sdk": "0.2.203",
                         "config_precedence": precedence,
                         "outage_recovery": recovery,
                     },

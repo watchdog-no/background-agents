@@ -14,14 +14,21 @@ describe("per-provider minimum runtime generation", () => {
   });
 
   it("raises the floor only for sessions on that model provider", () => {
-    expect(minCompatibleRuntimeVersionFor("opencode", "google-vertex")).toBe(82);
-    expect(minCompatibleRuntimeVersionFor("opencode", "amazon-bedrock")).toBe(83);
-    expect(minCompatibleRuntimeVersionFor("opencode", "anthropic")).toBe(
-      minCompatibleRuntimeVersionFor("opencode")
+    // Codex's own floor is below both provider floors.
+    expect(minCompatibleRuntimeVersionFor("codex", "google-vertex")).toBe(82);
+    expect(minCompatibleRuntimeVersionFor("codex", "amazon-bedrock")).toBe(83);
+    expect(minCompatibleRuntimeVersionFor("codex", "openai")).toBe(
+      minCompatibleRuntimeVersionFor("codex")
     );
-    expect(minCompatibleRuntimeVersionFor("opencode")).toBeLessThan(82);
-    expect(minCompatibleRuntimeVersionFor("opencode")).toBeGreaterThanOrEqual(
+    expect(minCompatibleRuntimeVersionFor("codex")).toBeLessThan(82);
+    expect(minCompatibleRuntimeVersionFor("codex")).toBeGreaterThanOrEqual(
       MIN_COMPATIBLE_RUNTIME_VERSION
+    );
+  });
+
+  it("keeps a harness floor that is above the provider's", () => {
+    expect(minCompatibleRuntimeVersionFor("opencode", "google-vertex")).toBe(
+      minCompatibleRuntimeVersionFor("opencode")
     );
   });
 });

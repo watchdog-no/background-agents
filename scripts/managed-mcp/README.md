@@ -23,7 +23,7 @@ npm install --prefix /tmp/open-inspect-managed-mcp-tools @opencode/cli@"$(jq -r 
 ```
 
 The canary verifies the OpenCode version pinned in `packages/sandbox-images/toolchain.json` and
-Claude Agent SDK **0.2.168**, creates isolated native HOME/config/data directories, and makes no
+Claude Agent SDK **0.2.203**, creates isolated native HOME/config/data directories, and makes no
 model inference calls. It checks native deferred OpenCode connect, fresh personal sessions/catalogs
 for both users in both clients, teardown after route eligibility closes, fixture reader
 denial/operator success, and a single mutation despite a failed response. The example proxy uses the

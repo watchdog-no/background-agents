@@ -25,7 +25,9 @@ This page shows you how to prepare a Google Cloud project, connect it under Sett
 | ----------------------------------------- | ------ |
 | `google-vertex/claude-haiku-5-5@default`  | Claude |
 | `google-vertex/claude-sonnet-5-5@default` | Claude |
+| `google-vertex/claude-sonnet-5-6@default` | Claude |
 | `google-vertex/claude-opus-5-5@default`   | Claude |
+| `google-vertex/claude-opus-5-6@default`   | Claude |
 | `google-vertex/claude-fable-5-1@default`  | Claude |
 | `google-vertex/claude-fable-5-2@default`  | Claude |
 | `google-vertex/gemini-4-carbon`           | Gemini |
@@ -53,13 +55,15 @@ Slack and Linear can use these models to pick a repository, but only with a serv
 1. In the Google Cloud console, open Model Garden and find the model's card.
 2. Click **Enable** and accept the terms.
 
-Enable the cards for the Claude models you plan to use: Claude Haiku 5.5, Claude Sonnet 5.5, Claude Opus 5.5, and Claude Fable 5.2. The person who enables a model needs the Consumer Procurement Entitlement Manager role, and the organization must allow the Cloud Commerce Consumer Procurement API (`cloudcommerceconsumerprocurement.googleapis.com`). A billing account managed by a reseller that Anthropic restricts cannot accept the terms.
+Enable the cards for the Claude models you plan to use: Claude Haiku 5.5, Claude Sonnet 5.6, Claude Opus 5.6, and Claude Fable 5.2. The person who enables a model needs the Consumer Procurement Entitlement Manager role, and the organization must allow the Cloud Commerce Consumer Procurement API (`cloudcommerceconsumerprocurement.googleapis.com`). A billing account managed by a reseller that Anthropic restricts cannot accept the terms.
+
+Claude Opus 5.6 also requires you to turn on prompt and response sharing with Anthropic for each location you use. Until you do, its requests fail with a 403. See [Google's Claude Opus 5.6 page](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude/opus-5-6).
 
 Google's documentation describes no separate quota request step for enabling. Default quotas can be viewed and raised in the console, and the global endpoint can have separate quotas from regional endpoints.
 
 **Gemini models** are Google's own and need no enablement in Model Garden. Google's availability table does not mark Gemini 4 Carbon, Neon, or Hydrogen as preview.
 
-**Location.** Open-Inspect uses `global` unless you set a location. Google lists the Claude models above, and the three Gemini 4 models, as available on the global endpoint. If a model is not offered on `global` in your project, set **Location** to a region where Google lists it, such as `us-east5` for Claude or `us-central1` for Gemini, and check that region's quota. Check the current [locations table](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/locations) before you choose.
+**Location.** Open-Inspect uses `global` unless you set a location. Google lists the Claude models above, and the three Gemini 4 models, as available on the global endpoint. If a model is not offered on `global` in your project, set **Location** to a region where Google lists it, such as `us-east5` for Claude or `us-central1` for Gemini, and check that region's quota. Google offers Claude Opus 5.6 and Claude Sonnet 5.6 only on `global` and the `us` and `eu` multi-regions. Check the current [locations table](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/locations) before you choose.
 
 See Google's guides to [Claude on Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude/use-claude) and [partner models](https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/use-partner-models).
 

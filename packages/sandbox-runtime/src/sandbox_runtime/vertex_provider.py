@@ -50,7 +50,9 @@ PARTNER_MODEL_PREFIXES: Final = ("claude-", "mistral-", "codestral-")
 VERTEX_MODEL_IDS: Final = (
     "claude-haiku-5-5@default",
     "claude-sonnet-5-5@default",
+    "claude-sonnet-5-6@default",
     "claude-opus-5-5@default",
+    "claude-opus-5-6@default",
     "claude-fable-5-1@default",
     "claude-fable-5-2@default",
     "gemini-4-carbon",

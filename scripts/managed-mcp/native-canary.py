@@ -32,7 +32,7 @@ def mcp_status(response: httpx.Response, name: str) -> str | None:
 
 
 async def main(binary: str, origin: str) -> None:
-    assert importlib.metadata.version("claude-agent-sdk") == "0.2.168"
+    assert importlib.metadata.version("claude-agent-sdk") == "0.2.203"
     version = subprocess.check_output([binary, "--version"], text=True).strip()
     assert version == f"opencode v{OPENCODE_VERSION}", version
     proxy = f"{origin}/sessions/local/mcp/example"
@@ -195,7 +195,7 @@ async def main(binary: str, origin: str) -> None:
             json.dumps(
                 {
                     "opencode": OPENCODE_VERSION,
-                    "claude_sdk": "0.2.168",
+                    "claude_sdk": "0.2.203",
                     "native_generations": "reader then operator for both harnesses",
                     "rbac": "reader denied; operator allowed",
                     "lost_response_mutations": 1,
