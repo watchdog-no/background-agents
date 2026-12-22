@@ -24,7 +24,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "@open-inspect/shared": "file:../shared",
     "better-auth": "1.7.30",
-    "hono": "^4.13.21",
+    "hono": "^4.13.28",
     "tldts": "^7.6.6",
     "ws": "^8.23.1",
     "yaml": "^2.9.0",
