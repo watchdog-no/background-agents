@@ -293,8 +293,8 @@ fix instead.
   prompt as in a single-repository session. The other members with a checkout are passed as
   `--add-dir` (one without is skipped): their skills, commands and agents (and the `enabledPlugins`
   key of their settings) load at start, so the trust boundary above covers every member. Their
-  `extraKnownMarketplaces` key doesn't: Claude Code reads it only from an added directory whose
-  trust dialog was accepted, and a sandbox never shows one. A member's skill named like one of the
+  `extraKnownMarketplaces` key doesn't: Claude Code reads it only when it has recorded trust for
+  that directory, and this harness never records any. A member's skill named like one of the
   primary's is hidden by the primary's, with no qualified name to reach it on the bundled Claude
   Code. The hooks and other settings in their `settings.json` don't run (a plugin a member enables
   brings its own hooks), and their `CLAUDE.md` files and `.claude/rules/` don't load on their own;

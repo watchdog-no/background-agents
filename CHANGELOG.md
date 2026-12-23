@@ -5,11 +5,7 @@ New features, integrations, and notable improvements to Open-Inspect — newest 
 ## December 23, 2026
 
 **Claude Opus 5.6 and Sonnet 5.6.** Adds `anthropic/claude-opus-5-6` and
-`anthropic/claude-sonnet-5-6` to the model picker and integrations, with reasoning efforts from low
-through max, and both models to the opt-in Google Vertex AI group. Defaults are unchanged. Opus 5.6
-requires 30-day data retention. The Claude Agent harness now uses `claude-agent-sdk` 0.2.203, whose
-bundled Claude Code release natively supports both models. See
-[Choosing a model](packages/docs/content/docs/models/choosing-a-model.mdx).
+`anthropic/claude-sonnet-5-6`. The Claude Agent harness now uses `claude-agent-sdk` 0.2.203.
 
 ## December 21, 2026
 
