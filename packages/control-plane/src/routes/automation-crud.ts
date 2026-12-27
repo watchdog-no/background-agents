@@ -79,6 +79,7 @@ import { getProviderConnections } from "../model-providers/connection-status";
 import {
   AUTOMATION_READ,
   AUTOMATION_MANAGE,
+  AUTOMATION_MANAGE_POLICY,
   admittedAutomation,
   hydrateAutomationResponse,
 } from "./automation-shared";
@@ -1033,8 +1034,20 @@ automationCrudRoutes.post(
 automationCrudRoutes.get("/automations/:id", AUTOMATION_READ, (c) =>
   dispatch(c, handleGetAutomation)
 );
-automationCrudRoutes.put("/automations/:id", AUTOMATION_MANAGE, (c) =>
-  dispatch(c, handleUpdateAutomation)
+automationCrudRoutes.put(
+  "/automations/:id",
+  admit({
+    ...AUTOMATION_MANAGE_POLICY,
+    // An edit decides what later runs do, so a token needs every permission a run can use. Both
+    // target permissions are required whatever the automation targets now: a concurrent edit may
+    // change its targets before this one is written.
+    // Deleting, pausing, reassigning, and rotating keys stay closed to tokens.
+    personalAccessTokens: {
+      accept: true,
+      requires: ["sessions.create", "repositories.use", "environments.use"],
+    },
+  }),
+  (c) => dispatch(c, handleUpdateAutomation)
 );
 automationCrudRoutes.delete("/automations/:id", AUTOMATION_MANAGE, (c) =>
   dispatch(c, handleDeleteAutomation)
