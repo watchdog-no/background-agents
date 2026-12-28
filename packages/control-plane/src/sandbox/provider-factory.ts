@@ -9,10 +9,11 @@ import { createModalClient } from "./client";
 import { createDaytonaRestClient, type DaytonaRestClient } from "./daytona-rest-client";
 import { createE2BRestClient } from "./e2b-rest-client";
 import { resolveSandboxBackendName, type SandboxBackendName } from "./provider-name";
-import type { SandboxProvider } from "./provider";
+import type { SandboxProvider, StoppedSandboxInventory } from "./provider";
 import { createBoatProvider, type BoatSandboxProvider } from "./providers/boat-provider";
 import { createDaytonaProvider, type DaytonaSandboxProvider } from "./providers/daytona-provider";
 import { createEc2Provider, type Ec2SandboxProvider } from "./providers/ec2-provider";
+import { Ec2StoppedSandboxInventory } from "./providers/ec2-stopped-sandboxes";
 import type { SandboxBootstrapStore } from "./bootstrap";
 import {
   createE2BProvider,
@@ -260,6 +261,17 @@ export function createSandboxProviderFromEnv(
     case "modal-vm":
       return createModalProviderFromEnv(env, backend);
   }
+}
+
+/**
+ * The configured provider's stopped sandboxes, or null when the provider
+ * expires them itself or keeps none.
+ */
+export function createStoppedSandboxInventoryFromEnv(env: Env): StoppedSandboxInventory | null {
+  // The Node host supplies EC2 access only when EC2 is the provider.
+  return env.EC2_SANDBOXES
+    ? new Ec2StoppedSandboxInventory(env.EC2_SANDBOXES, env.DEPLOYMENT_NAME)
+    : null;
 }
 
 function parseNumericEnv(name: string, value: string | undefined, defaultValue: number): number {

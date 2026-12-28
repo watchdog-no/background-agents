@@ -1,4 +1,4 @@
-import type { SandboxCancellation } from "../../../sandbox/lifecycle/ports";
+import type { SandboxCancellation, SandboxExpiry } from "../../../sandbox/lifecycle/ports";
 import type { SessionStatus } from "@open-inspect/shared/types/sessions";
 import {
   SESSION_ARCHIVE_HTTP_STATUS,
@@ -52,11 +52,13 @@ const titleUpdateBodySchema = z.object({
   title: z.string().optional(),
 });
 
+const expireSandboxBodySchema = z.object({ providerObjectId: z.string().min(1) });
+
 type TitleUpdateBody = z.infer<typeof titleUpdateBodySchema>;
 
 /**
  * HTTP boundary for the session lifecycle endpoints: init, state reads, title
- * updates, archive/unarchive, draft expiry, and cancellation.
+ * updates, archive/unarchive, draft and stopped-sandbox expiry, and cancellation.
  */
 export class SessionLifecycleHandler {
   /** Create the session lifecycle HTTP handler with its persistence and lifecycle services. */
@@ -66,7 +68,7 @@ export class SessionLifecycleHandler {
     private readonly messageRepository: MessageRepository,
     private readonly statusService: SessionStatusService,
     private readonly titleService: SessionTitleService,
-    private readonly sandboxLifecycle: SandboxCancellation,
+    private readonly sandboxLifecycle: SandboxCancellation & SandboxExpiry,
     private readonly durableObjectId: string,
     private readonly cancelSession: () => Promise<void>
   ) {}
@@ -229,6 +231,24 @@ export class SessionLifecycleHandler {
     await this.statusService.transition("archived");
 
     return Response.json({ outcome: "archived", status: "archived" });
+  }
+
+  /**
+   * Let go of a stopped sandbox whose retention has ended. The sweep read its
+   * list from the provider, so this session, not the caller, decides whether the
+   * sandbox may still be needed.
+   */
+  async expireSandbox(request: Request): Promise<Response> {
+    if (!this.sessionCoreRepository.getSession()) {
+      return Response.json({ error: "Session not found" }, { status: 404 });
+    }
+    const body = expireSandboxBodySchema.safeParse(await request.json().catch(() => null));
+    if (!body.success) {
+      return Response.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    return Response.json({
+      outcome: this.sandboxLifecycle.expireStoppedSandbox(body.data.providerObjectId),
+    });
   }
 
   /** Restore the session after route-level lifecycle authorization has succeeded. */

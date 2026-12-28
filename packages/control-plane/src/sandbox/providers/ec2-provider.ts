@@ -167,7 +167,7 @@ export class Ec2SandboxProvider implements SandboxProvider {
     const signal = signalUntilDeadline(config.deadlineAtMs, config.signal);
     try {
       if (config.intent === "destroy") {
-        await this.terminateIfKnown(config.providerObjectId, signal);
+        await terminateEc2Instance(this.api, config.providerObjectId, signal);
         return { success: true };
       }
       const instance = await this.api.describeInstance(config.providerObjectId, signal);
@@ -186,16 +186,6 @@ export class Ec2SandboxProvider implements SandboxProvider {
         `Failed to ${config.intent === "destroy" ? "terminate" : "stop"} EC2 sandbox`,
         error
       );
-    }
-  }
-
-  // Terminating an already-terminated instance succeeds; only one EC2 has forgotten is NotFound.
-  private async terminateIfKnown(instanceId: string, signal?: AbortSignal): Promise<void> {
-    try {
-      await this.api.terminateInstance(instanceId, signal);
-    } catch (error) {
-      if (error instanceof Ec2ApiError && error.code === EC2_INSTANCE_NOT_FOUND_CODE) return;
-      throw error;
     }
   }
 
@@ -225,6 +215,20 @@ export class Ec2SandboxProvider implements SandboxProvider {
       observedAtMs: this.now(),
       source: "conservative_start_bound",
     };
+  }
+}
+
+/** Terminating an already-terminated instance succeeds; only one EC2 has forgotten is NotFound. */
+export async function terminateEc2Instance(
+  api: Pick<Ec2SandboxApi, "terminateInstance">,
+  instanceId: string,
+  signal?: AbortSignal
+): Promise<void> {
+  try {
+    await api.terminateInstance(instanceId, signal);
+  } catch (error) {
+    if (error instanceof Ec2ApiError && error.code === EC2_INSTANCE_NOT_FOUND_CODE) return;
+    throw error;
   }
 }
 

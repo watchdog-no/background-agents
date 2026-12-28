@@ -116,6 +116,8 @@ export interface EnvConfig {
   SANDBOX_INACTIVITY_TIMEOUT_MS?: string; // Inactivity timeout in ms; defaults to DEFAULT_INACTIVITY_CONFIG.timeoutMs
   SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS?: string; // Unattended inactivity timeout in ms; defaults to DEFAULT_INACTIVITY_CONFIG.unattendedTimeoutMs
   SANDBOX_BOOT_TIMEOUT_MS?: string; // Longest a connected sandbox may boot before it is failed, in ms; defaults to DEFAULT_BOOT_BUDGET_CONFIG
+  SANDBOX_RETENTION_MS?: string; // How long a stopped sandbox is kept, in ms, on providers that never delete one; defaults to DEFAULT_SANDBOX_RETENTION_CONFIG.retentionMs
+  SANDBOX_UNATTENDED_RETENTION_MS?: string; // The same for automation, GitHub bot, archived and cancelled sessions; defaults to DEFAULT_SANDBOX_RETENTION_CONFIG.unattendedRetentionMs
   EXECUTION_TIMEOUT_MS?: string; // Max processing time for one message before auto-fail, for sessions and for the automation runs watching them; overridden per session by sandboxTimeoutMs, and falls back to DEFAULT_SANDBOX_TIMEOUT_SECONDS
   SECRETS_CAP_ENFORCEMENT?: string; // "enforce" (default) fails spawn/build on oversized secret payloads; set "warn" to only log
   TEAMS_ENFORCEMENT?: string; // "off" | "shadow" (default) | "on"

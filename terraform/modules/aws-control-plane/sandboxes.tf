@@ -24,6 +24,12 @@ locals {
     var.ec2_sandboxes.instance_type == null ? {} : {
       EC2_SANDBOX_INSTANCE_TYPE = var.ec2_sandboxes.instance_type
     },
+    var.ec2_sandboxes.retention_ms == null ? {} : {
+      SANDBOX_RETENTION_MS = tostring(var.ec2_sandboxes.retention_ms)
+    },
+    var.ec2_sandboxes.unattended_retention_ms == null ? {} : {
+      SANDBOX_UNATTENDED_RETENTION_MS = tostring(var.ec2_sandboxes.unattended_retention_ms)
+    },
   ) : {}
 }
 

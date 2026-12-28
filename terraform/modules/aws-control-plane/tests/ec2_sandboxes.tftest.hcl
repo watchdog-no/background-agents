@@ -91,6 +91,61 @@ run "switches_to_ec2_once_an_ami_is_named" {
   }
 }
 
+run "leaves_retention_to_the_control_plane_unless_set" {
+  command = plan
+
+  variables {
+    ec2_sandboxes = { ami_id = "ami-0123456789abcdef0" }
+  }
+
+  assert {
+    condition     = !contains(keys(aws_ssm_parameter.config), "SANDBOX_RETENTION_MS") && !contains(keys(aws_ssm_parameter.config), "SANDBOX_UNATTENDED_RETENTION_MS")
+    error_message = "Unset retention keeps the control plane's defaults"
+  }
+}
+
+run "passes_retention_to_the_control_plane" {
+  command = plan
+
+  variables {
+    ec2_sandboxes = {
+      ami_id                  = "ami-0123456789abcdef0"
+      retention_ms            = 1209600000
+      unattended_retention_ms = 7200000
+    }
+  }
+
+  assert {
+    condition     = aws_ssm_parameter.config["SANDBOX_RETENTION_MS"].value == "1209600000"
+    error_message = "retention_ms reaches the control plane as a plain integer"
+  }
+
+  assert {
+    condition     = aws_ssm_parameter.config["SANDBOX_UNATTENDED_RETENTION_MS"].value == "7200000"
+    error_message = "unattended_retention_ms reaches the control plane as a plain integer"
+  }
+}
+
+run "rejects_a_retention_the_control_plane_would_ignore" {
+  command = plan
+
+  variables {
+    ec2_sandboxes = { ami_id = "ami-0123456789abcdef0", retention_ms = 1000 }
+  }
+
+  expect_failures = [var.ec2_sandboxes]
+}
+
+run "rejects_a_retention_too_large_for_the_control_plane" {
+  command = plan
+
+  variables {
+    ec2_sandboxes = { ami_id = "ami-0123456789abcdef0", retention_ms = 9007199254740992 }
+  }
+
+  expect_failures = [var.ec2_sandboxes]
+}
+
 run "config_still_wins" {
   command = plan
 

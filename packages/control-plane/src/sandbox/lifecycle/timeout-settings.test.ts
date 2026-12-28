@@ -6,6 +6,7 @@ import {
   DEFAULT_INACTIVITY_CONFIG,
   MIN_UNATTENDED_INACTIVITY_TIMEOUT_MS,
 } from "./decisions";
+import { DEFAULT_SANDBOX_RETENTION_CONFIG, MIN_SANDBOX_RETENTION_MS } from "./retention";
 import { parseTimeoutMsSetting, resolveLifecycleTimeouts } from "./timeout-settings";
 
 function createMockLogger(): Logger {
@@ -62,6 +63,7 @@ describe("resolveLifecycleTimeouts", () => {
         unattendedTimeoutMs: DEFAULT_INACTIVITY_CONFIG.unattendedTimeoutMs,
       },
       bootBudget: { timeoutMs: DEFAULT_BOOT_BUDGET_CONFIG.timeoutMs },
+      retention: DEFAULT_SANDBOX_RETENTION_CONFIG,
     });
     expect(log.warn).not.toHaveBeenCalled();
   });
@@ -90,6 +92,24 @@ describe("resolveLifecycleTimeouts", () => {
   );
 
   it.each([
+    { regular: "7200000", unattended: "60000", effective: 60_000 },
+    { regular: "1800000", unattended: undefined, effective: 1_800_000 },
+  ])(
+    "caps unattended retention $unattended at the regular $regular ms",
+    ({ regular, unattended, effective }) => {
+      const { retention } = resolveLifecycleTimeouts(
+        { SANDBOX_RETENTION_MS: regular, SANDBOX_UNATTENDED_RETENTION_MS: unattended },
+        createMockLogger()
+      );
+
+      expect(retention).toEqual({
+        retentionMs: Number(regular),
+        unattendedRetentionMs: effective,
+      });
+    }
+  );
+
+  it.each([
     ["SANDBOX_INACTIVITY_TIMEOUT_MS", "600000ms", 1, DEFAULT_INACTIVITY_CONFIG.timeoutMs],
     [
       "SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS",
@@ -102,6 +122,18 @@ describe("resolveLifecycleTimeouts", () => {
       String(DEFAULT_CONNECTING_TIMEOUT_CONFIG.timeoutMs),
       DEFAULT_CONNECTING_TIMEOUT_CONFIG.timeoutMs + 1,
       DEFAULT_BOOT_BUDGET_CONFIG.timeoutMs,
+    ],
+    [
+      "SANDBOX_RETENTION_MS",
+      "7d",
+      MIN_SANDBOX_RETENTION_MS,
+      DEFAULT_SANDBOX_RETENTION_CONFIG.retentionMs,
+    ],
+    [
+      "SANDBOX_UNATTENDED_RETENTION_MS",
+      "0",
+      MIN_SANDBOX_RETENTION_MS,
+      DEFAULT_SANDBOX_RETENTION_CONFIG.unattendedRetentionMs,
     ],
   ] as const)("warns once and defaults a rejected %s", (setting, raw, minimumMs, timeoutMs) => {
     const log = createMockLogger();

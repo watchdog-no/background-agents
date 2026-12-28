@@ -58,6 +58,71 @@ describe("SdkEc2SandboxApi", () => {
     });
   });
 
+  it("lists matching instances with their tags across every page", async () => {
+    const launchedAt = new Date(1_700_000_000_000);
+    const page = (id: string, nextToken?: string) => ({
+      NextToken: nextToken,
+      Reservations: [
+        {
+          Instances: [
+            {
+              InstanceId: id,
+              State: { Name: "stopped" },
+              LaunchTime: launchedAt,
+              Tags: [{ Key: "team", Value: "a" }],
+            },
+          ],
+        },
+      ],
+    });
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(page("i-1", "page-2"))
+      // EC2 may return an empty page that still has a successor.
+      .mockResolvedValueOnce({ Reservations: [], NextToken: "page-3" })
+      .mockResolvedValueOnce(page("i-2"));
+    const api = new SdkEc2SandboxApi({ send } as unknown as Pick<EC2Client, "send">);
+
+    const instances = await api.listStoppedInstances({ key: "team", value: "a" });
+
+    expect(instances).toEqual([
+      {
+        instanceId: "i-1",
+        state: "stopped",
+        launchTimeMs: launchedAt.getTime(),
+        tags: { team: "a" },
+      },
+      {
+        instanceId: "i-2",
+        state: "stopped",
+        launchTimeMs: launchedAt.getTime(),
+        tags: { team: "a" },
+      },
+    ]);
+    const inputs = send.mock.calls.map(
+      ([command]) => (command as { input: Record<string, unknown> }).input
+    );
+    expect(inputs.map((input) => input.NextToken)).toEqual([undefined, "page-2", "page-3"]);
+    for (const input of inputs) {
+      expect(input.Filters).toEqual([
+        { Name: "instance-state-name", Values: ["stopped"] },
+        { Name: "tag:team", Values: ["a"] },
+      ]);
+    }
+  });
+
+  it("fails the listing when a later page fails, rather than returning part of it", async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({ Reservations: [], NextToken: "page-2" })
+      .mockRejectedValueOnce(sdkError("RequestLimitExceeded", 503));
+    const api = new SdkEc2SandboxApi({ send } as unknown as Pick<EC2Client, "send">);
+
+    await expect(api.listStoppedInstances({ key: "team", value: "a" })).rejects.toMatchObject({
+      code: "RequestLimitExceeded",
+    });
+  });
+
   it("reports an instance EC2 no longer knows as null", async () => {
     const send = vi.fn(async () => {
       throw sdkError("InvalidInstanceID.NotFound", 400);

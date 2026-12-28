@@ -977,6 +977,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     archive: () => sessionLifecycleHandler.archive(),
     unarchive: () => sessionLifecycleHandler.unarchive(),
     expireDraft: () => sessionLifecycleHandler.expireDraft(),
+    expireSandbox: (request) => sessionLifecycleHandler.expireSandbox(request),
     mcpContext: (request) => mcpContext.handle(request),
     mcpClose: (request) => mcpContext.close(request),
     verifySandboxToken: (request, _url, requestLog) =>
@@ -1194,6 +1195,7 @@ function createLifecycleManager(deps: LifecycleManagerDeps): SandboxLifecycleMan
     getSessionId,
     inactivity: { ...DEFAULT_LIFECYCLE_CONFIG.inactivity, ...timeouts.inactivity },
     bootBudget: timeouts.bootBudget,
+    retention: timeouts.retention,
     mcpServerLookup,
     slackAgentNotifyLookup,
     recordWarning: deps.recordWarning,

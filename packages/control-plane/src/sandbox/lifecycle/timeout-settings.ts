@@ -15,6 +15,11 @@ import {
   type BootBudgetConfig,
   type InactivityPolicyConfig,
 } from "./decisions";
+import {
+  DEFAULT_SANDBOX_RETENTION_CONFIG,
+  MIN_SANDBOX_RETENTION_MS,
+  type SandboxRetentionConfig,
+} from "./retention";
 
 /** A timeout knob's default and the smallest value it accepts, in ms. */
 export interface TimeoutSetting {
@@ -35,6 +40,14 @@ const LIFECYCLE_TIMEOUT_SETTINGS = {
     defaultMs: DEFAULT_BOOT_BUDGET_CONFIG.timeoutMs,
     minMs: DEFAULT_CONNECTING_TIMEOUT_CONFIG.timeoutMs + 1,
   },
+  SANDBOX_RETENTION_MS: {
+    defaultMs: DEFAULT_SANDBOX_RETENTION_CONFIG.retentionMs,
+    minMs: MIN_SANDBOX_RETENTION_MS,
+  },
+  SANDBOX_UNATTENDED_RETENTION_MS: {
+    defaultMs: DEFAULT_SANDBOX_RETENTION_CONFIG.unattendedRetentionMs,
+    minMs: MIN_SANDBOX_RETENTION_MS,
+  },
 } satisfies Record<string, TimeoutSetting>;
 
 export type LifecycleTimeoutEnv = Readonly<
@@ -44,6 +57,7 @@ export type LifecycleTimeoutEnv = Readonly<
 export interface LifecycleTimeouts {
   inactivity: Pick<InactivityPolicyConfig, "timeoutMs" | "unattendedTimeoutMs">;
   bootBudget: BootBudgetConfig;
+  retention: SandboxRetentionConfig;
 }
 
 /**
@@ -70,9 +84,9 @@ export function parseTimeoutMsSetting(
 }
 
 /**
- * Resolve every lifecycle timeout knob, warning once per rejected value. The
- * unattended timeout is capped by the regular one here, so the lifecycle never
- * re-derives the cap and an unattended value at or above the regular timeout
+ * Resolve every lifecycle timeout knob, warning once per rejected value. Each
+ * unattended window is capped by its regular one here, so the lifecycle never
+ * re-derives the cap and an unattended value at or above the regular one
  * disables the shorter window.
  */
 export function resolveLifecycleTimeouts(env: LifecycleTimeoutEnv, log: Logger): LifecycleTimeouts {
@@ -92,6 +106,7 @@ export function resolveLifecycleTimeouts(env: LifecycleTimeoutEnv, log: Logger):
   };
 
   const inactivityTimeoutMs = resolve("SANDBOX_INACTIVITY_TIMEOUT_MS");
+  const retentionMs = resolve("SANDBOX_RETENTION_MS");
   return {
     inactivity: {
       timeoutMs: inactivityTimeoutMs,
@@ -101,5 +116,9 @@ export function resolveLifecycleTimeouts(env: LifecycleTimeoutEnv, log: Logger):
       ),
     },
     bootBudget: { timeoutMs: resolve("SANDBOX_BOOT_TIMEOUT_MS") },
+    retention: {
+      retentionMs,
+      unattendedRetentionMs: Math.min(resolve("SANDBOX_UNATTENDED_RETENTION_MS"), retentionMs),
+    },
   };
 }

@@ -114,6 +114,7 @@ flowchart TB
 
 - Each session runs in its own EC2 instance in the deployment's AWS account, launched from a base AMI the operator builds. Available only when the control plane itself runs on AWS (the Node host), not on Cloudflare.
 - Idle sessions are stopped after the shared inactivity timeout: the instance's disk is kept and the next prompt starts the same instance with its workspace intact. If the instance is gone, a fresh one is spawned.
+- A stopped instance and its disk are deleted 7 days after it stopped, or after 1 hour for automation and GitHub bot sessions and for archived or cancelled ones. Agent-created children keep the 7 days. Your operator can change both with `SANDBOX_RETENTION_MS` and `SANDBOX_UNATTENDED_RETENTION_MS`. The session itself remains: the next prompt starts a fresh sandbox, and the timeline warns that uncommitted changes and earlier agent context were not carried over. Commit and push anything you want to keep.
 - No preview URLs: code-server, the web terminal, VNC, and tunnel ports are not available. Prebuilt images and Docker are not available either; every session runs `setup.sh` on its first boot.
 - The sandbox timeout setting applies; CPU and memory settings do not. The instance type is set by the operator.
 - EC2 sandboxes take every model API key from Settings › Secrets; there is no deployment-wide key.

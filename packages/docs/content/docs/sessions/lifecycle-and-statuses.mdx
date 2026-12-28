@@ -142,7 +142,7 @@ When any of these trips:
 
 Two timers end a sandbox that is not failing:
 
-- **Inactivity.** With no session-page WebSocket connected, idle sandboxes for automations (`automation`), GitHub bot runs (`github-bot`), and agent-created children (`agent`, including nested children) default to stopping after 2 minutes. User (`user`), Slack (`slack-bot`), and Linear (`linear-bot`) sessions keep the 10-minute default. Modal, modal-vm, and Vercel attempt to save state at confirmed shutdown; Daytona, E2B, and Boat stop, pause, or archive the retained sandbox. The sandbox shows Stopped; a follow-up prompt resumes the existing session and restores or resumes its sandbox rather than creating a new session.
+- **Inactivity.** With no session-page WebSocket connected, idle sandboxes for automations (`automation`), GitHub bot runs (`github-bot`), and agent-created children (`agent`, including nested children) default to stopping after 2 minutes. User (`user`), Slack (`slack-bot`), and Linear (`linear-bot`) sessions keep the 10-minute default. Modal, modal-vm, and Vercel attempt to save state at confirmed shutdown; Daytona, E2B, and Boat stop, pause, or archive the retained sandbox. The sandbox shows Stopped; a follow-up prompt resumes the existing session and restores or resumes its sandbox rather than creating a new session. EC2 also stops the sandbox, but keeps it only for a limited [retention](/configure/sandbox-providers#ec2).
 - **Lifetime.** Settings › Sandbox has a **Session Timeout (minutes)** field that requests a lifetime for each sandbox. Leave it blank to inherit a parent setting or the provider default. The field appears only for providers that honor it (Modal, modal-vm, Vercel, E2B, Boat; not Daytona).
 - **Final snapshot buffer.** Also under Settings › Sandbox, **Final snapshot buffer (minutes)** reserves time before provider expiry to stop work, preserve the filesystem, and retire the sandbox. Default 10 minutes, minimum 5.
 
@@ -168,10 +168,11 @@ Saved filesystem state includes installed dependencies, built artifacts, and unc
 
 Not every provider restores from a saved filesystem:
 
-| Provider                | Resume model                                                                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Modal, modal-vm, Vercel | A saved filesystem snapshot can be restored into a new sandbox after shutdown. Modal can also snapshot after a turn; modal-vm and Vercel skip those captures. |
-| Daytona, E2B, Boat      | The retained sandbox resumes in place after being stopped (Daytona), paused (E2B), or archived to a disk snapshot (Boat).                                     |
+| Provider                | Resume model                                                                                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modal, modal-vm, Vercel | A saved filesystem snapshot can be restored into a new sandbox after shutdown. Modal can also snapshot after a turn; modal-vm and Vercel skip those captures.             |
+| Daytona, E2B, Boat      | The retained sandbox resumes in place after being stopped (Daytona), paused (E2B), or archived to a disk snapshot (Boat).                                                 |
+| EC2                     | The retained sandbox resumes in place until it is deleted, once its [retention](/configure/sandbox-providers#ec2) has ended; after that, a prompt starts a fresh sandbox. |
 
 The status labels are the same on both models. See [Sandbox providers](/configure/sandbox-providers).
 
@@ -181,19 +182,19 @@ When you start typing in the new-session composer, OpenInspect begins warming a 
 
 ## Archive, restore, and cancel
 
-- **Archive** a session from its row menu in the sidebar. The dialog reads "Archive this session? You can restore archived sessions from Settings > Data Controls." Archived sessions leave the inbox and cannot be prompted.
+- **Archive** a session from its row menu in the sidebar. The dialog reads "Archive this session? You can restore archived sessions from Settings > Data Controls." Archived sessions leave the inbox and cannot be prompted. On EC2, the stopped sandbox of an archived session is [kept](/configure/sandbox-providers#ec2) for 1 hour by default, counted from the archive or the stop, whichever is later.
 - **Restore** an archived session under Settings › Data Controls with **Unarchive**, or find it on the Sessions page with the Lifecycle filter set to Archived. Restoring requires lifecycle permission. Archived child sessions must also be restored before a parent can send them a follow-up.
 - **Cancel** is terminal. A cancelled session closes any unfinished prompts and does not accept new ones. To continue that work, start a new session.
 - **Delete** is not available: the web app has no delete control, so sessions are archived, not deleted, and an archived session can always be restored from Settings › Data Controls.
 
 ## Troubleshooting
 
-| Symptom                                                             | Cause                                                   | Fix                                                                                                           |
-| ------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| The prompt failed with a message naming a boot phase                | The boot budget, connect watchdog, or heartbeat tripped | Send the prompt again; it starts a new sandbox. If `setup.sh` is slow, shorten it or enable a prebuilt image. |
-| The Sessions page says Completed but the session header shows Ready | Session and sandbox statuses are separate levels        | Nothing is wrong. The sandbox stays attached until it idles out.                                              |
-| The session shows Stopped                                           | The sandbox idled past the inactivity timeout           | Send a prompt. The sandbox restores from its last snapshot or resumes in place.                               |
-| A follow-up is refused on an archived session                       | Archived sessions do not accept prompts                 | Unarchive it under Settings › Data Controls, then send the prompt.                                            |
+| Symptom                                                             | Cause                                                   | Fix                                                                                                                                             |
+| ------------------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| The prompt failed with a message naming a boot phase                | The boot budget, connect watchdog, or heartbeat tripped | Send the prompt again; it starts a new sandbox. If `setup.sh` is slow, shorten it or enable a prebuilt image.                                   |
+| The Sessions page says Completed but the session header shows Ready | Session and sandbox statuses are separate levels        | Nothing is wrong. The sandbox stays attached until it idles out.                                                                                |
+| The session shows Stopped                                           | The sandbox idled past the inactivity timeout           | Send a prompt. The sandbox restores from its last snapshot or resumes in place; on EC2 it starts fresh if the stopped sandbox has been deleted. |
+| A follow-up is refused on an archived session                       | Archived sessions do not accept prompts                 | Unarchive it under Settings › Data Controls, then send the prompt.                                                                              |
 
 ## Next steps
 

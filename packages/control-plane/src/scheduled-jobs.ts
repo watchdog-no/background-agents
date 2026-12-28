@@ -20,6 +20,7 @@ import type { SqlDatabase } from "./db/sql-database";
 import { IMAGE_BUILD_SCHEDULER_CRON, runImageBuildScheduler } from "./image-builds/scheduler";
 import type { CorrelationContext, Logger } from "./logger";
 import type { BackgroundTasks } from "./platform-ports";
+import { createStoppedSandboxInventoryFromEnv } from "./sandbox/provider-factory";
 import { createScheduler } from "./scheduler/factory";
 import {
   ABANDONED_DRAFT_SWEEP_CRON,
@@ -27,6 +28,11 @@ import {
   SessionDraftExpiryClient,
 } from "./session/abandoned-draft-sweep";
 import type { SessionRuntimeClient } from "./session/runtime-client";
+import {
+  STOPPED_SANDBOX_SWEEP_CRON,
+  SessionSandboxExpiryClient,
+  StoppedSandboxSweep,
+} from "./session/stopped-sandbox-sweep";
 import type { Env } from "./types";
 
 /** Every minute: the automation scheduler's tick and the autofix queue health check. */
@@ -80,6 +86,17 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
         new SessionDraftExpiryClient(sessions),
         log
       ).run(nowMs);
+    },
+  },
+  {
+    name: "stopped_sandbox_sweep",
+    cron: STOPPED_SANDBOX_SWEEP_CRON,
+    async run({ env, sessions, log }, nowMs) {
+      const inventory = createStoppedSandboxInventoryFromEnv(env);
+      if (!inventory) return;
+      await new StoppedSandboxSweep(inventory, new SessionSandboxExpiryClient(sessions), log).run(
+        nowMs
+      );
     },
   },
 ];

@@ -1,4 +1,5 @@
 import type { SandboxEvent } from "@open-inspect/shared/types/sandbox-events";
+import type { SandboxGeneration } from "../sandbox/lifecycle/ports";
 import type { EventRepository } from "./event-repository";
 import type { SessionMessenger } from "./messenger";
 
@@ -8,6 +9,18 @@ export type SessionWarningEvent = Extract<SandboxEvent, { type: "warning" }>;
 export interface SessionWarningTarget {
   scope: SessionWarningEvent["scope"];
   messageId?: string;
+}
+
+/** Says that a fresh sandbox replaced one generation's state, at most once for it. */
+export function stateDiscardedWarning(replaced: SandboxGeneration): {
+  message: string;
+  eventId: string;
+} {
+  return {
+    message:
+      "A fresh sandbox was requested without restoring the previous state. Uncommitted changes and earlier conversation context will not be carried over.",
+    eventId: `sandbox-state-discarded:${replaced.sandboxId}:${replaced.createdAt}`,
+  };
 }
 
 /**

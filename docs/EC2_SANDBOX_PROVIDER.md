@@ -44,7 +44,12 @@ sequenceDiagram
 - **Idle and resume.** An idle session's instance is **stopped**. Its disk keeps the checkout, the
   agent's state and the fetched environment, and only the volume is billed. The next prompt starts
   the same instance, and the runtime resumes on the kept checkout without re-running `setup.sh`.
-- **Archive.** Archiving a session terminates its instance and deletes its volume.
+- **Retention.** A stopped instance's volume is billed until the instance is terminated, so an
+  hourly job terminates the ones nobody returned to, which deletes their volumes. See
+  [Retention](#retention).
+- **Archive.** Archiving a session stops its instance. The hourly job terminates it once the shorter
+  retention has passed, which leaves time to undo the archive. Cancelling a session terminates a
+  running instance at once and leaves an already stopped one to the job.
 - **Backstops.** An instance that powers itself off is terminated. The launcher powers off when its
   bootstrap is refused, so a launch that was superseded ends itself. A redemption whose response is
   lost cannot be retried either: the token is already spent, so the launcher's retry is refused and
@@ -53,6 +58,45 @@ sequenceDiagram
   with a fresh token. The launcher also powers off at the session lifetime plus a grace period,
   counted from each boot, so an instance the control plane has lost track of does not run
   indefinitely.
+
+### Retention
+
+How long a stopped sandbox is kept depends on whether anyone is likely to return to it:
+
+| Session                                                              | Kept for                                                                | Setting                           |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------- |
+| Started by a person, from Slack or Linear, or by an agent as a child | 7 days after it stopped                                                 | `SANDBOX_RETENTION_MS`            |
+| Started by an automation or the GitHub bot                           | 1 hour after it stopped                                                 | `SANDBOX_UNATTENDED_RETENTION_MS` |
+| Archived or cancelled, whatever started it                           | 1 hour after it stopped or the session last changed, whichever is later | `SANDBOX_UNATTENDED_RETENTION_MS` |
+
+Every resume and stop starts the period again. The job runs once an hour, so an instance can outlive
+its retention by up to an hour, or longer when more than 200 are stopped, because each run looks at
+200 of them.
+
+People can continue an automation session, for example by replying in its Slack thread. If yours do
+and need the uncommitted work, raise `SANDBOX_UNATTENDED_RETENTION_MS`. It never exceeds
+`SANDBOX_RETENTION_MS`, so raise both to go beyond that.
+
+The session itself decides: it keeps an instance while it has a prompt queued or running, or an
+unfinished save. A queued prompt that cannot run, for example because the budget is spent, keeps the
+instance until the prompt runs or is removed, or the session is cancelled. Once an instance is gone,
+the session and its history remain. The next prompt starts a fresh instance with a new checkout, and
+the timeline warns that uncommitted changes and earlier agent context were not carried over.
+Branches the agent pushed are unaffected.
+
+The job finds instances by their `openinspect:deployment` tag, so the first run after an upgrade
+also clears those that accumulated before. That includes instances whose session no longer refers to
+them, and instances with no session at all once 24 hours have passed since they last started. Two
+consequences for operators:
+
+- **Give every deployment in an AWS account and region its own `DEPLOYMENT_NAME`.** A control plane
+  treats another deployment's stopped instances under the same name as having no session.
+- **Restore session storage before starting a replacement control plane.** With empty storage, every
+  stopped instance looks as if it has no session.
+
+Each run that finds stopped instances logs `scheduler.stopped_sandbox_sweep`, and each termination
+`scheduler.stopped_sandbox_deleted`. Alert on `scheduler.stopped_sandbox_sweep_stalled` and
+`scheduler.stopped_sandbox_sweep_list_failed`: both mean the run deleted nothing it should have.
 
 ### Not supported (yet)
 
@@ -120,6 +164,9 @@ inside the network the first step creates.
 (`DEFAULT_EC2_SANDBOX_INSTANCE_TYPE`) for every sandbox. Raise the account's on-demand vCPU quota
 for that instance family to your peak number of concurrent sessions times its vCPUs.
 
+`retention_ms` and `unattended_retention_ms` in `ec2_sandboxes` override the [retention](#retention)
+defaults.
+
 To rebuild the AMI after `packages/sandbox-images`, `packages/sandbox-runtime` or
 `packages/ec2-infra` change, run step 2 again and update `ami_id`. Running sessions keep the AMI
 they launched from. Deregister an old AMI only once no stopped sandbox you still want to resume was
@@ -129,16 +176,18 @@ launched from it.
 
 On a Node host configured by hand, set these in `.env`:
 
-| Variable                                 | Required | Meaning                                                                    |
-| ---------------------------------------- | -------- | -------------------------------------------------------------------------- |
-| `SANDBOX_PROVIDER`                       | yes      | `ec2`                                                                      |
-| `EC2_SANDBOX_AMI_ID`                     | yes      | Base AMI built by `packages/ec2-infra`                                     |
-| `EC2_SANDBOX_SUBNET_ID`                  | yes      | Subnet sandboxes launch into; it needs outbound internet                   |
-| `EC2_SANDBOX_SECURITY_GROUP_ID`          | yes      | Security group for sandboxes; give it no inbound rules                     |
-| `EC2_SANDBOX_INSTANCE_PROFILE_ARN`       | yes      | Instance profile ARN; its role should grant nothing                        |
-| `EC2_SANDBOX_INSTANCE_TYPE`              | no       | Instance type for every sandbox                                            |
-| `EC2_SANDBOX_REGION`                     | yes      | Region to launch in                                                        |
-| `EC2_SANDBOX_CONTROL_PLANE_PRIVATE_HOST` | no       | DNS name resolving, inside the VPC, to the control plane's private address |
+| Variable                                 | Required | Meaning                                                                                                   |
+| ---------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------- |
+| `SANDBOX_PROVIDER`                       | yes      | `ec2`                                                                                                     |
+| `EC2_SANDBOX_AMI_ID`                     | yes      | Base AMI built by `packages/ec2-infra`                                                                    |
+| `EC2_SANDBOX_SUBNET_ID`                  | yes      | Subnet sandboxes launch into; it needs outbound internet                                                  |
+| `EC2_SANDBOX_SECURITY_GROUP_ID`          | yes      | Security group for sandboxes; give it no inbound rules                                                    |
+| `EC2_SANDBOX_INSTANCE_PROFILE_ARN`       | yes      | Instance profile ARN; its role should grant nothing                                                       |
+| `EC2_SANDBOX_INSTANCE_TYPE`              | no       | Instance type for every sandbox                                                                           |
+| `EC2_SANDBOX_REGION`                     | yes      | Region to launch in                                                                                       |
+| `EC2_SANDBOX_CONTROL_PLANE_PRIVATE_HOST` | no       | DNS name resolving, inside the VPC, to the control plane's private address                                |
+| `SANDBOX_RETENTION_MS`                   | no       | [Retention](#retention) in milliseconds; default `604800000`, minimum `60000`                             |
+| `SANDBOX_UNATTENDED_RETENTION_MS`        | no       | Shorter retention in milliseconds; default `3600000`, minimum `60000`, never above `SANDBOX_RETENTION_MS` |
 
 The control plane's credentials (normally its instance role) need the permissions listed under step
 3, plus `iam:PassRole` on the sandbox role. `WORKER_URL` must be `https://`: the bootstrap token and

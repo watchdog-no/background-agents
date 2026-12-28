@@ -113,17 +113,18 @@ The web app has no cancel control; in practice a session is cancelled only when 
 A session whose last turn ended (`completed`) or whose last turn or boot failed (`failed`) still accepts prompts. Send a new prompt and the session picks up where it left off:
 
 - After inactivity, the provider may restore a saved snapshot into a new sandbox, or resume a retained one in place. The header shows "Starting..." while the sandbox becomes ready.
+- On EC2, a stopped sandbox is deleted by an hourly job once its [retention](/configure/sandbox-providers#ec2) has ended. The next prompt after that starts a fresh sandbox, without uncommitted changes or the agent's earlier context, and the timeline says so. This also applies to a sandbox whose recovery is held, so recover it before then.
 - If the boot itself failed before a snapshot was saved, the next prompt can start fresh. If a saved recovery point is incompatible or its outcome is unknown, recovery is held rather than discarding it for a fresh checkout.
 
 A prompt you type before the sandbox is ready waits and then runs. If the session failed because of the sandbox rather than the task, see [recover from a failed run](/sessions/recover-from-failed-run).
 
 ## Archived sessions
 
-Archiving files a session away; it does not delete anything. The composer's send button is disabled on an archived session. To prompt it again, restore it first, either with the "Unarchive" button on the session page or from Settings › Data Controls, which lists archived sessions and restores them. Restoring needs the `sessions.lifecycle` permission.
+Archiving files a session away; its history is kept. On EC2, the stopped sandbox of an archived session is deleted after a shorter [retention](/configure/sandbox-providers#ec2), 1 hour by default, so push work you want to keep. The composer's send button is disabled on an archived session. To prompt it again, restore it first, either with the "Unarchive" button on the session page or from Settings › Data Controls, which lists archived sessions and restores them. Restoring needs the `sessions.lifecycle` permission.
 
 ## When to start a new session instead
 
-A follow-up keeps the agent's context, the branch, and the sandbox state. That is usually what you want, but not always.
+A follow-up keeps the agent's context, the branch, and the sandbox state, unless the sandbox has been [deleted](/configure/sandbox-providers#ec2). That is usually what you want, but not always.
 
 | Situation                                                                                               | Action                                                                                                                                                                            |
 | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

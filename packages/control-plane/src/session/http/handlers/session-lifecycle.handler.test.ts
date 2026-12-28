@@ -17,7 +17,7 @@ function createHandler() {
     { getPendingOrProcessingCount: () => 0 } as MessageRepository,
     { beginTransition, confirmIndexStatus } as unknown as SessionStatusService,
     {} as SessionTitleService,
-    { cancelSandbox: vi.fn(), preserveForArchive },
+    { cancelSandbox: vi.fn(), preserveForArchive, expireStoppedSandbox: vi.fn() },
     "session-do-id",
     vi.fn()
   );

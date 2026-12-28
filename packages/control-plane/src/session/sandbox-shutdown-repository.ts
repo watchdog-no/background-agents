@@ -62,6 +62,8 @@ const stateSchema = sandboxShutdownSchema
     captureFailure: z.boolean().optional(),
     /** A durably claimed discard; no other recovery may act while it is set. */
     discarding: z.string().optional(),
+    /** The state was deleted when its retention ended; the next startup says so. */
+    retentionEnded: z.boolean().optional(),
     operationId: z.string().optional(),
     messageId: z.string().optional(),
     stopByMs: z.number().optional(),

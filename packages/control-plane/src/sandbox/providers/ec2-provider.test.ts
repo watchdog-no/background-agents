@@ -33,6 +33,7 @@ function fakeApi(states: Array<Ec2InstanceState | null> = ["running"]) {
       launchTimeMs: null,
     })),
     describeInstance: describe,
+    listStoppedInstances: vi.fn(async () => []),
     startInstance: vi.fn(async () => {}),
     stopInstance: vi.fn(async () => {}),
     terminateInstance: vi.fn(async () => {}),

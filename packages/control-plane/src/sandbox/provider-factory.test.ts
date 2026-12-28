@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { createTestEnv } from "../router.test-support";
 import type { Env } from "../types";
-import { createSandboxProviderFromEnv } from "./provider-factory";
+import {
+  createSandboxProviderFromEnv,
+  createStoppedSandboxInventoryFromEnv,
+} from "./provider-factory";
 import type { SandboxBootstrapStore } from "./bootstrap";
 import type { Ec2SandboxApi } from "./ec2-api";
 
@@ -119,6 +122,7 @@ describe("createSandboxProviderFromEnv", () => {
     const ec2Sandboxes: Ec2SandboxApi = {
       launchInstance: vi.fn(),
       describeInstance: vi.fn(),
+      listStoppedInstances: vi.fn(),
       startInstance: vi.fn(),
       stopInstance: vi.fn(),
       terminateInstance: vi.fn(),
@@ -154,6 +158,17 @@ describe("createSandboxProviderFromEnv", () => {
     it("creates the provider from complete configuration", () => {
       const env = createEnv({ EC2_SANDBOXES: ec2Sandboxes, ...ec2Settings });
       expect(createSandboxProviderFromEnv(env, "ec2", bootstrapStore).name).toBe("ec2");
+    });
+
+    it("lists stopped sandboxes for the sweep, without launch settings", () => {
+      const env = createEnv({ SANDBOX_PROVIDER: "ec2", EC2_SANDBOXES: ec2Sandboxes });
+      expect(createStoppedSandboxInventoryFromEnv(env)).not.toBeNull();
+    });
+
+    it("has no stopped sandboxes to list where the host has no EC2 access", () => {
+      expect(
+        createStoppedSandboxInventoryFromEnv(createEnv({ SANDBOX_PROVIDER: "modal" }))
+      ).toBeNull();
     });
   });
 });

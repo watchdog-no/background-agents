@@ -6,6 +6,7 @@ import {
   StopInstancesCommand,
   TerminateInstancesCommand,
   type Instance,
+  type Tag,
 } from "@aws-sdk/client-ec2";
 import {
   EC2_INSTANCE_NOT_FOUND_CODE,
@@ -14,6 +15,7 @@ import {
   type Ec2InstanceState,
   type Ec2LaunchRequest,
   type Ec2SandboxApi,
+  type Ec2TaggedInstance,
 } from "../sandbox/ec2-api";
 
 const RETRYABLE_ERROR_CODES = new Set([
@@ -27,6 +29,9 @@ const RETRYABLE_ERROR_CODES = new Set([
 ]);
 
 const FIRST_SERVER_ERROR_STATUS = 500;
+
+/** The most instances DescribeInstances returns in one page. */
+const LIST_PAGE_SIZE = 1000;
 
 const INSTANCE_STATES: ReadonlySet<string> = new Set<Ec2InstanceState>([
   "pending",
@@ -93,6 +98,33 @@ export class SdkEc2SandboxApi implements Ec2SandboxApi {
     }
   }
 
+  async listStoppedInstances(
+    tag: { key: string; value: string },
+    signal?: AbortSignal
+  ): Promise<Ec2TaggedInstance[]> {
+    const instances: Ec2TaggedInstance[] = [];
+    let nextToken: string | undefined;
+    do {
+      const command = new DescribeInstancesCommand({
+        Filters: [
+          { Name: "instance-state-name", Values: ["stopped"] },
+          { Name: `tag:${tag.key}`, Values: [tag.value] },
+        ],
+        MaxResults: LIST_PAGE_SIZE,
+        NextToken: nextToken,
+      });
+      const output = await this.call("DescribeInstances", signal, () =>
+        this.client.send(command, { abortSignal: signal })
+      );
+      for (const instance of (output.Reservations ?? []).flatMap((r) => r.Instances ?? [])) {
+        const parsed = parseInstance(instance);
+        if (parsed) instances.push({ ...parsed, tags: fromTags(instance.Tags) });
+      }
+      nextToken = output.NextToken || undefined;
+    } while (nextToken);
+    return instances;
+  }
+
   async startInstance(instanceId: string, signal?: AbortSignal): Promise<void> {
     const command = new StartInstancesCommand({ InstanceIds: [instanceId] });
     await this.call("StartInstances", signal, () =>
@@ -129,6 +161,12 @@ export class SdkEc2SandboxApi implements Ec2SandboxApi {
 
 function toTags(tags: Record<string, string>): Array<{ Key: string; Value: string }> {
   return Object.entries(tags).map(([Key, Value]) => ({ Key, Value }));
+}
+
+function fromTags(tags: Tag[] | undefined): Record<string, string> {
+  return Object.fromEntries(
+    (tags ?? []).flatMap(({ Key, Value }) => (Key ? [[Key, Value ?? ""]] : []))
+  );
 }
 
 function parseInstance(instance: Instance): Ec2Instance | null {

@@ -252,6 +252,33 @@ describe("final graceful shutdown lifecycle integration", () => {
     );
   });
 
+  it("keeps a sandbox from expiring until the startup using it has settled", async () => {
+    let resumed!: () => void;
+    const resumeSandbox = vi.fn(
+      () =>
+        new Promise<ResumeResult>((resolve) => {
+          resumed = () => resolve({ success: true, lifetime: noLifetime() });
+        })
+    );
+    const f = fixture(
+      createMockProvider({ capabilities: { supportsPersistentResume: true }, resumeSandbox }),
+      createMockSandbox({ status: "stopped", modal_object_id: "retained-source" })
+    );
+    f.shutdown.expireStopped.mockReturnValue("expired");
+    const starting = f.manager.spawnSandbox();
+    await vi.waitFor(() => expect(resumeSandbox).toHaveBeenCalledOnce());
+
+    expect(f.manager.expireStoppedSandbox("retained-source")).toBe("in_use");
+    // The runtime can connect before the provider's call returns.
+    f.manager.onSandboxConnected();
+    expect(f.manager.expireStoppedSandbox("retained-source")).toBe("in_use");
+    expect(f.shutdown.expireStopped).not.toHaveBeenCalled();
+
+    resumed();
+    await starting;
+    expect(f.manager.expireStoppedSandbox("retained-source")).toBe("expired");
+  });
+
   it("holds saved resume when its terminal secret read fails before startup is committed", async () => {
     const f = fixture(
       createMockProvider({

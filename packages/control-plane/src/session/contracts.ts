@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import { stepUsageSchema } from "@open-inspect/shared";
+import type { SandboxExpiryOutcome } from "../sandbox/lifecycle/ports";
 import { sessionEventSchema, sessionMessageSchema } from "@open-inspect/shared/types/sessions";
 
 /** SCM display fields forwarded from the authenticated route to the Session runtime. */
@@ -78,6 +79,14 @@ export type SessionTraceExport = z.infer<typeof sessionTraceExportSchema>;
 export const promptRequestLookupSchema = z.object({ queued: z.boolean() });
 export type PromptRequestLookup = z.infer<typeof promptRequestLookupSchema>;
 
+/** The outcome set of `/internal/expire-sandbox`; see `SandboxExpiryOutcome`. */
+export const sandboxExpiryOutcomeSchema = z.enum([
+  "expired",
+  "unreferenced",
+  "retained",
+  "in_use",
+]) satisfies z.ZodType<SandboxExpiryOutcome>;
+
 export const SessionInternalPaths = {
   init: "/internal/init",
   state: "/internal/state",
@@ -105,6 +114,7 @@ export const SessionInternalPaths = {
   archive: "/internal/archive",
   unarchive: "/internal/unarchive",
   expireDraft: "/internal/expire-draft",
+  expireSandbox: "/internal/expire-sandbox",
   mcpContext: "/internal/mcp-context",
   mcpClose: "/internal/mcp-close",
   verifySandboxToken: "/internal/verify-sandbox-token",

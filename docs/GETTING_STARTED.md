@@ -927,9 +927,9 @@ For the full runtime, lifecycle, and configuration model, see
 ### EC2 (AWS-hosted control plane)
 
 When the control plane runs on AWS (see [AWS bring-up](AWS_BRING_UP.md)), sandboxes can run as EC2
-instances in the same account: one instance per session, stopped when idle and started again on the
-next prompt. Set `ec2_sandboxes` in the AWS Terraform environment, build the base AMI, and name it.
-See [EC2 Sandbox Provider](EC2_SANDBOX_PROVIDER.md).
+instances in the same account: one instance per session, stopped when idle, started again on the
+next prompt, and terminated once its retention passes. Set `ec2_sandboxes` in the AWS Terraform
+environment, build the base AMI, and name it. See [EC2 Sandbox Provider](EC2_SANDBOX_PROVIDER.md).
 
 ---
 

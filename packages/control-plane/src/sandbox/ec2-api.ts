@@ -10,6 +10,10 @@ export interface Ec2Instance {
   launchTimeMs: number | null;
 }
 
+export interface Ec2TaggedInstance extends Ec2Instance {
+  tags: Record<string, string>;
+}
+
 export interface Ec2LaunchRequest {
   clientToken: string;
   imageId: string;
@@ -36,6 +40,14 @@ export class Ec2ApiError extends Error {
 export interface Ec2SandboxApi {
   launchInstance(request: Ec2LaunchRequest, signal?: AbortSignal): Promise<Ec2Instance>;
   describeInstance(instanceId: string, signal?: AbortSignal): Promise<Ec2Instance | null>;
+  /**
+   * Every stopped instance with the tag, across all result pages. EC2 treats
+   * `*` and `?` in the tag value as wildcards.
+   */
+  listStoppedInstances(
+    tag: { key: string; value: string },
+    signal?: AbortSignal
+  ): Promise<Ec2TaggedInstance[]>;
   startInstance(instanceId: string, signal?: AbortSignal): Promise<void>;
   stopInstance(instanceId: string, signal?: AbortSignal): Promise<void>;
   terminateInstance(instanceId: string, signal?: AbortSignal): Promise<void>;
