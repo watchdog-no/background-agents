@@ -6,6 +6,9 @@ import { controlPlaneUserFetch } from "@/lib/control-plane";
 import { SESSION_LIST_QUERY_PARAMS } from "@open-inspect/shared/session-list-query";
 import { buildControlPlanePath } from "@/lib/control-plane-query";
 
+/** Covers resolving the target, skills and provider auth, then initializing the session. */
+const SESSION_CREATE_TIMEOUT_MS = 60_000;
+
 export async function GET(request: NextRequest) {
   const routeStart = Date.now();
 
@@ -63,10 +66,11 @@ export async function POST(request: NextRequest) {
       visibility: body.visibility,
     };
 
-    const response = await controlPlaneUserFetch("/sessions", {
-      method: "POST",
-      body: JSON.stringify(sessionBody),
-    });
+    const response = await controlPlaneUserFetch(
+      "/sessions",
+      { method: "POST", body: JSON.stringify(sessionBody) },
+      { timeoutMs: SESSION_CREATE_TIMEOUT_MS }
+    );
 
     const data = await response.json();
     return NextResponse.json(data, { status: response.status });
